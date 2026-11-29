@@ -20,3 +20,10 @@ dist/
 # 환경 변수·비밀 정보
 .env
 .env.*
+
+# 팀 문서(PDF·엑셀 산출물): 로컬 보관용, 저장소에 올리지 않음
+문서/
+
+# SOA 실험 캐시·결과 (스크립트로 재생성)
+ml/experiments/soa/cache/
+ml/experiments/soa/outputs/
