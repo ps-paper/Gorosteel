@@ -27,3 +27,16 @@ dist/
 # SOA 실험 캐시·결과 (스크립트로 재생성)
 ml/experiments/soa/cache/
 ml/experiments/soa/outputs/
+
+# AI 도구 설정 (개인 환경용, 저장소에 올리지 않음)
+.agents/
+.codex/
+.figma/
+.impeccable/
+.claude/
+AGENTS.md
+CLAUDE.md
+
+# 백업 파일
+backups/
+*.zip
