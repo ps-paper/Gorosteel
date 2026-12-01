@@ -1,0 +1,48 @@
+import { equipment } from "./monitoring";
+import type { ModelFrame, ModelReading } from "./reconstructed-simulation";
+import { sourceCycleId, rigId } from "./uci-mapping";
+
+type ModelFeed = { version: string; frames: ReadonlyMap<number, ModelFrame> };
+type Fields = Record<string, unknown>;
+const record = (value: unknown): value is Fields => !!value && typeof value === "object" && !Array.isArray(value);
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const scoreKeys = ["score", "threshold", "normalBaseline"] as const;
+const ratioKeys = ["health", "confidence", "normalizedScore"] as const;
+
+export function parseSimulationModelFeed(payload: unknown): ModelFeed {
+  if (!record(payload) || payload.rigId !== rigId || typeof payload.version !== "string" ||
+      !payload.version.trim() || payload.scoreDirection !== "higher-is-more-anomalous" || !Array.isArray(payload.cycles)) {
+    throw new Error("Invalid HYD-01 model artifact");
+  }
+  const frames = new Map<number, ModelFrame>();
+  for (const row of payload.cycles) {
+    const id = record(row) && isNumber(row.sourceCycle) ? sourceCycleId(rigId, row.sourceCycle) : undefined;
+    if (id === undefined || frames.has(id) || !record(row.components)) throw new Error("Invalid source Cycle");
+    const frame: ModelFrame = {};
+    for (const item of equipment) {
+      const input = row.components[item.id];
+      if (input === undefined || input === null) continue;
+      if (!record(input)) throw new Error("Invalid component diagnosis");
+      const output: ModelReading = {};
+      for (const key of [...scoreKeys, ...ratioKeys]) {
+        const value = input[key];
+        if (value === undefined || value === null) continue;
+        if (!isNumber(value) || (ratioKeys.some(candidate => key === candidate) && (value < 0 || value > 1))) {
+          throw new Error(`Invalid model field ${key}`);
+        }
+        output[key] = value;
+      }
+      if (input.predicted !== undefined && input.predicted !== null) {
+        if (input.predicted !== "normal" && input.predicted !== "caution" && input.predicted !== "risk") {
+          throw new Error("Invalid model prediction");
+        }
+        output.predicted = input.predicted;
+      }
+      if (typeof input.evidence === "string") output.evidence = input.evidence;
+      if (Object.keys(output).length) frame[item.id] = output;
+    }
+    frames.set(id, frame);
+  }
+  if (!frames.size) throw new Error("No Cycle results");
+  return { version: payload.version, frames };
+}
