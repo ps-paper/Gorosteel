@@ -7,12 +7,12 @@ import type { ComponentId } from "./monitoring";
 import { summarize } from "./sensor-statistics";
 import { actionableIncidents, advanceScenario, buildScenario, endScenario, evaluateScenario, inspectionBlocksPlayback, nextScenarioRow, rankedIncidents, recoveryRows, recoverySummary, replayPath, scenarioComponents, scenarioLabels, startRecovery } from "./reconstructed-simulation";
 import type { ScenarioId, ScenarioRun } from "./reconstructed-simulation";
-import { parseSimulationModelFeed } from "./simulation-model-feed";
+import type { parseSimulationModelFeed } from "./simulation-model-feed";
+import { modelSource, useModelFeed } from "./model-feed-service";
 import { SimulationInspection, inspectionText, numberText, outcomes, recoveryText } from "./SimulationInspection";
 
 const validIds = Object.keys(scenarioLabels) as ScenarioId[];
 const available = new Set(validIds.filter(id => buildScenario(id).rows.length));
-const modelArtifactUrl = import.meta.env.VITE_SIMULATION_MODEL_ARTIFACT_URL as string | undefined;
 const speeds = [1, 2, 5, 10, 30];
 const normalRows = buildScenario("normal").rows;
 const statuses = { idle: "대기", running: "재생 중", paused: "일시정지", ended: "종료" };
@@ -209,20 +209,7 @@ export default function SimulationConsole({ run, update, replace, selectedIncide
   onSelectIncident: (id: string) => void;
   onAlerts: () => void;
 }) {
-  const [feed, setFeed] = useState<ReturnType<typeof parseSimulationModelFeed>>();
-  const [modelStatus, setModelStatus] = useState<"loading" | "missing" | "loaded" | "error">(modelArtifactUrl ? "loading" : "missing");
-  useEffect(() => {
-    if (!modelArtifactUrl) return;
-    const controller = new AbortController();
-    fetch(modelArtifactUrl, { signal: controller.signal }).then(async response => {
-      if (!response.ok) throw new Error("Model artifact unavailable");
-      const artifact = parseSimulationModelFeed(await response.json());
-      if (controller.signal.aborted) return;
-      setFeed(artifact);
-      setModelStatus("loaded");
-    }).catch(() => { if (!controller.signal.aborted) setModelStatus("error"); });
-    return () => controller.abort();
-  }, []);
+  const { feed, status: modelStatus } = useModelFeed();
   const [rate, setRate] = useState(1);
   const [focus, setFocus] = useState<ComponentId | null>(null);
   const { scenario, status, frames } = run;
@@ -348,6 +335,6 @@ export default function SimulationConsole({ run, update, replace, selectedIncide
       <p className="sim-muted">선행 Cycle은 재구성 순서의 간격입니다. 프로젝트 F 기준과 실제 기능고장 시점은 별도입니다.</p>
     </section>}
     <p className="sim-muted">UCI는 실험 조건별 관측 데이터입니다. 재구성한 표본으로 실제 정비 효과나 고장 예방 시간을 산정할 수 없습니다.</p>
-    <p className="sim-muted">팀 모델 {modelStatus === "loading" ? "불러오는 중" : modelStatus === "error" ? "파일 조회 또는 검증 실패" : feed && (!run.id || run.modelVersion === feed.version) ? feed.version : "미연동"} · 모델 주의 판정 또는 5 Cycle 연속 임계값 초과와 최근 10 Cycle 건강 지수 하락 시 조기경보가 발생합니다. 모델 미연동 실행에서 정지 옵션을 켜면 원본 실험 조건의 주의 진입을 시나리오 알림으로 표시합니다.</p>
+    <p className="sim-muted">판정 데이터 {modelStatus === "loading" ? "불러오는 중" : modelStatus === "error" ? "파일 조회 또는 검증 실패" : feed && (!run.id || run.modelVersion === feed.version) ? modelSource(feed.version) : "미연동"} · 모델 주의 판정 또는 5 Cycle 연속 임계값 초과와 최근 10 Cycle 건강 지수 하락 시 조기경보가 발생합니다. 모델 미연동 실행에서 정지 옵션을 켜면 원본 실험 조건의 주의 진입을 시나리오 알림으로 표시합니다.</p>
   </div>;
 }

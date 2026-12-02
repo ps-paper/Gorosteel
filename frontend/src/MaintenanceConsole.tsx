@@ -1,3 +1,4 @@
+import { modelSource } from "./model-feed-service";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./monitoring";
@@ -66,7 +67,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const risk = event.level === "risk";
     const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? "정기점검 연계" : "즉시 예방점검";
     const remaining = Math.max(0, run.nextInspection - run.observations.length);
-    const source = event.origin === "model" || (!event.origin && run.modelVersion) ? "팀 모델 진단" : "UCI 실험 상태";
+    const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
     const reason = risk ? (run.status === "RUNNING" ? "위험 상태가 확인되어 긴급점검이 필요합니다." : "위험 상태가 확인되어 운전이 정지되었습니다.")
       : event.deferred ? run.status === "RUNNING" ? "미정비 상태로 가상 운전 중입니다." : `이상 지속 · ${statusLabels[run.status]}`
@@ -372,11 +373,19 @@ function MaintenanceTrend({ run, part }: { run: MaintenanceRun; part: ComponentI
 
 export default function MaintenanceConsole({ controller, onAlerts }: { controller: MaintenanceController; onAlerts: () => void }) {
   const { current, records, selected, legacy } = controller;
-  const previous = records.find(record => record.id === selected);
+  const { remote } = controller;
+  const { setActive } = remote;
+  useEffect(() => { setActive(true); return () => setActive(false); }, [setActive]);
+  const localRecord = records.find(record => record.id === selected);
+  const local = localRecord ?? (current?.id === selected ? current : undefined);
+  const previous = local && remote.detail?.operatorNotes?.length ? { ...local, operatorNotes: [...new Map(
+    [...(local.operatorNotes ?? []), ...remote.detail.operatorNotes].map(note => [JSON.stringify([note.alertId, note.at, note.result]), note]),
+  ).values()] } : local ?? remote.detail;
+  const remoteOnly = remote.summaries.filter(summary => !records.some(record => record.id === summary.id));
   const legacyRuns = [...Object.values(legacy.archivedRuns), ...(legacy.simulationRun.id && !legacy.archivedRuns[legacy.simulationRun.id] ? [legacy.simulationRun] : [])];
   const old = selected.startsWith("legacy:") ? legacyRuns.find(item => item.id === selected.slice(7)) : undefined;
   const oldMaintenance = previous && previous.policyVersion !== maintenanceConfig.policyVersion ? previous : undefined;
-  const run = previous ?? current;
+  const run = selected ? previous : current;
   const cycle = run?.observations.length ?? 0;
   const observation = run && currentObservation(run);
   const active = activeMaintenanceAlerts(run);
@@ -384,20 +393,34 @@ export default function MaintenanceConsole({ controller, onAlerts }: { controlle
   const [part, setPart] = useState<ComponentId>("cooler");
   const states = equipment.map((_, i) => run ? maintenanceStatus(run, i) : undefined);
   const canOperate = current && current.status !== "COMPLETED" && current.status !== "STOPPED";
+  const connectionText = { local: "로컬 모드", connecting: "연결 중", online: "연결 정상", offline: "연결 끊김", error: "응답 오류" };
+  const storageText = controller.storageError ? "브라우저 저장 실패" : remote.saving === "saving" ? "저장 중"
+    : remote.saving === "pending" ? "동기화 대기 · 로컬 기록 유지" : remote.saving === "saved" ? "서버 저장 완료" : remote.saving === "error" ? "서버 저장 실패 · 로컬 기록 유지" : "로컬 저장 완료";
   if (controller.restoring) return <div className="page-content"><p role="status">저장된 실행 불러오는 중</p></div>;
   return <div className="page-content"><div className="sim-console replay-console">
     <div className="sim-actions">
       <label className="analysis-select">저장된 실행 기록 <select value={selected} onChange={event => controller.select(event.target.value)}>
         <option value="">현재 운전</option>
-        {records.map(record => <option key={record.id} value={record.id}>{clock(record.startedAt)} · {record.observations.length} Cycle</option>)}
+        {[...remoteOnly.map(record => ({ ...record, label: `서버 · ${record.status}` })),
+          ...records.map(record => ({ ...record, label: `${record.observations.length} Cycle` }))]
+          .sort((a, b) => b.startedAt - a.startedAt).map(record =>
+            <option key={record.id} value={record.id}>{clock(record.startedAt)} · {record.label}</option>)}
         {legacyRuns.map(record => <option key={record.id} value={`legacy:${record.id}`}>이전 버전 · {record.frames.length} Cycle · {record.id.slice(0, 8)}</option>)}
       </select></label>
+      {selected && !old && <button className="sim-button" disabled={remote.removing || Boolean(current?.id === selected && canOperate)} onClick={() => {
+        if (window.confirm("선택한 실행 기록을 삭제하시겠습니까?")) void controller.removeRecord(selected);
+      }}>선택 기록 삭제</button>}
       <button className="sim-button" disabled={!records.length && !legacyRuns.length} onClick={() => {
-        if (window.confirm("저장된 시뮬레이션 실행 기록을 모두 삭제하시겠습니까?")) controller.clearRecords();
-      }}>기록 초기화</button>
+        if (window.confirm("브라우저에 저장된 실행 이력을 초기화하시겠습니까?")) controller.clearRecords();
+      }}>로컬 기록 초기화</button>
     </div>
+    <p role="status" className="sim-muted">백엔드 {connectionText[remote.connection]} · 기록 {storageText}</p>
+    {remote.error && <p role="status" className="sim-cycle-error">{{ list: "서버 기록 목록을 불러오지 못했습니다.", detail: "서버 기록 상세를 불러오지 못했습니다.", missing: "서버에 해당 기록이 없습니다.", remove: "서버에서 삭제를 확인하지 못했습니다. 기록을 유지합니다." }[remote.error]}</p>}
     {controller.storageError && <p className="sim-cycle-error" role="status">브라우저 저장소에 기록하지 못했습니다. 이 화면을 닫기 전까지 조회할 수 있습니다.</p>}
-    {oldMaintenance ? <section className="panel sim-panel"><h2>이전 버전 실행 기록</h2>
+    {previous?.operatorNotes?.length ? <section className="panel sim-panel"><h2>정비원 메모</h2><ul>
+      {previous.operatorNotes.map(note => <li key={JSON.stringify([note.alertId, note.at, note.result])}>{clock(note.at)} · {note.result}</li>)}
+    </ul></section> : null}
+    {selected && !previous && !old ? <p role="status">{remote.loading ? "서버 실행 기록 불러오는 중" : "표시할 실행 상세가 없습니다."}</p> : oldMaintenance ? <section className="panel sim-panel"><h2>이전 버전 실행 기록</h2>
       <p>{oldMaintenance.policyVersion ?? "V3"} · {oldMaintenance.observations.length} / {oldMaintenance.timing?.totalCycles} Cycle · Cycle당 가상 {oldMaintenance.timing?.minutesPerCycle}분</p>
       <p>가상 운전 {duration(oldMaintenance.observations.length * (oldMaintenance.timing?.minutesPerCycle ?? 1))} · Seed {oldMaintenance.seed}</p>
       <ol>{oldMaintenance.events.map((event, i) => <li key={i}>{event.cycle} Cycle · {event.message}</li>)}</ol>
@@ -410,7 +433,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: { controlle
       </details></section> : <>
       <section className="panel sim-panel">
         <div className="sim-head"><div><h2>{previous ? "저장된 실행 보기" : "운전 제어"}</h2>
-          <p>{rigId} · {run?.modelVersion ? `팀 모델 · ${run.modelVersion}` : "시뮬레이션 모드 · UCI 실험 상태 기반"}</p></div>
+          <p>{rigId} · {modelSource(run?.modelVersion ?? (!run ? controller.feedVersion : undefined))}</p></div>
           <a href={sourceUrl} target="_blank" rel="noreferrer">UCI 데이터 출처</a></div>
         <div className="sim-status"><strong>{cycle} / {maintenanceConfig.cycles} Cycle</strong>
           <span role="status">{statusLabels[run?.status ?? "IDLE"]}</span>
@@ -435,9 +458,9 @@ export default function MaintenanceConsole({ controller, onAlerts }: { controlle
           <button className="sim-button" aria-pressed={controller.muted} onClick={controller.setMuted}>경보음 {controller.muted ? "음소거 해제" : "음소거"}</button>
         </div>}
         {(run?.issue || (!previous && (controller.startError || controller.feedError || (controller.modelUnavailable && !controller.loading)))) && <p role="status" className="sim-cycle-error">
-          {run?.issue ?? controller.startError ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 팀 모델 버전을 불러와야 재개할 수 있습니다." : "팀 모델 파일을 불러오지 못했습니다.")}</p>}
-        {!previous && controller.loading && <p role="status">팀 모델 데이터 불러오는 중</p>}
-        {!previous && controller.feedError && <button className="sim-button" onClick={controller.retry}>모델 다시 불러오기</button>}
+          {run?.issue ?? controller.startError ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 판정 데이터 버전을 불러와야 재개할 수 있습니다." : "판정 데이터 파일을 불러오지 못했습니다.")}</p>}
+        {!previous && controller.loading && <p role="status">판정 데이터 불러오는 중</p>}
+        {!previous && controller.feedError && <button className="sim-button" onClick={controller.retry}>판정 데이터 다시 불러오기</button>}
         <RoutineInspection run={run} compact retry={!previous && current ? () => controller.retryInspection(current.id) : undefined} />
         <p>즉시점검 {active.filter(requiresMaintenance).length}건 · 예정 점검 {active.filter(event => event.scheduled).length}건 · 작업자 보류 {active.filter(event => event.deferred).length}건</p>
         {!previous && (current?.automaticInspection || active.length > 0) && <button className="sim-button sim-primary" onClick={onAlerts}>알림센터에서 점검 진행</button>}
