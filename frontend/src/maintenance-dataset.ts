@@ -1,0 +1,170 @@
+import { detailSpecs } from "./component-detail";
+import { equipment, classify } from "./monitoring";
+import type { ComponentId } from "./monitoring";
+import { replayCycles } from "./uci-mapping";
+import type { ReplayCycle } from "./uci-mapping";
+import { trialPolicy } from "./reconstructed-simulation";
+
+export const maintenanceConfig = {
+  cycles: 2_520,
+  cyclesPerDay: 120,
+  minutesPerCycle: 12,
+  inspectionInterval: 1_680,
+  safetyMargin: 2_880,
+  speeds: [1, 2, 5, 10, 20, 30],
+  basePlaybackIntervalMs: 1000,
+  economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
+  policyVersion: "v7.0",
+  baselineVersion: "all-normal-stable-min-max-v1",
+  weights: [0, 15, 35, 35, 15],
+  simultaneousChance: 0.3,
+  datasetVersion: "uci-447-replay-v1",
+} as const;
+
+export const operatingMinutes = (cycles: number) => cycles * maintenanceConfig.minutesPerCycle;
+export const cycleIntervalMs = (speed: number) => maintenanceConfig.basePlaybackIntervalMs / speed;
+
+export const normalLabels = equipment.map(item => item.baseline);
+const groupKey = (labels: readonly number[]) => labels.slice(0, equipment.length).join("/");
+export const conditionCounts: Record<string, [number, number]> = {};
+const groups = new Map<string, ReplayCycle[]>();
+const exactKeys = ["PS1_mean", "PS2_mean", "FS1_mean", "TS1_mean", "VS1_mean", "EPS1_mean"] as const;
+for (const row of replayCycles) {
+  const counts = conditionCounts[groupKey(row.labels)] ??= [0, 0];
+  if (row.labels[4] === 0 || row.labels[4] === 1) counts[row.labels[4]]++;
+  if (row.labels[4] !== 0 || !equipment.every((item, i) => detailSpecs[item.id].levels.includes(row.labels[i])) ||
+      !exactKeys.every(key => Number.isFinite(row.features[key]))) continue;
+  const key = groupKey(row.labels);
+  const group = groups.get(key);
+  if (group) group.push(row);
+  else groups.set(key, [row]);
+}
+export const stableConditionCounts = Object.fromEntries([...groups].map(([key, rows]) => [key, rows.length]));
+export const normalRows = groups.get(groupKey(normalLabels)) ?? [];
+const baseline = normalRows;
+export function randomFrom(seed: number) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = Math.imul(state ^ (state >>> 15), state | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function sourceRow(id: number | undefined) {
+  if (id === undefined || !Number.isInteger(id) || replayCycles[id]?.id !== id) return undefined;
+  return replayCycles[id];
+}
+
+export function selectStableRow(labels: readonly number[], seed: number, previous?: ReplayCycle, continueBlock = true) {
+  const key = groupKey(labels);
+  const group = groups.get(key);
+  if (!group?.length) return undefined;
+  const random = randomFrom(seed);
+  // Symmetric adjacent moves preserve the uniform distribution within each condition.
+  if (continueBlock && previous && group.includes(previous)) {
+    const draw = random();
+    if (draw < 0.8) {
+      const adjacent = sourceRow(previous.id + (draw < 0.4 ? -1 : 1));
+      return adjacent && group.includes(adjacent) ? adjacent : previous;
+    }
+  }
+  return group[Math.floor(random() * group.length)];
+}
+
+export type Episode = { id: string; part: ComponentId; observation?: number; caution: number; risk?: number };
+
+export function conditionAt(episodes: readonly Episode[], cycle: number, cleared: readonly string[] = []) {
+  return equipment.map(item => {
+    const episode = activeEpisode(episodes, item.id, cycle);
+    if (!episode || cleared.includes(episode.id)) return item.baseline;
+    const severity = episode.risk !== undefined && cycle >= episode.risk ? "risk" : cycle >= episode.caution ? "caution" : "observe";
+    return detailSpecs[item.id].levels.find(value => classify(item, value) === severity) ?? item.baseline;
+  });
+}
+
+export function activeEpisode(episodes: readonly Episode[], part: ComponentId, cycle: number) {
+  for (let i = episodes.length - 1; i >= 0; i--) {
+    const event = episodes[i];
+    if (event.part === part && cycle >= (event.observation ?? event.caution)) return event;
+  }
+  return undefined;
+}
+
+// Validate every combination of allowed stages and prior repairs before assigning dates.
+const candidatesByCount: ComponentId[][][] = Array.from({ length: equipment.length + 1 }, () => []);
+for (let mask = 1; mask < 1 << equipment.length; mask++) {
+  const selected = equipment.filter((_, index) => mask & (1 << index));
+  const supported = (index: number, labels: number[]): boolean => {
+    if (index === equipment.length) return groups.has(groupKey(labels));
+    const item = equipment[index];
+    const levels = selected.includes(item) ? detailSpecs[item.id].levels : [item.baseline];
+    return levels.every(value => supported(index + 1, [...labels, value]));
+  };
+  if (supported(0, [])) candidatesByCount[selected.length].push(selected.map(item => item.id));
+}
+export const supportedFaultCounts = candidatesByCount.flatMap((sets, count) => sets.length ? [count] : []);
+const repairsFor = (labels: readonly number[]) => equipment.flatMap((item, index) => {
+  if (labels[index] === normalLabels[index]) return [];
+  const target = normalLabels.map((normal, i) => i === index ? normal : labels[i]);
+  const rows = groups.get(groupKey(target));
+  return rows ? [{ part: item.id, from: groupKey(labels), to: groupKey(target), sources: rows.map(row => row.id) }] : [];
+});
+export const conditionGraph = new Map([...groups].map(([key, rows]) => {
+  const labels = rows[0].labels;
+  const recovery = repairsFor(labels);
+  const deterioration = equipment.flatMap((item, index) => {
+    const stages = detailSpecs[item.id].levels;
+    const next = stages[stages.indexOf(labels[index]) + 1];
+    if (next === undefined) return [];
+    const target = labels.slice(0, equipment.length);
+    target[index] = next;
+    const to = groupKey(target);
+    const sources = groups.get(to)?.map(row => row.id);
+    return sources ? [{ part: item.id, from: key, to, sources, recoverable: repairsFor(target).some(edge => edge.part === item.id) }] : [];
+  });
+  return [key, { sources: rows.map(row => row.id), counts: conditionCounts[key], deterioration, recovery }];
+}));
+export const recoveryOptions = (labels: readonly number[]) => conditionGraph.get(groupKey(labels))?.recovery ?? [];
+
+export function supportsDeferredPath(episodes: readonly Episode[], cycle: number, cleared: readonly string[]) {
+  const checkpoints = new Set([cycle, ...episodes.flatMap(event =>
+    [event.observation, event.caution, event.risk].filter((point): point is number =>
+      point !== undefined && point > cycle && point <= maintenanceConfig.cycles))]);
+  // Check the held condition and every combination of intervening individual repairs.
+  return [...checkpoints].every(point => {
+    const labels = conditionAt(episodes, point, cleared);
+    for (let mask = 0; mask < 1 << equipment.length; mask++) {
+      const condition = labels.map((label, index) => mask & (1 << index) ? normalLabels[index] : label);
+      if (!conditionGraph.has(groupKey(condition))) return false;
+    }
+    return true;
+  });
+}
+
+export function buildMaintenancePlan(seed: number) {
+  const weights = maintenanceConfig.weights.map((weight, count) => candidatesByCount[count].length ? weight : 0);
+  const total = weights.reduce<number>((sum, weight) => sum + weight, 0);
+  if (!baseline.length || !total) throw new Error("열화 및 정상 복구를 지원하는 안정 표본이 없습니다.");
+  const random = randomFrom(seed);
+  const between = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  let draw = random() * total;
+  const sets = candidatesByCount[weights.findIndex(weight => (draw -= weight) < 0)];
+  const parts = [...sets[between(0, sets.length - 1)]];
+  const episodes: Episode[] = [];
+  while (parts.length) {
+    const [part] = parts.splice(between(0, parts.length - 1), 1);
+    const shared = episodes.length > 0 && random() < maintenanceConfig.simultaneousChance;
+    const observes = part === "valve" || part === "accumulator";
+    const observationWindow = trialPolicy.consecutive;
+    const caution = shared ? episodes[between(0, episodes.length - 1)].caution
+      : between(observationWindow * 2 + 1, maintenanceConfig.cycles - observationWindow);
+    const latestRisk = maintenanceConfig.cycles - 1;
+    const risk = caution + observationWindow <= latestRisk && random() < 0.35
+      ? between(caution + observationWindow, latestRisk) : undefined;
+    episodes.push({ id: `${part}-1`, part, caution, risk,
+      observation: observes ? between(Math.max(1, caution - observationWindow * 2), caution - observationWindow) : undefined });
+  }
+  return episodes;
+}
