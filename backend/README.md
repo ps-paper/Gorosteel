@@ -23,6 +23,7 @@ uvicorn app.main:app --reload
 | `app/config.py` | 데이터·모델 경로 (`data/processed/`, `ml/models/`) |
 | `app/routers/components.py` | `GET /api/components`: 4부품의 이름, 라벨 컬럼, 등급 정의 |
 | `app/schemas/component.py` | 위 응답 형식 (Pydantic) |
+| `app/routers/cycles.py` | `GET /api/cycles/{cycle}/diagnosis`: 1500번 진단 예시 |
 | `app/services/model_store.py` | `load_model(key)`: `ml/models/{key}.joblib`을 읽음. 파일이 없으면 None |
 
 ## 할 일
@@ -42,18 +43,23 @@ uvicorn app.main:app --reload
 | GET | `/api/health` | 서버 상태 | 완료 |
 | GET | `/api/components` | 부품별 등급 정의 | 완료 |
 | GET | `/api/cycles` | 고를 수 있는 사이클 번호 목록 (안정 구간만 등) | 초안 |
-| GET | `/api/cycles/{cycle}/diagnosis` | 해당 사이클의 4부품 예측 등급과 확률 | 초안 |
+| GET | `/api/cycles/{cycle}/diagnosis` | 해당 사이클의 4부품 상태와 점검 순서 | 1500번 예시 응답 구현 |
 | GET | `/api/cycles/{cycle}/priority` | 해당 사이클의 부품별 점검 우선순위 | 초안 |
 
-진단 응답 예시 (초안):
+프런트 연동용 요청은 `GET /api/cycles/1500/diagnosis`다. `uci_label`은 UCI 실험에 기록된 등급을 뜻한다. 화면의 1500번은 CSV의 `cycle=1499`에 해당한다. 다른 양의 정수는 `404`, 정수가 아니거나 1 미만이면 `422`를 반환한다. SQLite 조회와 모델 추론은 후속 작업이다.
 
 ```json
 {
+  "rig_id": "HYD-01",
   "cycle": 1500,
-  "results": [
-    {"key": "pump", "predicted": 2, "meaning": "심한 누유", "probabilities": {"0": 0.05, "1": 0.15, "2": 0.80}},
-    {"key": "cooler", "predicted": 100, "meaning": "정상 효율", "probabilities": {"3": 0.0, "20": 0.01, "100": 0.99}}
-  ]
+  "source": "uci_label",
+  "components": [
+    {"key": "cooler", "value": 100, "severity": "normal"},
+    {"key": "valve", "value": 100, "severity": "normal"},
+    {"key": "pump", "value": 0, "severity": "normal"},
+    {"key": "accumulator", "value": 90, "severity": "risk"}
+  ],
+  "inspection_priority": ["accumulator"]
 }
 ```
 
