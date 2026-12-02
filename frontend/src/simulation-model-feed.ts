@@ -18,6 +18,8 @@ export function parseSimulationModelFeed(payload: unknown): ModelFeed {
   for (const row of payload.cycles) {
     const id = record(row) && isNumber(row.sourceCycle) ? sourceCycleId(rigId, row.sourceCycle) : undefined;
     if (id === undefined || frames.has(id) || !record(row.components)) throw new Error("Invalid source Cycle");
+    if (Object.keys(row.components).some(key => !equipment.some(item => item.id === key)))
+      throw new Error("Unknown component diagnosis");
     const frame: ModelFrame = {};
     for (const item of equipment) {
       const input = row.components[item.id];
@@ -44,6 +46,7 @@ export function parseSimulationModelFeed(payload: unknown): ModelFeed {
       }
       if (input.rulUnit === "virtual-minutes") output.rulUnit = input.rulUnit;
       if (input.rulLimit === "risk-entry" || input.rulLimit === "functional-failure") output.rulLimit = input.rulLimit;
+      if (input.evidence != null && typeof input.evidence !== "string") throw new Error("Invalid model evidence");
       if (typeof input.evidence === "string") output.evidence = input.evidence;
       if (Object.keys(output).length) frame[item.id] = output;
     }
