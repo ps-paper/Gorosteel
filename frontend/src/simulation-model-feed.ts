@@ -6,7 +6,7 @@ type ModelFeed = { version: string; frames: ReadonlyMap<number, ModelFrame> };
 type Fields = Record<string, unknown>;
 const record = (value: unknown): value is Fields => !!value && typeof value === "object" && !Array.isArray(value);
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const scoreKeys = ["score", "threshold", "normalBaseline"] as const;
+const scoreKeys = ["score", "threshold", "normalBaseline", "rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes"] as const;
 const ratioKeys = ["health", "confidence", "normalizedScore"] as const;
 
 export function parseSimulationModelFeed(payload: unknown): ModelFeed {
@@ -27,17 +27,23 @@ export function parseSimulationModelFeed(payload: unknown): ModelFeed {
       for (const key of [...scoreKeys, ...ratioKeys]) {
         const value = input[key];
         if (value === undefined || value === null) continue;
-        if (!isNumber(value) || (ratioKeys.some(candidate => key === candidate) && (value < 0 || value > 1))) {
+        if (!isNumber(value) || (key.startsWith("rul") && value < 0) || (ratioKeys.some(candidate => key === candidate) && (value < 0 || value > 1))) {
           throw new Error(`Invalid model field ${key}`);
         }
         output[key] = value;
       }
       if (input.predicted !== undefined && input.predicted !== null) {
-        if (input.predicted !== "normal" && input.predicted !== "caution" && input.predicted !== "risk") {
+        if (input.predicted !== "normal" && input.predicted !== "observe" && input.predicted !== "caution" && input.predicted !== "risk") {
           throw new Error("Invalid model prediction");
         }
         output.predicted = input.predicted;
       }
+      for (const key of ["rulValidated", "continuedOperationAllowed", "safetyStop"] as const) {
+        if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error(`Invalid model field ${key}`);
+        if (typeof input[key] === "boolean") output[key] = input[key];
+      }
+      if (input.rulUnit === "virtual-minutes") output.rulUnit = input.rulUnit;
+      if (input.rulLimit === "risk-entry" || input.rulLimit === "functional-failure") output.rulLimit = input.rulLimit;
       if (typeof input.evidence === "string") output.evidence = input.evidence;
       if (Object.keys(output).length) frame[item.id] = output;
     }

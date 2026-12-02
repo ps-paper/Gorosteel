@@ -182,6 +182,19 @@ test("model artifact rejects duplicate and out-of-range records and keeps missin
   assert.throws(() => parseSimulationModelFeed({ ...base, cycles: [{ ...row, sourceCycle: 0 }] }));
 });
 
+test("model artifact preserves observation and validated virtual-time RUL metadata", () => {
+  const base = { rigId: "HYD-01", version: "unit", scoreDirection: "higher-is-more-anomalous" };
+  const pump = {
+    predicted: "observe", rulCycles: 25, rulLowerMinutes: 120, rulUnit: "virtual-minutes",
+    rulLimit: "risk-entry", rulValidated: true, continuedOperationAllowed: true, safetyStop: false,
+  };
+  const payload = { ...base, cycles: [{ sourceCycle: 1, components: { pump } }] };
+  assert.deepEqual(parseSimulationModelFeed(payload).frames.get(0), { pump });
+  assert.throws(() => parseSimulationModelFeed({
+    ...base, cycles: [{ sourceCycle: 1, components: { pump: { ...pump, rulLowerMinutes: -1 } } }],
+  }), /Invalid model field rulLowerMinutes/);
+});
+
 test("browser snapshot restores observed rows and pauses the active run without duplicating events", () => {
   let value;
   const previous = Object.getOwnPropertyDescriptor(globalThis, "localStorage");

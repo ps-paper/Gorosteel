@@ -238,7 +238,7 @@ export function RigCycleChart({ rig, component, onComponent, onCycle }: {
           </div>
           <div className="component-trend-legend">
             <span>원본 Cycle 번호 · 선택 구성품 상태</span>
-            {(["normal", "caution", "risk"] as const).map(severity => (
+            {(["normal", "observe", "caution", "risk"] as const).map(severity => (
               <span key={severity}><i style={{ background: severityColors[severity] }} />{statusText[severity]}</span>
             ))}
           </div>

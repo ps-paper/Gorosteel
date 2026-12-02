@@ -1,4 +1,4 @@
-﻿.sim-console {
+.sim-console {
   display: grid;
   gap: 14px;
   min-width: 0;
@@ -20,7 +20,7 @@
 .replay-component-grid,
 .replay-body { display: grid; gap: 10px; }
 .replay-component-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.replay-body { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+.replay-body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
 .replay-part {
   display: grid;
   align-content: start;
@@ -496,3 +496,54 @@
     min-height: 42px;
   }
 }
+.v3-controls { margin-top: 12px; }
+.v3-controls .analysis-select { display: flex; gap: 6px; }
+.v3-controls .analysis-select select { width: auto; }
+.sim-status progress { accent-color: var(--blue-text); max-width: 220px; }
+.v3-queue { display: grid; gap: 10px; }
+.v3-queue-item { padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.v3-queue-item h3 { margin: 0 0 4px; }
+.v3-queue-item .sim-actions { margin-top: 8px; }
+.v3-queue-item details { margin-top: 6px; }
+.replay-part.v3-idle { border-inline-start: 4px solid var(--muted); }
+.replay-part.v3-normal { border-inline-start: 4px solid var(--green); }
+.replay-part.v3-observe, .v3-queue-item.v3-observe { border-inline-start: 4px solid var(--blue-text); }
+.replay-part.v3-caution, .v3-queue-item.v3-caution { border-inline-start: 4px solid var(--amber); }
+.replay-part.v3-risk, .v3-queue-item.v3-risk { border-inline-start: 4px solid var(--red); }
+.maintenance-card { min-width: 0; padding: 16px; display: grid; gap: 10px; background: var(--panel, #fff); overflow-wrap: anywhere; container-type: inline-size; }
+.maintenance-card-head, .maintenance-card-meta { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; }
+.maintenance-card-head { justify-content: space-between; }
+.maintenance-card-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+.maintenance-card-head h3 small { margin-inline-start: 5px; color: var(--muted); font-size: 12px; }
+.maintenance-card-meta { font-size: 12px; color: var(--muted); }
+.maintenance-card-meta strong { color: var(--text); font-weight: 700; }
+.maintenance-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@container (min-width: 660px) {
+  .maintenance-metrics { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+}
+.maintenance-metric { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; display: grid; gap: 2px; }
+.maintenance-metric strong { font-size: 17px; font-variant-numeric: tabular-nums; }
+.maintenance-metric span, .maintenance-metric small { color: var(--muted); font-size: 12px; }
+.maintenance-metric[data-outside="true"] strong { color: var(--amber-text, #8d4d08); }
+.maintenance-reason { padding-block-start: 8px; border-block-start: 1px solid var(--line); }
+.maintenance-reason h4, .maintenance-detail-body h4 { margin-block: 0 4px; font-size: 13px; font-weight: 700; }
+.maintenance-reason p, .maintenance-detail-body p { margin: 2px 0; }
+.maintenance-detail-body { display: grid; gap: 8px; padding-block: 8px; min-width: 0; }
+.maintenance-details summary { cursor: pointer; color: var(--blue-text); font-weight: 600; }
+.maintenance-sensor-table td, .maintenance-sensor-table th:not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.maintenance-link { width: fit-content; text-decoration: none; }
+.maintenance-progress { display: grid; gap: 4px; margin-block: 12px; }
+.maintenance-progress progress { width: min(100%, 20rem); }
+.maintenance-card:focus-visible { outline: 2px solid var(--blue-text); outline-offset: 2px; }
+.maintenance-card-meta .maintenance-deferred-label { padding: 3px 8px; border-radius: 5px; background: #eef1f4; color: #3c4858; }
+.maintenance-defer-dialog { position: fixed; inset: 0; margin: auto; width: min(28rem, calc(100% - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: #182337; }
+.maintenance-defer-dialog::backdrop { background: rgb(15 23 42 / 45%); }
+.maintenance-defer-dialog h3 { margin: 0 0 10px; font-size: 18px; font-weight: 700; }
+.maintenance-defer-dialog p { margin: 0 0 10px; }
+.maintenance-defer-dialog .sim-actions { justify-content: flex-end; margin-top: 16px; }
+@media (max-width: 380px) {
+  .maintenance-card { padding: 12px; }
+  .maintenance-metric { padding: 7px; }
+}
+.simulation-mode-links .sim-button[aria-current="page"] { border-color: var(--blue-text); color: var(--blue-text); background: var(--blue-soft); }
+.status-badge.observe, .ops-status.observe, .rig-status.observe { color: var(--blue-text); background: var(--blue-soft); }

@@ -5,7 +5,7 @@ import type { ReplayCycle } from "./uci-mapping";
 
 export const sensorIds = Object.keys(sensors) as SensorId[];
 export type Readings = Record<SensorId, number>;
-export type Level = "normal" | "sign" | "caution" | "risk";
+export type Level = "normal" | "sign" | "observe" | "caution" | "risk";
 export const limits = {
   window: 3,
   caution: 0.28,
@@ -14,7 +14,7 @@ export const limits = {
   escalate: 3,
   recover: 4,
 };
-export const levelText = { normal: "정상", sign: "이상 징후", caution: "주의", risk: "위험" };
+export const levelText = { normal: "정상", sign: "이상 징후", observe: "관찰", caution: "주의", risk: "위험" };
 export const duration = 100;
 
 type Scenario = {

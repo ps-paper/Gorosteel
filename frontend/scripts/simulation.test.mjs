@@ -172,7 +172,7 @@ test("seek uses the shared position and preserves recorded grades without emitti
     assert.equal(current.activeAlerts, 0);
     assert.equal(Boolean(frame.level === "risk"), expected.length > 0);
   }
-  assert.deepEqual([...levels].sort(), ["caution", "normal", "risk"]);
+  assert.deepEqual([...levels].sort(), ["caution", "normal", "observe", "risk"]);
   assert.ok(full.frames.some(frame => activeRiskIncidents(frame.cycle).length > 1));
   const events = visibleEvents(full);
   assert.deepEqual(events, []);

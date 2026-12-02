@@ -65,7 +65,10 @@ function belongs(row: ReplayCycle, condition: number[]) {
 }
 
 export function scenarioOptions(id: ScenarioId, source: readonly ReplayCycle[] = replayCycles) {
-  const risk = conditions(id).filter(condition => equipment.some((item, i) => classify(item, condition[i]) === "risk"));
+  const risk = conditions(id).filter(condition => equipment.some((item, i) => {
+    const status = classify(item, condition[i]);
+    return status === "risk" || (status === "caution" && condition[i] !== item.caution);
+  }));
   return source.filter(row => risk.some(condition => belongs(row, condition)));
 }
 
@@ -84,7 +87,11 @@ export function buildScenario(id: ScenarioId, targetId?: number, source: readonl
 
 export type ModelReading = {
   score?: number; threshold?: number; health?: number; predicted?: Severity;
-  confidence?: number; evidence?: string; normalizedScore?: number; normalBaseline?: number;
+  confidence?: number; evidence?: string; normalizedScore?: number; normalBaseline?: number; rulCycles?: number;
+  rulLowerCycles?: number; rulLimit?: "risk-entry" | "functional-failure";
+  rulMinutes?: number; rulLowerMinutes?: number;
+  rulUnit?: "virtual-minutes";
+  rulValidated?: boolean; continuedOperationAllowed?: boolean; safetyStop?: boolean;
 };
 export type ModelFrame = Partial<Record<ComponentId, ModelReading>>;
 // The caller supplies only the current Cycle's validated sensor-derived output.

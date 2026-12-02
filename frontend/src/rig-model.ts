@@ -61,21 +61,25 @@ export const rigParts = {
 export const degradationTargets: Record<ComponentId, Record<Severity, { labels: string[]; partIndices: number[] }>> = {
   cooler: {
     normal: { labels: [], partIndices: [] },
+    observe: { labels: [], partIndices: [] },
     caution: { labels: ["열교환 핀", "유로 튜브"], partIndices: [0, 1] },
     risk: { labels: ["열교환 핀", "유로 튜브", "열교환 코어"], partIndices: [0, 1, 3] },
   },
   valve: {
     normal: { labels: [], partIndices: [] },
+    observe: { labels: ["밸브 스풀"], partIndices: [0] },
     caution: { labels: ["밸브 스풀"], partIndices: [0] },
     risk: { labels: ["밸브 스풀", "매니폴드 유로"], partIndices: [0, 2] },
   },
   pump: {
     normal: { labels: [], partIndices: [] },
+    observe: { labels: [], partIndices: [] },
     caution: { labels: ["내부 누설 경로"], partIndices: [3] },
     risk: { labels: ["내부 누설 경로", "씰 인접부"], partIndices: [3, 4] },
   },
   accumulator: {
     normal: { labels: [], partIndices: [] },
+    observe: { labels: ["압력 게이지"], partIndices: [2] },
     caution: { labels: ["압력 게이지", "가스 블래더"], partIndices: [2, 0] },
     risk: { labels: ["압력 게이지", "가스 블래더", "오일 챔버"], partIndices: [2, 0, 1] },
   },
