@@ -3,13 +3,31 @@
 실행 (backend 폴더에서): uvicorn app.main:app --reload
 API 문서: http://localhost:8000/docs
 """
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import CORS_ORIGINS
-from app.routers import components
+from app.db import initialize_maintenance_db
+from app.routers import components, cycles, maintenance, rigs
+from app.services.model_feed import ModelFeedUnavailable, model_feed_json
 
-app = FastAPI(title="Gorosteel 유압 시스템 이상진단 API", version="0.1.0")
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    initialize_maintenance_db()
+    try:
+        model_feed_json()
+    except ModelFeedUnavailable:
+        logger.warning("UCI model feed unavailable at startup", exc_info=True)
+    yield
+
+
+app = FastAPI(title="Gorosteel 유압 시스템 이상진단 API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -19,6 +37,9 @@ app.add_middleware(
 )
 
 app.include_router(components.router, prefix="/api")
+app.include_router(cycles.router, prefix="/api")
+app.include_router(maintenance.router, prefix="/api")
+app.include_router(rigs.router, prefix="/api")
 
 
 @app.get("/api/health")

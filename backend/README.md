@@ -13,7 +13,34 @@ uvicorn app.main:app --reload
 ```
 
 - API 문서(자동 생성): http://localhost:8000/docs
-- 프론트엔드 개발 서버(5173번 포트)의 요청은 CORS로 허용되어 있습니다 (`app/config.py`).
+- `localhost`와 `127.0.0.1`의 프론트 개발 포트 `8443`, `5173`을 CORS로 허용합니다.
+
+## 중간발표 화면 연동
+
+### 정비 실행 기록
+
+시작할 때 `backend/data/gorosteel.db`에 테이블이 생성됩니다. `MaintenanceRun` 객체 전체를 JSON으로 보관하며, 목록에 필요한 필드를 따로 저장합니다. 실행과 메모는 1:N 관계입니다.
+
+| 메서드 | 경로 | 요청과 응답 |
+| --- | --- | --- |
+| POST | `/api/maintenance-runs` | `MaintenanceRun` 전체를 보내면 `201`과 요약을 반환합니다. 같은 ID는 `409`입니다. |
+| GET | `/api/maintenance-runs` | 최근에 저장한 순서대로 요약을 반환합니다. |
+| GET | `/api/maintenance-runs/{id}` | 보관된 원본 JSON과 `notes` 배열을 반환합니다. |
+| PUT | `/api/maintenance-runs/{id}` | 같은 ID의 `MaintenanceRun` 전체로 덮어쓰고 요약을 반환합니다. |
+| DELETE | `/api/maintenance-runs/{id}` | 실행과 연결된 메모를 삭제하고 `204`를 반환합니다. |
+| POST | `/api/maintenance-runs/{id}/notes` | `{ "alertId": "…", "result": "…" }`를 보내면 `201`과 저장된 메모를 반환합니다. |
+
+없는 ID를 조회·수정·삭제하거나 메모를 추가하면 `404`를 반환합니다. 실행을 저장할 때 `id`, `status`, `seed`, `startedAt`은 필수이며 `finishedAt`, `modelVersion`은 생략할 수 있습니다. 시간 필드는 Unix 밀리초입니다. 프론트는 실행 시작 시 POST, 진행 중 PUT, 이력 화면에서 GET을 호출하고 서버 연결 실패 시 브라우저 저장을 사용합니다.
+
+### 모델 결과 조회
+
+프론트 로컬 환경 설정에 다음 주소를 지정하면 현재 검사 함수가 받는 JSON을 불러옵니다.
+
+```dotenv
+VITE_SIMULATION_MODEL_ARTIFACT_URL=http://localhost:8000/api/rigs/HYD-01/model-feed
+```
+
+`uci-label-v0`는 화면 연동용 UCI 실험 라벨입니다. `sourceCycle`은 CSV `cycle`에 1을 더한 1~2205이며, 구성품의 `predicted`와 `evidence`를 반환합니다. 실제 모델 점수와 RUL은 모델팀 결과가 준비되면 추가합니다.
 
 ## 지금 만들어진 것
 
@@ -23,6 +50,7 @@ uvicorn app.main:app --reload
 | `app/config.py` | 데이터·모델 경로 (`data/processed/`, `ml/models/`) |
 | `app/routers/components.py` | `GET /api/components`: 4부품의 이름, 라벨 컬럼, 등급 정의 |
 | `app/schemas/component.py` | 위 응답 형식 (Pydantic) |
+| `app/routers/cycles.py` | `GET /api/cycles/{cycle}/diagnosis`: 1500번 진단 예시 |
 | `app/services/model_store.py` | `load_model(key)`: `ml/models/{key}.joblib`을 읽음. 파일이 없으면 None |
 
 ## 할 일
@@ -42,18 +70,23 @@ uvicorn app.main:app --reload
 | GET | `/api/health` | 서버 상태 | 완료 |
 | GET | `/api/components` | 부품별 등급 정의 | 완료 |
 | GET | `/api/cycles` | 고를 수 있는 사이클 번호 목록 (안정 구간만 등) | 초안 |
-| GET | `/api/cycles/{cycle}/diagnosis` | 해당 사이클의 4부품 예측 등급과 확률 | 초안 |
+| GET | `/api/cycles/{cycle}/diagnosis` | 해당 사이클의 4부품 상태와 점검 순서 | 1500번 예시 응답 구현 |
 | GET | `/api/cycles/{cycle}/priority` | 해당 사이클의 부품별 점검 우선순위 | 초안 |
 
-진단 응답 예시 (초안):
+프런트 연동용 요청은 `GET /api/cycles/1500/diagnosis`다. `uci_label`은 UCI 실험에 기록된 등급을 뜻한다. 화면의 1500번은 CSV의 `cycle=1499`에 해당한다. 다른 양의 정수는 `404`, 정수가 아니거나 1 미만이면 `422`를 반환한다. SQLite 조회와 모델 추론은 후속 작업이다.
 
 ```json
 {
+  "rig_id": "HYD-01",
   "cycle": 1500,
-  "results": [
-    {"key": "pump", "predicted": 2, "meaning": "심한 누유", "probabilities": {"0": 0.05, "1": 0.15, "2": 0.80}},
-    {"key": "cooler", "predicted": 100, "meaning": "정상 효율", "probabilities": {"3": 0.0, "20": 0.01, "100": 0.99}}
-  ]
+  "source": "uci_label",
+  "components": [
+    {"key": "cooler", "value": 100, "severity": "normal"},
+    {"key": "valve", "value": 100, "severity": "normal"},
+    {"key": "pump", "value": 0, "severity": "normal"},
+    {"key": "accumulator", "value": 90, "severity": "risk"}
+  ],
+  "inspection_priority": ["accumulator"]
 }
 ```
 
