@@ -6,6 +6,12 @@ DATA_DIR = ROOT / "data" / "processed"
 MODEL_DIR = ROOT / "ml" / "models"
 
 CYCLES_CSV = DATA_DIR / "hyd_cycles.csv"
+MAINTENANCE_DB = ROOT / "backend" / "data" / "gorosteel.db"
 
 # 프론트엔드 개발 서버(Vite) 주소
-CORS_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
+CORS_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:8443",
+    "http://127.0.0.1:8443",
+]

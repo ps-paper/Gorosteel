@@ -13,7 +13,34 @@ uvicorn app.main:app --reload
 ```
 
 - API 문서(자동 생성): http://localhost:8000/docs
-- 프론트엔드 개발 서버(5173번 포트)의 요청은 CORS로 허용되어 있습니다 (`app/config.py`).
+- `localhost`와 `127.0.0.1`의 프론트 개발 포트 `8443`, `5173`을 CORS로 허용합니다.
+
+## 중간발표 화면 연동
+
+### 정비 실행 기록
+
+시작할 때 `backend/data/gorosteel.db`에 테이블이 생성됩니다. `MaintenanceRun` 객체 전체를 JSON으로 보관하며, 목록에 필요한 필드를 따로 저장합니다. 실행과 메모는 1:N 관계입니다.
+
+| 메서드 | 경로 | 요청과 응답 |
+| --- | --- | --- |
+| POST | `/api/maintenance-runs` | `MaintenanceRun` 전체를 보내면 `201`과 요약을 반환합니다. 같은 ID는 `409`입니다. |
+| GET | `/api/maintenance-runs` | 최근에 저장한 순서대로 요약을 반환합니다. |
+| GET | `/api/maintenance-runs/{id}` | 보관된 원본 JSON과 `notes` 배열을 반환합니다. |
+| PUT | `/api/maintenance-runs/{id}` | 같은 ID의 `MaintenanceRun` 전체로 덮어쓰고 요약을 반환합니다. |
+| DELETE | `/api/maintenance-runs/{id}` | 실행과 연결된 메모를 삭제하고 `204`를 반환합니다. |
+| POST | `/api/maintenance-runs/{id}/notes` | `{ "alertId": "…", "result": "…" }`를 보내면 `201`과 저장된 메모를 반환합니다. |
+
+없는 ID를 조회·수정·삭제하거나 메모를 추가하면 `404`를 반환합니다. 실행을 저장할 때 `id`, `status`, `seed`, `startedAt`은 필수이며 `finishedAt`, `modelVersion`은 생략할 수 있습니다. 시간 필드는 Unix 밀리초입니다. 프론트는 실행 시작 시 POST, 진행 중 PUT, 이력 화면에서 GET을 호출하고 서버 연결 실패 시 브라우저 저장을 사용합니다.
+
+### 모델 결과 조회
+
+프론트 로컬 환경 설정에 다음 주소를 지정하면 현재 검사 함수가 받는 JSON을 불러옵니다.
+
+```dotenv
+VITE_SIMULATION_MODEL_ARTIFACT_URL=http://localhost:8000/api/rigs/HYD-01/model-feed
+```
+
+`uci-label-v0`는 화면 연동용 UCI 실험 라벨입니다. `sourceCycle`은 CSV `cycle`에 1을 더한 1~2205이며, 구성품의 `predicted`와 `evidence`를 반환합니다. 실제 모델 점수와 RUL은 모델팀 결과가 준비되면 추가합니다.
 
 ## 지금 만들어진 것
 
