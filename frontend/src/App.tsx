@@ -1,6 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   createBrowserRouter,
+  Link,
   Navigate,
   NavLink,
   Outlet,
@@ -11,6 +12,7 @@ import {
   useNavigate,
   useOutletContext,
   useParams,
+  useSearchParams,
 } from "react-router";
 import { Asset, Icon } from "./Icons";
 import { DashboardOverview, SimulationAlertList } from "./DashboardOverview";
@@ -18,6 +20,10 @@ import { ComponentDetail } from "./ComponentDetail";
 import { componentDetailPath } from "./component-detail";
 import { actionableIncidents, buildScenario, createScenarioRun, endScenario, scenarioLabels } from "./reconstructed-simulation";
 import type { ScenarioId, ScenarioRun, SimulationIncident } from "./reconstructed-simulation";
+import MaintenanceConsole, { MaintenanceAlerts, MaintenanceQueue } from "./MaintenanceConsole";
+import { useMaintenance } from "./use-maintenance";
+import type { MaintenanceController } from "./use-maintenance";
+import { activeMaintenanceAlerts } from "./maintenance-simulation";
 import "./rig.css";
 import "./simulation.css";
 import { SimulationInspection } from "./SimulationInspection";
@@ -181,13 +187,13 @@ function Sidebar({
           <NavLink
             className={({ isActive }) => `nav-item ${isActive ? "nav-active" : ""}`}
             to={pathFor("simulation")}
-            title="조기경보 시뮬레이션"
+            title="시뮬레이션"
           >
             <span className="nav-layered-icon">
               <Asset name="shield" />
               <Asset name="shieldCheck" className="shield-check" />
             </span>
-            <span>조기경보 시뮬레이션</span>
+            <span>시뮬레이션</span>
           </NavLink>
         </div>
       </nav>
@@ -426,6 +432,7 @@ function Modal({
 }
 
 type PageContext = {
+  maintenance: MaintenanceController;
   playback: RigPlayback;
   simulationRun: ScenarioRun;
   updateSimulation: React.Dispatch<React.SetStateAction<ScenarioRun>>;
@@ -533,7 +540,7 @@ function SensorSnapshot({ series, rigLabel }: { series: Series; rigLabel: string
 }
 
 function DashboardHome() {
-  const { components, pathFor, scenario, selectedRig, series, goTo, playback, trendComponent, setTrendComponent, openComponentDetail, simulationAlerts, openIncident } =
+  const { components, pathFor, scenario, selectedRig, series, goTo, playback, trendComponent, setTrendComponent, openComponentDetail, simulationAlerts, openIncident, maintenance } =
     useOutletContext<PageContext>();
   if (scenario) {
     const ordered = prioritize(components);
@@ -579,6 +586,7 @@ function DashboardHome() {
       rig={selectedRig}
       playback={playback}
       onAlerts={() => goTo("alerts")}
+      maintenance={maintenance}
       incidents={simulationAlerts}
       onIncident={openIncident}
       trendComponent={trendComponent}
@@ -625,18 +633,20 @@ function EquipmentPage() {
 
 function ComponentDetailPage() {
   const { componentId } = useParams();
-  const { selectedRig, setTrendComponent, goTo, simulationAlerts, openIncident } = useOutletContext<PageContext>();
+  const { selectedRig, setTrendComponent, goTo, simulationAlerts, openIncident, maintenance } = useOutletContext<PageContext>();
   const item = selectedRig.components.find(component => component.id === componentId);
   useEffect(() => {
     if (item) setTrendComponent(item.id);
   }, [item?.id, setTrendComponent]);
   if (!item) return <Navigate to="/equipment" replace />;
   const incidents = simulationAlerts.filter(event => event.component === item.id);
+  const hasMaintenanceAlert = activeMaintenanceAlerts(maintenance.current).some(event => event.part === item.id);
   return <>
     <ComponentDetail item={item} rig={selectedRig} onSensors={() => goTo("sensors")} />
-    {incidents.length > 0 && <div className="page-content"><section className="panel ops-panel">
+    {(hasMaintenanceAlert || incidents.length > 0) && <div className="page-content"><section className="panel ops-panel">
       <h2>구성품 시뮬레이션 경보 및 예방점검</h2>
-      <SimulationAlertList incidents={incidents} onIncident={openIncident} />
+      {hasMaintenanceAlert && <MaintenanceQueue controller={maintenance} part={item.id} readOnly showAlertLink />}
+      {incidents.length > 0 && <SimulationAlertList incidents={incidents} onIncident={openIncident} />}
     </section></div>}
   </>;
 }
@@ -658,7 +668,7 @@ function SensorPage() {
   );
 }
 
-function AlertsPage() {
+function ReconstructedAlertsPage() {
   const { simulationAlerts, openIncident, runFor, changeRun, selectedIncident } = useOutletContext<PageContext>();
   const [selection, setSelection] = useState(selectedIncident);
   const incident = simulationAlerts.find(item => item.id === selection);
@@ -682,8 +692,9 @@ function AlertsPage() {
   </div>;
 }
 
-function SimulationPage() {
-  const { simulationRun, updateSimulation, replaceSimulation, selectedIncident, setSelectedIncident, goTo, savedRuns, openRun } = useOutletContext<PageContext>();
+function ReconstructedSimulationPage() {
+  const { simulationRun, updateSimulation, replaceSimulation, selectedIncident, setSelectedIncident, savedRuns, openRun } = useOutletContext<PageContext>();
+  const navigate = useNavigate();
   return (
     <Suspense fallback={<div className="page-content" role="status">시뮬레이션 불러오는 중…</div>}>
       <div className="page-content">
@@ -692,10 +703,39 @@ function SimulationPage() {
           {savedRuns.map(run => <option key={run.id} value={run.id}>{scenarioLabels[run.scenario.id]} · {run.frames.length} Cycle · {run.id.slice(0, 8)}</option>)}
         </select></label>}
         <SimulationConsole run={simulationRun} update={updateSimulation} replace={replaceSimulation}
-          selectedIncident={selectedIncident} onSelectIncident={setSelectedIncident} onAlerts={() => goTo("alerts")} />
+          selectedIncident={selectedIncident} onSelectIncident={setSelectedIncident} onAlerts={() => void navigate("/alerts?mode=reconstructed")} />
       </div>
     </Suspense>
   );
+}
+
+function SimulationModeLinks({ page, reconstructed }: { page: "simulation" | "alerts"; reconstructed: boolean }) {
+  return <nav className="page-content sim-actions simulation-mode-links" aria-label="시뮬레이션 유형">
+    <Link className="sim-button maintenance-link" aria-current={!reconstructed ? "page" : undefined} to={`/${page}`}>
+      예방정비
+    </Link>
+    <Link className="sim-button maintenance-link" aria-current={reconstructed ? "page" : undefined} to={`/${page}?mode=reconstructed`}>
+      재구성 조기경보
+    </Link>
+  </nav>;
+}
+
+function AlertsPage() {
+  const { maintenance } = useOutletContext<PageContext>();
+  const reconstructed = useSearchParams()[0].get("mode") === "reconstructed";
+  return <>
+    <SimulationModeLinks page="alerts" reconstructed={reconstructed} />
+    {reconstructed ? <ReconstructedAlertsPage /> : <MaintenanceAlerts controller={maintenance} />}
+  </>;
+}
+
+function SimulationPage() {
+  const { maintenance, goTo } = useOutletContext<PageContext>();
+  const reconstructed = useSearchParams()[0].get("mode") === "reconstructed";
+  return <>
+    <SimulationModeLinks page="simulation" reconstructed={reconstructed} />
+    {reconstructed ? <ReconstructedSimulationPage /> : <MaintenanceConsole controller={maintenance} onAlerts={() => goTo("alerts")} />}
+  </>;
 }
 
 function RigPage() {
@@ -742,6 +782,8 @@ function Workspace() {
     (section === "rigDetail" ? navigation.find(({ id }) => id === "rig") :
       section === "componentDetail" ? navigation.find(({ id }) => id === "equipment") : undefined);
   const playback = useRigPlayback();
+  const maintenance = useMaintenance();
+  const reconstructed = new URLSearchParams(location.search).get("mode") === "reconstructed";
   const [history, setHistory] = useState(readSimulationHistory);
   const { simulationRun, archivedRuns } = history;
   const updateSimulation = useCallback<React.Dispatch<React.SetStateAction<ScenarioRun>>>(change =>
@@ -760,8 +802,8 @@ function Workspace() {
   const simulationAlerts = [...Object.values(archivedRuns).flatMap(run => run.incidents), ...simulationRun.incidents].reverse();
   useEffect(() => {
     if (section === "simulation") playback.pause();
-    else updateSimulation(run => run.status === "running" ? { ...run, status: "paused" } : run);
-  }, [section]);
+    if (section !== "simulation" || !reconstructed) updateSimulation(run => run.status === "running" ? { ...run, status: "paused" } : run);
+  }, [section, reconstructed]);
 
   function replaceSimulation(id: ScenarioId) {
     setSelectedIncident(undefined);
@@ -789,7 +831,7 @@ function Workspace() {
   function openIncident(incident: SimulationIncident) {
     openRun(incident.runId);
     setSelectedIncident(incident.id);
-    void navigate("/simulation");
+    void navigate("/simulation?mode=reconstructed");
   }
   const [scenarioId, setScenarioId] = useState<Scenario["id"]>(scenarios[0].id);
   const [sensor, setSensor] = useState<SensorId>("PS1");
@@ -804,7 +846,8 @@ function Workspace() {
   const series = scenario ? simulate(scenario) : selectedRig.series;
   const components = scenario ? getComponents([...scenario.labels]) : selectedRig.components;
   const predicted = samplePrediction(selectedRig.sourceCycleId);
-  const alerts = simulationAlerts.filter(event => !event.acknowledged && event.resolved === undefined).length;
+  const alerts = activeMaintenanceAlerts(maintenance.current).filter(event => !event.acknowledged).length + simulationAlerts.filter(event => !event.acknowledged && event.resolved === undefined).length;
+  const routineNotice = maintenance.current?.events.filter(event => event.kind === "regular" || event.kind === "regular-complete").at(-1);
   const detailLocal = detailCycleId === null ? undefined : localCycleOf(rigId, detailCycleId);
   const detailCycle = detailLocal === undefined ? undefined : getRigCycle(rigId, detailLocal);
   const detailComponents = detailCycle ? getComponents(detailCycle.labels) : components;
@@ -825,6 +868,7 @@ function Workspace() {
   function pathFor(target: Section, source = mode) {
     if (target === "simulation") return "/simulation";
     if (target === "rig") return "/rig";
+    if (target === "alerts") return "/alerts";
     const path = navigation.find(({ id }) => id === target)!.path;
     return `${path}${source === "simulation" ? "?source=simulation" : ""}`;
   }
@@ -890,11 +934,11 @@ function Workspace() {
             </button>}
             <button
               className="icon-button notification-button"
-              aria-label={`알림 센터, 미확인 시뮬레이션 경보 ${alerts}건`}
+              aria-label={`알림 센터, 미확인 시뮬레이션 경보 ${alerts}건${routineNotice ? ` · ${routineNotice.message}` : ""}`}
               onClick={() => goTo("alerts")}
             >
               <Asset name="notification" />
-              {alerts > 0 && <i />}
+              {alerts > 0 ? <span className="maintenance-unread-count" aria-hidden="true">{alerts}</span> : routineNotice && section !== "alerts" && <i />}
             </button>
             <div className="profile">
               <Asset name="avatar" />
@@ -906,7 +950,7 @@ function Workspace() {
           </div>
         </header>
 
-        {section !== "simulation" && <div className="mode-bar workspace-mode">
+        {section !== "simulation" && section !== "alerts" && <div className="mode-bar workspace-mode">
           <div className="mode-tabs" aria-label="데이터 모드">
             <button
               className={mode === "measured" ? "active" : ""}
@@ -981,6 +1025,7 @@ function Workspace() {
             {
               mode,
               playback,
+              maintenance,
               simulationRun, updateSimulation, replaceSimulation, simulationAlerts, runFor, changeRun, openRun, savedRuns: Object.values(archivedRuns).reverse(),
               selectedIncident, setSelectedIncident, openIncident,
               selectedRig,

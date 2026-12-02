@@ -10,7 +10,7 @@ import { getRigCycle } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 
 type Cohorts = ReturnType<typeof componentCohorts>;
-const severities = ["normal", "caution", "risk"] as const;
+const severities = ["normal", "observe", "caution", "risk"] as const;
 
 function SensorSelect({ ids, value, onChange, label }: {
   ids: Indicator[];

@@ -11,6 +11,9 @@ import { actionableIncidents, rankedIncidents, scenarioLabels } from "./reconstr
 import type { SimulationIncident } from "./reconstructed-simulation";
 
 import { inspectionText, numberText, recoveryText } from "./SimulationInspection";
+import { MaintenanceQueue } from "./MaintenanceConsole";
+import { activeMaintenanceAlerts } from "./maintenance-simulation";
+import type { MaintenanceController } from "./use-maintenance";
 
 export function SimulationAlertList({ incidents, onIncident, filterable = false }: {
   incidents: SimulationIncident[]; onIncident: (event: SimulationIncident) => void; filterable?: boolean;
@@ -92,6 +95,7 @@ export function DashboardOverview({
   rig: selectedRig,
   playback,
   onAlerts,
+  maintenance,
   incidents,
   onIncident,
   trendComponent,
@@ -101,13 +105,15 @@ export function DashboardOverview({
   rig: RigData;
   playback: RigPlayback;
   onAlerts: () => void;
+  maintenance: MaintenanceController;
   incidents: SimulationIncident[];
   onIncident: (event: SimulationIncident) => void;
   trendComponent: ComponentId;
   onTrendComponent: (id: ComponentId) => void;
   onDetail: (id: ComponentId) => void;
 }) {
-  const active = incidents.filter(event => !event.resolved);
+  const active = activeMaintenanceAlerts(maintenance.current);
+  const reconstructedAlerts = incidents.filter(event => event.resolved === undefined);
 
   return (
     <div className="page-content home-content ops-overview">
@@ -162,11 +168,15 @@ export function DashboardOverview({
           <div className="ops-panel-heading">
             <div>
               <h2 id="ops-events-title">시뮬레이션 경보 요약</h2>
-              <p>조기경보 {active.filter(event => event.type === "early").length}건 · 위험 {active.filter(event => event.type === "risk").length}건</p>
+              <p>점검 필요 {active.length}건 · 미확인 {active.filter(event => !event.acknowledged).length}건</p>
             </div>
             <button className="ops-text-link" onClick={onAlerts}>알림 센터 <Icon name="forward" size={15} /></button>
           </div>
-          <SimulationAlertList incidents={active} onIncident={onIncident} />
+          <MaintenanceQueue controller={maintenance} limit={3} readOnly />
+          {reconstructedAlerts.length > 0 && <div>
+            <h3>재구성 조기경보</h3>
+            <SimulationAlertList incidents={reconstructedAlerts} onIncident={onIncident} />
+          </div>}
         </section>
     </div>
   );

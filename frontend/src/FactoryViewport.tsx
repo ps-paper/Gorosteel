@@ -73,6 +73,7 @@ function createMachine(scene: T.Scene, data: RigData, position: T.Vector3Tuple):
   const glass = new T.MeshStandardMaterial({ color: "#50616b", roughness: 0.34, metalness: 0.3 });
   const statusTone: Record<Severity, string> = {
     normal: "#648575",
+    observe: "#547e9d",
     caution: "#a78a50",
     risk: "#98585a",
   };
@@ -864,7 +865,7 @@ export function FactoryViewport({
           <p>HYD-01을 열어 구성품 상태와 내부 구조를 확인합니다.</p>
         </div>
         <div className="rig-legend" aria-label="상태 범례">
-          {(["risk", "caution", "normal"] as const).map((severity) => (
+          {(["risk", "caution", "observe", "normal"] as const).map((severity) => (
             <span key={severity}>
               <i style={{ background: severityColors[severity] }} />
               {statusText[severity]}
@@ -989,6 +990,8 @@ export function FactoryViewport({
                 <i />
                 {statusText[focusedRig.overallSeverity]}
               </span>
+              <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
+                `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>
             </div>
             {focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
               {focusedPart.name} 진단 상세 <Icon name="right" size={15} />

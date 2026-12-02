@@ -274,6 +274,18 @@
 .icon-button:hover {
   background: #f4f4f5;
 }
+.notification-button .maintenance-unread-count {
+  position: absolute;
+  inset: -4px -4px auto auto;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: 10px;
+  background: var(--blue-text);
+  color: #fff;
+  font-size: 11px;
+  line-height: 15px;
+  text-align: center;
+}
 .notification-button i {
   position: absolute;
   width: 7px;

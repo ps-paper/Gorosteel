@@ -72,18 +72,19 @@ export const sensors = {
 
 export type SensorId = keyof typeof sensors;
 export type ComponentId = (typeof equipment)[number]["id"];
-export type Severity = "normal" | "caution" | "risk";
+export type Severity = "normal" | "observe" | "caution" | "risk";
 export type Mode = "measured" | "simulation";
 export type Series = Record<SensorId, number[]>;
 
 export const cycles = samples;
 export const statusText: Record<Severity, string> = {
   normal: "정상",
+  observe: "관찰",
   caution: "주의",
   risk: "위험",
 };
 
-const statusRank: Record<Severity, number> = { risk: 0, caution: 1, normal: 2 };
+const statusRank: Record<Severity, number> = { risk: 0, caution: 1, observe: 2, normal: 3 };
 const conditionText: Record<ComponentId, Record<number, string>> = {
   cooler: { 100: "정상 냉각 효율", 20: "냉각 효율 저하", 3: "냉각 기능 심각 저하" },
   valve: {
@@ -102,6 +103,10 @@ const conditionText: Record<ComponentId, Record<number, string>> = {
 };
 
 export function classify(item: (typeof equipment)[number], value: number): Severity {
+  if (item.id === "valve" || item.id === "accumulator") {
+    if (value === item.caution) return "observe";
+    if (value === (item.id === "valve" ? 80 : 100)) return "caution";
+  }
   return value === item.baseline ? "normal" : value === item.caution ? "caution" : "risk";
 }
 

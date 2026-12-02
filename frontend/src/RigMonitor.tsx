@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "./Icons";
 import { prioritize, sensors, statusText } from "./monitoring";
-import type { ComponentState, RigId, SensorId, Series } from "./monitoring";
+import type { ComponentState, RigId, SensorId, Series, Severity } from "./monitoring";
 import { RigViewport } from "./RigViewport";
 import { rigParts, severityColors, degradationTargets } from "./rig-model";
 import type { RigView } from "./rig-model";
@@ -27,6 +27,7 @@ export default function RigMonitor({
   rigId,
   rigName,
   cycleId,
+  overallSeverity,
   onFactory,
 }: {
   items: ComponentState[];
@@ -37,6 +38,7 @@ export default function RigMonitor({
   rigId: RigId;
   rigName: string;
   cycleId: number;
+  overallSeverity: Severity;
   onFactory: () => void;
 }) {
   const [selectedId, setSelectedId] = useState(() => prioritize(items)[0].id);
@@ -60,6 +62,13 @@ export default function RigMonitor({
       <div className="rig-section-title">
         <div>
           <h2>{rigName} 내부 구조</h2>
+          <div className="rig-detail-overall">
+            <span className={`rig-status ${overallSeverity}`}>
+              <i />
+              {statusText[overallSeverity]}
+            </span>
+            <small>종합 상태</small>
+          </div>
           <p>{(["normal", "observe", "caution", "risk"] as const).map(level =>
             `${statusText[level]} ${items.filter(item => item.severity === level).length}개`).join(" · ")}</p>
         </div>

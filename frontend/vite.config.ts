@@ -10,8 +10,7 @@ const siteConfiguration: FigmaSiteConfiguration = {
     "index": false
   },
   "accessibility": {
-    "addBypassLinks": false,
-    "ignoreReducedMotion": false
+    "addBypassLinks": false
   }
 }
 
