@@ -1425,6 +1425,55 @@
   min-height: 29px;
   padding-block: 4px;
 }
+.workspace-operation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 18px;
+  padding: 10px 0;
+  border-block: 1px solid var(--line);
+  font-size: 13px;
+}
+.workspace-operation progress {
+  width: min(108px, 30vw);
+  accent-color: var(--blue-text);
+}
+.operating-wait {
+  padding-block: 16px;
+}
+.ops-brief-copy > p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  word-break: keep-all;
+}
+.operation-events {
+  display: grid;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 13px;
+}
+.maintenance-trend-current {
+  margin-block: 10px;
+}
+.workspace-playback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.workspace-playback > strong {
+  white-space: nowrap;
+}
+.workspace-playback > .sim-actions {
+  min-width: 0;
+}
 .page-content {
   margin-top: 21px;
 }
@@ -2118,10 +2167,80 @@
 }
 .component-trend-tabs button[aria-selected="true"],
 .component-trend-tabs button[aria-pressed="true"] {
-  color: var(--blue-text);
-  background: #edf4ff;
-  border-color: #a9c8f3;
+  color: white;
+  background: var(--blue-text);
+  border-color: var(--blue-text);
   font-weight: 700;
+}
+.sensor-stage {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f0f4f9;
+}
+.component-trends .workspace-playback {
+  justify-content: space-between;
+}
+.sensor-trend-section {
+  margin-top: 18px;
+}
+.sensor-trend-section > h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.sensor-trend-section > .ops-panel-footnote {
+  margin-bottom: 8px;
+}
+.sensor-reference-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.sensor-reference-card h4 {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.sensor-reference-card small,
+.sensor-reference-card dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+.sensor-reference-card dl {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 0;
+}
+.sensor-reference-card dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.sensor-reference-card dl > div:first-child dd {
+  font-size: 20px;
+}
+.sensor-reference-card .sensor-reference-deviation {
+  color: #844700;
+  background: #fff1d1;
+  border-radius: 4px;
+  padding-inline: 4px;
+}
+.sensor-reference-band {
+  fill: #dbeafe;
+}
+.component-trend-legend .sensor-reference-band {
+  background: #dbeafe;
+}
+.component-trend-legend .sensor-cycle-marker {
+  width: 12px;
+  height: 0;
+  border-top: 2px dashed var(--blue-text);
+  border-radius: 0;
+  vertical-align: middle;
 }
 .component-card[data-selected="true"] { border-color: #a9c8f3; }
 .ops-component-metrics .ops-panel-footnote { grid-column: 1 / -1; padding-inline: 4px; }
@@ -2142,12 +2261,39 @@
   text-align: left;
   cursor: pointer;
 }
+.key-sensor-card.caution {
+  border-color: #ead9b8;
+  color: #80500a;
+  background: #fff8eb;
+}
+.key-sensor-card.risk {
+  border-color: #f2d4d4;
+  color: #a42e36;
+  background: #fff3f3;
+}
+.key-sensor-card:is(.caution, .risk) .ops-metric-label,
+.key-sensor-card:is(.caution, .risk) .ops-metric-label svg {
+  color: inherit;
+}
 .key-sensor-card:hover { border-color: currentColor; }
+.key-sensor-heading, .key-sensor-reading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+.key-sensor-heading { justify-content: space-between; }
+.key-sensor-reading { align-items: baseline; }
+.key-sensor-reading small {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .key-sensor-title, .key-sensor-range { font-size: 12px; }
 .key-sensor-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }
 .key-sensor-card > svg { width: 100%; max-height: 64px; }
 .key-sensor-range { display: flex; justify-content: space-between; align-items: center; }
-.analysis-range, .analysis-cycle-status {
+.analysis-cycle-status {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2155,18 +2301,17 @@
   margin: 10px 0;
   font-size: 12px;
 }
-.analysis-range label, .analysis-select { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
-.analysis-range input, .analysis-select select {
+.analysis-select { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; }
+.analysis-select select {
   padding: 5px 7px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: white;
   color: inherit;
 }
-.analysis-range input { width: 85px; }
 .analysis-select select { max-width: 100%; }
 .component-analysis { display: grid; gap: 12px; margin-top: 16px; min-width: 0; }
-.component-analysis h3, [aria-label="단일 열화 단계 통계"] h3 {
+.component-analysis h3 {
   font-size: 15px;
   font-weight: 700;
   margin-bottom: 5px;

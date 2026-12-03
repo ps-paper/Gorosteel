@@ -96,7 +96,7 @@ Content-Type: application/json
 | `GET /api/maintenance-runs` | `200` + 요약 객체 배열, 최근 갱신순 | — |
 | `GET /api/maintenance-runs/{id}` | `200` + 저장한 전체 객체와 `notes` 배열 | 없는 `id`는 `404` |
 | `PUT /api/maintenance-runs/{id}` + 전체 객체 | `200` + 요약 객체 | 없는 `id`는 `404`; 경로·본문의 `id` 불일치는 `422` |
-| `DELETE /api/maintenance-runs/{id}` | `204`, 본문 없음 | 없는 `id`는 `404` |
+| `DELETE /api/maintenance-runs/{id}` | `204`, 본문 없음 | 없는 `id`도 `204` |
 
 생성·수정 응답과 목록 항목의 요약 형식은 아래와 같다. 시간 필드는 Unix 밀리초다.
 

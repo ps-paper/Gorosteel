@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import * as T from "three";
+import { addFactoryLighting, factorySceneColor, pumpCameraDirection, useFactoryTone } from "./factory-scene-lighting";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
-import { RigPlaybackControls } from "./RigPlaybackControls";
-import type { RigPlayback } from "./rig-playback";
+import { PumpExplorer } from "./PumpExplorer";
+import type { ReferenceReading } from "./simulation-model-feed";
 import { Icon } from "./Icons";
 import { sensors, statusText } from "./monitoring";
 import type { RigData, RigId, Severity } from "./monitoring";
@@ -303,7 +304,9 @@ function addFloor(scene: T.Scene) {
 
 export function FactoryViewport({
   rig,
-  playback,
+  pumpReference,
+  retrospective,
+  running,
   onSelect,
   selectedId,
   onOverview,
@@ -313,7 +316,9 @@ export function FactoryViewport({
   onPartDetail,
 }: {
   rig: RigData;
-  playback: RigPlayback;
+  pumpReference?: ReferenceReading;
+  retrospective?: boolean;
+  running: boolean;
   onSelect: (id: RigId) => void;
   selectedId?: RigId;
   onOverview: () => void;
@@ -332,6 +337,7 @@ export function FactoryViewport({
   const [rendererAttempt, setRendererAttempt] = useState(0);
   const current = useRef({
     rig,
+    running,
     onSelect,
     selectedId,
     onOverview,
@@ -342,6 +348,7 @@ export function FactoryViewport({
     subpartFocused,
   });
   current.current = {
+    running,
     rig,
     onSelect,
     selectedId,
@@ -366,8 +373,7 @@ export function FactoryViewport({
       if (!context) throw new Error("WebGL2 unavailable");
       renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
-      renderer.toneMapping = T.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.15;
+      useFactoryTone(renderer);
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = T.PCFSoftShadowMap;
       setRenderMode("webgl");
@@ -387,11 +393,8 @@ export function FactoryViewport({
     node.appendChild(renderer.domElement);
 
     const scene = new T.Scene();
-    scene.background = new T.Color("#383f42");
-    scene.fog = new T.Fog("#383f42", 46, 100);
-    scene.add(new T.HemisphereLight(0xe7e5df, 0x474c4e, 1.8));
-    const keyLight = new T.DirectionalLight(0xfff6e8, 2.35);
-    keyLight.position.set(-9, 17, 12);
+    const keyLight = addFactoryLighting(scene);
+    scene.fog = new T.Fog(factorySceneColor, 46, 100);
     keyLight.castShadow = true;
     keyLight.shadow.mapSize.set(512, 512);
     keyLight.shadow.camera.left = -25;
@@ -403,10 +406,6 @@ export function FactoryViewport({
     keyLight.shadow.bias = -0.00025;
     keyLight.shadow.normalBias = 0.025;
     keyLight.shadow.radius = 4;
-    scene.add(keyLight);
-    const fillLight = new T.DirectionalLight(0xb7c6ca, 0.88);
-    fillLight.position.set(10, 9, -8);
-    scene.add(fillLight);
     addFloor(scene);
 
     const machine = createMachine(scene, current.current.rig, [0, 0, 0]);
@@ -471,7 +470,7 @@ export function FactoryViewport({
     const focusPresets: Record<ComponentId, { direction: T.Vector3Tuple; minDistance: number }> = {
       cooler: { direction: [0.5, 0.24, 1], minDistance: 2.05 },
       valve: { direction: [-1, 0.16, 0.62], minDistance: 2.15 },
-      pump: { direction: [-1, 0.38, 0.5], minDistance: 2.75 },
+      pump: { direction: pumpCameraDirection, minDistance: 1.55 },
       accumulator: { direction: [1, 0.58, 0.42], minDistance: 3.05 },
     };
     function componentCamera(componentId: ComponentId, internalIndex?: number) {
@@ -613,9 +612,16 @@ export function FactoryViewport({
     }
     node.addEventListener("pointerleave", onPointerLeave);
 
+    let inView = true;
+    const visibility = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; });
+    visibility.observe(node);
+
     function draw(now: number) {
       if (renderingFailed) return;
       frame = requestAnimationFrame(draw);
+      if (!inView || document.hidden) return;
+      if (current.current.selectedId && current.current.activePart === "pump" &&
+          current.current.step === "subpart") return;
       const active = current.current.selectedId ? current.current.rig : undefined;
       if (active && active.rigId !== focusedId) {
         focusedId = active.rigId;
@@ -767,7 +773,7 @@ export function FactoryViewport({
         lampMaterial.emissive.set(tint);
       }
       machine.data = latest;
-      if (!reducedMotion) {
+      if (!reducedMotion && current.current.running) {
         machine.fan.rotation.z = now * 0.0019;
         const material = machine.statusLamp.material as T.MeshStandardMaterial;
         material.emissiveIntensity = 0.14 + (Math.sin(now * 0.0025) + 1) * 0.035;
@@ -795,11 +801,12 @@ export function FactoryViewport({
           Math.abs(projected.x) < 0.97 && Math.abs(projected.y) < 0.95 ? "visible" : "hidden";
       }
     }
-    frame = requestAnimationFrame(draw);
+      frame = requestAnimationFrame(draw);
 
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
+      visibility.disconnect();
       controls.dispose();
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("pointerup", onPointerUp);
@@ -832,6 +839,7 @@ export function FactoryViewport({
   const degradedTargets = focusedPart
     ? degradationTargets[focusedPart.id][focusedPart.severity]
     : undefined;
+  const pumpInternal = step === "subpart" && focusedPart?.id === "pump";
   const activeDetail = partDetails[Math.min(internalPart, partDetails.length - 1)];
   const focusedSensor = focusedPart ? sensors[focusedPart.sensor] : undefined;
   const sensorValue =
@@ -874,9 +882,9 @@ export function FactoryViewport({
         </div>
       </div>
       <div className="factory-notice">
-        <ProvenanceTag kind="uci" />
+        <ProvenanceTag kind="simulation" />
         <TermHelp term="이 화면 안내">
-          HYD-01은 UCI 유압 시험장치의 전체 사이클을 원본 순서로 재생합니다.
+          현재 가상 운전에서 선택된 UCI 원본 Cycle의 센서값을 표시합니다.
         </TermHelp>
       </div>
       {focusedRig && (
@@ -900,13 +908,14 @@ export function FactoryViewport({
           {step === "subpart" && activeDetail && (
             <>
               <span aria-hidden="true">/</span>
-              <span aria-current="step">{activeDetail.name}</span>
+              <span aria-current="step">{pumpInternal ? "내부 구조" : activeDetail.name}</span>
             </>
           )}
         </nav>
       )}
-      <div className={`factory-explorer ${focusedRig ? "has-inspector" : ""}`}>
-        <div className="factory-stage-wrap">
+      <div className={`factory-explorer ${focusedRig && !pumpInternal ? "has-inspector" : ""}`}>
+        {pumpInternal && <PumpExplorer rig={rig} item={focusedPart} reference={pumpReference} retrospective={retrospective} />}
+        <div className="factory-stage-wrap" hidden={pumpInternal}>
           <div
             className="factory-stage"
             ref={host}
@@ -918,16 +927,16 @@ export function FactoryViewport({
               ref={label}
               style={{ "--factory-status": severityColors[rig.overallSeverity] } as CSSProperties}
               onClick={() => onSelect(rig.rigId)}
-              aria-label={`${rig.rigId} ${rig.rigName}, ${statusText[rig.overallSeverity]}, 이상 구성품 ${attentionCount(rig)}개, Cycle ${rig.localCycle} / ${rig.totalCycles}, 선택해 확대`}
+              aria-label={`${rig.rigId} ${rig.rigName}, 이상 구성품 ${attentionCount(rig)}개, 선택해 확대`}
             >
               <span className="factory-tag-top">
                 <strong>{rig.rigId}</strong>
                 <i />
-                {statusText[rig.overallSeverity]}
+                {running ? "운전 중" : "운전 정지"}
               </span>
               <span className="factory-tag-name">{rig.rigName}</span>
               <small>
-                이상 구성품 {attentionCount(rig)}개 · Cycle {rig.localCycle} / {rig.totalCycles}
+                이상 구성품 {attentionCount(rig)}개
               </small>
             </button>
           {hoveredPart && step !== "factory" && (
@@ -968,7 +977,7 @@ export function FactoryViewport({
                 : "UCI 사이클 기반 개념 모델"}
           </span>
         </div>
-        {focusedRig && (
+        {focusedRig && !pumpInternal && (
           <aside
             className="factory-inspector"
             aria-label={`${focusedRig.rigId} ${focusedRig.rigName} 상세`}
@@ -983,13 +992,9 @@ export function FactoryViewport({
                       : activeDetail?.name}
                 </h3>
                 <p>
-                  <span title={`원본 ID ${focusedRig.sourceCycleId}`}>{focusedRig.rigId} · Cycle {focusedRig.localCycle} / {focusedRig.totalCycles}</span>
+                  <span>{focusedRig.rigId} · UCI 원본 Cycle {focusedRig.sourceCycleId + 1}</span>
                 </p>
               </div>
-              <span className={`rig-status ${focusedRig.overallSeverity}`}>
-                <i />
-                {statusText[focusedRig.overallSeverity]}
-              </span>
               <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
                 `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>
             </div>
@@ -1081,14 +1086,11 @@ export function FactoryViewport({
                     <dt>권장 점검</dt>
                     <dd>{focusedPart.action}</dd>
                   </div>
-                  <div>
-                    <dt>설비 내 정렬 순위</dt>
-                    <dd>
-                      {priority} / {focusedRig.components.length}
-                    </dd>
-                  </div>
+                  {priority !== undefined && priority > 0 && <div>
+                    <dt>점검 우선순위</dt><dd>{priority}위</dd>
+                  </div>}
                 </dl>
-                <details className="factory-education-note">
+                {focusedPart.id !== "pump" && <details className="factory-education-note">
                   <summary>교육용 열화 표현</summary>
                   <TermHelp term="열화">
                     구성품의 성능이나 상태 저하를 가리킵니다. 강조 부위는 실험 라벨에 연결한 교육용
@@ -1099,7 +1101,7 @@ export function FactoryViewport({
                       ? `이 상태에서 3D로 강조하는 예시: ${degradedTargets.labels.join(" · ")}`
                       : "현재 실험 라벨에서 교육용으로 강조할 열화 부위가 없습니다."}
                   </p>
-                </details>
+                </details>}
                 <button
                   className="primary-button factory-next-action"
                   onClick={() => setStep("subpart")}
@@ -1111,7 +1113,7 @@ export function FactoryViewport({
                 </button>
               </>
             )}
-            {step === "subpart" && focusedPart && activeDetail && (
+            {step === "subpart" && !pumpInternal && focusedPart && activeDetail && (
               <>
                 <p className="factory-inspector-lede">
                   선택 부품을 3D 모델에서 확대해 표시합니다. 위치와 열화 표시는 교육용 개념
@@ -1183,7 +1185,6 @@ export function FactoryViewport({
           </aside>
         )}
       </div>
-      <RigPlaybackControls rig={rig.rigId} playback={playback} variant="3d" />
     </section>
   );
 }

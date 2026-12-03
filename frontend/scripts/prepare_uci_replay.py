@@ -22,6 +22,9 @@ def main():
         if len(labels) != 2205:
             raise ValueError("Expected 2,205 original profiles")
         rows = [{"id": i, "labels": label, "values": {}, "features": {}} for i, label in enumerate(labels)]
+        with archive.open("FS1.txt") as channel:
+            fs1_max = max(max(map(float, line.split())) for line in channel)
+        saturation = []
         for sensor, rate in {**CHANNELS, "CP": 1, "TS2": 1, "SE": 1, "FS2": 10}.items():
             with archive.open(f"{sensor}.txt") as channel:
                 count = 0
@@ -34,6 +37,9 @@ def main():
                         rows[i]["values"][sensor] = round(sum(seconds) / 60, 8)
                     if sensor in DIAGNOSTIC_MEANS:
                         rows[i]["features"][f"{sensor}_mean"] = round(sum(values) / len(values), 8)
+                    if sensor == "FS1":
+                        # Match H12's numpy.isclose defaults against the global FS1 maximum.
+                        saturation.append(sum(abs(value - fs1_max) <= 1e-8 + 1e-5 * abs(fs1_max) for value in values))
                     if sensor in PRESSURE_DEVIATIONS:
                         rows[i]["features"][f"{sensor}_std"] = round(pstdev(values), 8)
                     count += 1
@@ -41,6 +47,9 @@ def main():
                     raise ValueError(f"{sensor} has {count} rows")
         output = Path(__file__).resolve().parents[1] / "src" / "uci-replay.json"
         output.write_text(json.dumps(rows, separators=(",", ":")) + "\n", encoding="utf-8")
+        output.with_name("uci-fs1-saturation.json").write_text(
+            json.dumps(saturation, separators=(",", ":")) + "\n", encoding="utf-8"
+        )
 
 
 if __name__ == "__main__":

@@ -6,8 +6,6 @@
   font-size: 14px;
 }
 
-.sim-finding input,
-.sim-finding select,
 .alerts-page .sim-actions select {
   max-width: 100%;
   border: 1px solid var(--line);
@@ -16,11 +14,20 @@
   background: var(--surface, white);
 }
 
-.sim-console .replay-config { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(90px, .3fr); }
 .replay-component-grid,
 .replay-body { display: grid; gap: 10px; }
 .replay-component-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .replay-body { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); }
+.simulation-condition-list { display: grid; padding: 0; margin: 0; list-style: none; }
+.simulation-condition-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.simulation-condition-list li:last-child { border-bottom: 0; }
 .replay-part {
   display: grid;
   align-content: start;
@@ -38,25 +45,38 @@
 .replay-part strong { font-weight: 700; }
 .replay-part span { font-size: 12px; }
 .replay-part[aria-pressed="true"] { border-color: #a9c8f3; background: var(--blue-soft); }
-.replay-risk, .replay-grade.risk { color: var(--red); font-weight: 650; }
-.replay-warning { color: #a64713; }
-.replay-grade.normal { color: var(--green); }
-.replay-grade.caution { color: var(--amber); }
-.replay-grade { margin-top: 3px; border-top: 1px solid var(--line); padding-top: 5px; }
-.replay-target { margin-block: 7px; font-size: 13px; }
-.replay-target summary { cursor: pointer; color: var(--blue-text); }
 .replay-console .sim-muted { margin-block: 5px; }
 .replay-console .analysis-select { margin-block: 7px; }
+.simulation-page.page-content { margin-top: 12px; }
+.simulation-page .replay-console { margin-top: 0; gap: 10px; }
+.simulation-page .sim-panel { padding: 12px; }
+.simulation-page .sim-head { margin-bottom: 6px; }
+.simulation-page .sim-head h2 { line-height: 1.3; }
+.simulation-page .sim-status { gap: 4px 8px; }
+.simulation-page .v3-controls { margin-block: 6px; gap: 6px; }
+.simulation-page .replay-part { gap: 3px; padding: 8px 10px; }
+.simulation-control-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: 6px 12px;
+}
+.simulation-record-controls { min-width: 0; max-width: 100%; justify-content: flex-end; }
+.replay-console .simulation-record-controls .analysis-select { margin: 0; min-width: 0; gap: 4px; }
+.sim-console .simulation-record-controls select { width: min(100%, 12rem); min-height: 32px; }
+.simulation-record-status { color: var(--muted); font-size: 11px; line-height: 1.4; }
+.simulation-trend-filters { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-block: 6px; }
+.replay-console .simulation-trend-filters .analysis-select { margin: 0; gap: 4px; }
+@media (max-width: 680px) {
+  .simulation-control-head { grid-template-columns: 1fr; }
+  .simulation-record-controls { justify-content: flex-start; }
+}
 .replay-trend { display: block; width: 100%; max-height: 250px; margin-block: 10px; }
 .replay-trend text { font-size: 10px; fill: var(--muted); }
-.replay-evidence, .replay-checks { margin-block: 8px; font-size: 13px; }
-.replay-checks input { accent-color: var(--blue); }
 .replay-console textarea { min-height: 55px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
 @media (max-width: 920px) {
   .replay-body { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 620px) {
-  .sim-console .replay-config { grid-template-columns: minmax(0, 1fr); }
   .replay-component-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .sim-panel,
@@ -529,6 +549,49 @@
 .maintenance-reason h4, .maintenance-detail-body h4 { margin-block: 0 4px; font-size: 13px; font-weight: 700; }
 .maintenance-reason p, .maintenance-detail-body p { margin: 2px 0; }
 .maintenance-detail-body { display: grid; gap: 8px; padding-block: 8px; min-width: 0; }
+.model-evidence-charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 10px;
+}
+.model-evidence-panel {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.model-contribution-directions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.model-contribution-bars {
+  display: grid;
+  gap: 5px;
+  margin-block: 8px;
+  padding: 0;
+  list-style: none;
+}
+.model-contribution-bars li {
+  display: grid;
+  grid-template-columns: 4.5em minmax(0, 1fr) 6.2em;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.model-contribution-bars li > :last-child { text-align: right; }
+.model-contribution-track {
+  position: relative;
+  height: 12px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--surface) 49.5%, var(--muted) 49.5% 50.5%, var(--surface) 50.5%);
+}
+.model-contribution-track > span { position: absolute; inset-block: 2px; border-radius: 2px; }
+.model-contribution-track .negative { right: 50%; background: #a65323; }
+.model-contribution-track .positive { left: 50%; background: #286bb4; }
 .maintenance-details summary { cursor: pointer; color: var(--blue-text); font-weight: 600; }
 .maintenance-sensor-table td, .maintenance-sensor-table th:not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .maintenance-link { width: fit-content; text-decoration: none; }
@@ -545,5 +608,4 @@
   .maintenance-card { padding: 12px; }
   .maintenance-metric { padding: 7px; }
 }
-.simulation-mode-links .sim-button[aria-current="page"] { border-color: var(--blue-text); color: var(--blue-text); background: var(--blue-soft); }
 .status-badge.observe, .ops-status.observe, .rig-status.observe { color: var(--blue-text); background: var(--blue-soft); }

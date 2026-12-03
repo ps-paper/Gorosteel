@@ -6,8 +6,8 @@ export type SaveState = "idle" | "saving" | "saved" | "pending" | "error";
 type Api = Pick<ReturnType<typeof createMaintenanceApi>, "create" | "update" | "remove">;
 export function createMaintenanceSync(api: Api, report: (state: SaveState, error?: unknown) => void, onCreate?: () => void) {
   const runs = new Map<string, { created: boolean; latest: MaintenanceRun; sent?: MaintenanceRun; task?: Promise<void>; blocked: boolean; deleting: boolean }>();
-  function save(run: MaintenanceRun, isNew = false) {
-    if (isNew && !runs.has(run.id)) runs.set(run.id, { created: false, latest: run, blocked: false, deleting: false });
+  function save(run: MaintenanceRun, mode?: "create" | "update") {
+    if (mode && !runs.has(run.id)) runs.set(run.id, { created: mode === "update", latest: run, blocked: false, deleting: false });
     const entry = runs.get(run.id);
     if (!entry || entry.blocked || entry.deleting) return;
     entry.latest = run;
@@ -39,11 +39,13 @@ export function createMaintenanceSync(api: Api, report: (state: SaveState, error
     }
     try {
       await api.remove(id);
-      runs.delete(id);
     } catch (error) {
-      if (entry) entry.deleting = false;
-      throw error;
+      if (!(error instanceof ApiError && error.kind === "http" && error.status === 404)) {
+        if (entry) entry.deleting = false;
+        throw error;
+      }
     }
+    runs.delete(id);
   }
   return { save, remove };
 }

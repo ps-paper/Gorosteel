@@ -32,9 +32,9 @@ function newSessionId() {
   return globalThis.crypto?.randomUUID?.() ?? `run-${Date.now()}`;
 }
 
-export function useRigPlayback() {
+export function useRigPlayback(initialRate = 1) {
   const [run, setRun] = useState(() => createUciRun(rigId));
-  const [rate, setRate] = useState(1);
+  const [rate, setRate] = useState(initialRate);
   useEffect(() => {
     if (run.status !== "running") return;
     const timer = window.setInterval(() => {
@@ -57,7 +57,7 @@ export function useRigPlayback() {
     pause: () => setRun(current => current.status === "running" ? { ...current, status: "paused" } : current),
     reset: () => {
       setRun(createUciRun(rigId));
-      setRate(1);
+      setRate(initialRate);
     },
     seek: (target: number) => {
       const session = newSessionId();

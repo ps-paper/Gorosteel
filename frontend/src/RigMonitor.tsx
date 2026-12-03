@@ -69,11 +69,11 @@ export default function RigMonitor({
             </span>
             <small>종합 상태</small>
           </div>
-          <p>{(["normal", "observe", "caution", "risk"] as const).map(level =>
+          <p>{(["normal", "caution", "risk"] as const).map(level =>
             `${statusText[level]} ${items.filter(item => item.severity === level).length}개`).join(" · ")}</p>
         </div>
         <div className="rig-legend" aria-label="상태 색상 범례">
-          {(["risk", "caution", "observe", "normal"] as const).map((severity) => (
+          {(["risk", "caution", "normal"] as const).map((severity) => (
             <span key={severity}>
               <i style={{ background: severityColors[severity] }} />
               {statusText[severity]}

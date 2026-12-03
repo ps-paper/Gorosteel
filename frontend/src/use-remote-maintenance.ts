@@ -11,11 +11,15 @@ type Connection = "local" | "connecting" | "online" | "offline" | "error";
 const connectionFor = (error: unknown): Connection =>
   error instanceof ApiError && (error.kind === "network" || error.kind === "timeout") ? "offline" : "error";
 
-export function useRemoteMaintenance(selected: string) {
+export function useRemoteMaintenance(selected: string, previewHistory: boolean, canPreview: (run: MaintenanceRun) => boolean) {
   const [connection, setConnection] = useState<Connection>(api ? "connecting" : "local");
   const [saving, setSaving] = useState<SaveState>("idle");
   const [summaries, setSummaries] = useState<RunSummary[]>([]);
+  const knownSummaries = useRef(summaries);
+  knownSummaries.current = summaries;
   const [detail, setDetail] = useState<MaintenanceRun>();
+  const [latestRun, setLatestRun] = useState<MaintenanceRun>();
+  const [historyLoading, setHistoryLoading] = useState(false);
   const [error, setError] = useState<"list" | "missing" | "detail" | "remove">();
   const [loading, setLoading] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -50,7 +54,7 @@ export function useRemoteMaintenance(selected: string) {
   }, []);
 
   useEffect(() => {
-    if (!api || !active || connection !== "online") return;
+    if (!api || (!active && !previewHistory) || connection !== "online") return;
     const controller = new AbortController();
     api.list(controller.signal).then(items => {
       if (!controller.signal.aborted) {
@@ -61,13 +65,39 @@ export function useRemoteMaintenance(selected: string) {
       if (!controller.signal.aborted) setError("list");
     });
     return () => controller.abort();
-  }, [active, connection, revision]);
+  }, [active, previewHistory, connection, revision]);
+
+  useEffect(() => {
+    if (!api || !previewHistory || connection !== "online" || !summaries.length) return;
+    const controller = new AbortController();
+    setHistoryLoading(true);
+    setLatestRun(undefined);
+    async function loadLatest() {
+      const newestFirst = [...summaries].sort((a, b) => b.startedAt - a.startedAt);
+      for (const summary of newestFirst) {
+        if (controller.signal.aborted) return;
+        try {
+          const run = await api!.get(summary.id, controller.signal);
+          if (canPreview(run)) {
+            if (!controller.signal.aborted) setLatestRun(run);
+            return;
+          }
+        } catch (error) {
+          if (!(error instanceof ApiError) || (error.kind !== "response" && error.status !== 404)) return;
+        }
+      }
+    }
+    void loadLatest().finally(() => {
+      if (!controller.signal.aborted) setHistoryLoading(false);
+    });
+    return () => controller.abort();
+  }, [previewHistory, connection, summaries, canPreview]);
 
   useEffect(() => {
     setDetail(undefined);
     setLoading(false);
     setError(previous => previous === "detail" || previous === "missing" ? undefined : previous);
-    if (!api || !selected || selected.startsWith("legacy:") || removed.current.has(selected)) return;
+    if (!api || !selected || removed.current.has(selected)) return;
     if (!summaries.some(item => item.id === selected) && !owned.current.has(selected)) return;
     const controller = new AbortController();
     setLoading(true);
@@ -81,11 +111,14 @@ export function useRemoteMaintenance(selected: string) {
 
   return {
     connection, saving, summaries, detail: detail?.id === selected ? detail : undefined, error, loading, removing,
+    latestRun: previewHistory && summaries.some(item => item.id === latestRun?.id) ? latestRun : undefined,
+    historyLoading: previewHistory && (connection === "connecting" || (connection === "online" && historyLoading && summaries.length > 0)),
     setActive,
     refresh: () => setRevision(value => value + 1),
     save(run: MaintenanceRun, isNew = false) {
-      if (api && isNew) owned.current.add(run.id);
-      sync.current?.save(run, isNew);
+      const onServer = knownSummaries.current.some(item => item.id === run.id);
+      if (api && (isNew || onServer)) owned.current.add(run.id);
+      sync.current?.save(run, isNew ? "create" : onServer ? "update" : undefined);
     },
     async remove(id: string) {
       if (deletion.current) return false;

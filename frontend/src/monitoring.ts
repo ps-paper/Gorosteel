@@ -104,7 +104,6 @@ const conditionText: Record<ComponentId, Record<number, string>> = {
 
 export function classify(item: (typeof equipment)[number], value: number): Severity {
   if (item.id === "valve" || item.id === "accumulator") {
-    if (value === item.caution) return "observe";
     if (value === (item.id === "valve" ? 80 : 100)) return "caution";
   }
   return value === item.baseline ? "normal" : value === item.caution ? "caution" : "risk";
@@ -155,7 +154,7 @@ export type RigData = {
   values: Record<SensorId, number>;
   components: ComponentState[];
   overallSeverity: Severity;
-  sourceMode: "uci-demo";
+  sourceMode: "uci-demo" | "maintenance";
   series: Series;
   priority: ComponentState[];
 };
@@ -179,11 +178,6 @@ export function loadRigData(localCycle = 1): RigData {
     series: Object.fromEntries(Object.entries(cycle.values).map(([id, value]) => [id, [value]])) as Series,
     priority,
   };
-}
-
-export function samplePrediction(sourceId: number) {
-  const sample = samples.find(item => item.id - 1 === sourceId);
-  return sample ? getComponents(sample.predicted) : [];
 }
 
 export function sampleSeries(sourceId: number) {

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { buildGearPump, pumpParts } from "./pump-model";
 import type { ComponentId, Severity } from "./monitoring";
 import { severityColors } from "./severity-colors";
 export { severityColors } from "./severity-colors";
@@ -30,19 +31,7 @@ export const rigParts = {
   pump: {
     code: "PU-03",
     role: "모터 구동력을 유압 에너지로 바꿔 작동유를 공급합니다.",
-    parts: [
-      {
-        name: "구동 기어 / 종동 기어",
-        desc: "맞물린 두 기어가 오일을 흡입해 하우징 벽을 따라 토출구로 이송합니다.",
-      },
-      {
-        name: "로터와 구동축",
-        desc: "로터가 발생시킨 회전력이 축을 통해 펌프의 구동 기어로 전달됩니다.",
-      },
-      { name: "스테이터 권선", desc: "고정된 권선이 회전자에 필요한 자기장을 형성합니다." },
-      { name: "내부 누설 경로", desc: "고압측 오일이 저압측으로 되돌아가는 교육용 누설 경로입니다." },
-      { name: "씰 인접부", desc: "내부 압력 손실과 연관된 씰 주변을 나타내는 개념 구조입니다." },
-    ],
+    parts: pumpParts,
   },
   accumulator: {
     code: "AC-04",
@@ -74,8 +63,8 @@ export const degradationTargets: Record<ComponentId, Record<Severity, { labels: 
   pump: {
     normal: { labels: [], partIndices: [] },
     observe: { labels: [], partIndices: [] },
-    caution: { labels: ["내부 누설 경로"], partIndices: [3] },
-    risk: { labels: ["내부 누설 경로", "씰 인접부"], partIndices: [3, 4] },
+    caution: { labels: [], partIndices: [] },
+    risk: { labels: [], partIndices: [] },
   },
   accumulator: {
     normal: { labels: [], partIndices: [] },
@@ -294,123 +283,13 @@ function makeValve(parent: T.Object3D) {
   return m;
 }
 
-function gear(parent: T.Object3D, x: number, y: number, z: number, material: Material) {
-  const shape = new T.Shape();
-  for (let t = 0; t < 48; t++) {
-    const r = t % 4 === 0 || t % 4 === 3 ? 0.195 : 0.237;
-    const a = ((t + 1) / 48) * Math.PI * 2;
-    if (!t) shape.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  shape.closePath();
-  mesh(
-    parent,
-    new T.ExtrudeGeometry(shape, {
-      depth: 0.12,
-      bevelEnabled: true,
-      bevelSize: 0.012,
-      bevelThickness: 0.012,
-      bevelSegments: 1,
-    }),
-    material,
-    [x, y, z],
-  );
-  cylinder(parent, [x, y, z + 0.15], 0.083, 0.08, dark, "z", 16);
-}
-
-function makePump(parent: T.Object3D) {
+export function createPumpAssembly(parent: T.Object3D) {
   const m = makeComponent(parent, "pump", [1.1, 1.1, 1.24], [0.35, 0.04, 0.95]);
-  const [gears, shaft, windings, leakDetail, sealDetail] = m.parts;
-  const leakMaterial = finish("#f0a43b", 0.12, 0.42);
-  leakMaterial.emissive.set("#f0a43b");
-  leakMaterial.emissiveIntensity = 0.8;
-  const leakPath = pipe(leakDetail, [[-0.42, -0.28, 0.5], [-0.42, -0.08, 0.5], [-0.12, 0.15, 0.5], [0.4, 0.15, 0.5]], 0.035, leakMaterial);
-  leakPath.name = "conceptual-internal-leak-path";
-  leakDetail.userData.leakPath = leakPath;
-  const severeLeakMaterial = finish("#ef5261", 0.08, 0.35);
-  severeLeakMaterial.emissive.set("#ef344a");
-  const severeLeak = pipe(leakDetail, [[-0.45, -0.38, 0.53], [-0.3, -0.12, 0.53], [0.02, 0.22, 0.53], [0.48, 0.22, 0.53]], 0.062, severeLeakMaterial);
-  severeLeak.name = "conceptual-severe-internal-leak-path";
-  leakDetail.userData.severeLeakPath = severeLeak;
-  const sealMaterial = finish("#e9a64c", 0.15, 0.5);
-  sealMaterial.emissive.set("#b56b32");
-  const sealZone = mesh(sealDetail, new T.TorusGeometry(0.29, 0.035, 8, 32), sealMaterial, [0.45, 0, 0.54]);
-  sealZone.rotation.y = Math.PI / 2;
-  sealZone.name = "conceptual-seal-adjacent-zone";
-  sealDetail.userData.sealZone = sealZone;
-  box(m.fixed, [0.36, -0.67, 0], [1.92, 0.14, 1.32], dark);
-  for (const x of [-0.38, 1.02]) {
-    box(m.fixed, [x, -0.49, 0], [0.25, 0.31, 1.06], m.coat);
-    for (const z of [-0.49, 0.49]) cylinder(m.fixed, [x, -0.57, z], 0.072, 0.09, chrome, "y", 6);
-  }
-  cylinder(m.casing, [0.45, 0, 0], 0.6, 1.53, m.coat, "x");
-  cylinder(m.casing, [1.24, 0, 0], 0.62, 0.22, m.coat, "x", 32, 0.53);
-  cylinder(m.fixed, [-0.42, 0, 0], 0.58, 0.14, steel, "x");
-  cylinder(m.fixed, [-0.64, 0, 0], 0.24, 0.34, chrome, "x");
-  cylinder(m.fixed, [-1.69, 0, 0], 0.18, 0.26, chrome, "x");
-  box(m.fixed, [-1.03, 0.07, -0.05], [0.9, 0.81, 0.55], m.coat);
-  box(m.casing, [-1.03, 0.07, 0.3], [0.87, 0.77, 0.23], steel);
-  fasteners(m.casing, -1.03, 0.07, 0.44, 0.34, 0.3);
-  cylinder(m.fixed, [-1.12, 0.57, -0.03], 0.13, 0.27, brass, "y", 8);
-  cylinder(m.fixed, [-1.19, -0.4, -0.04], 0.13, 0.23, chrome, "y", 8);
-  for (let i = 0; i < 22; i++) {
-    const angle = (i * Math.PI * 2) / 22;
-    const rib = box(
-      m.casing,
-      [0.45, Math.cos(angle) * 0.62, Math.sin(angle) * 0.62],
-      [1.43, 0.14, 0.043],
-      m.coat,
-    );
-    rib.rotation.x = angle;
-    if (Math.sin(angle) < 0.12) {
-      const backRib = box(
-        m.cut,
-        [0.45, Math.cos(angle) * 0.62, Math.sin(angle) * 0.62],
-        [1.43, 0.14, 0.043],
-        m.coat,
-      );
-      backRib.rotation.x = angle;
-    }
-  }
-  const halfShell = mesh(
-    m.cut,
-    new T.CylinderGeometry(0.59, 0.59, 1.53, 40, 1, true, Math.PI / 2, Math.PI),
-    m.coat,
-    [0.45, 0, 0],
-  );
-  halfShell.rotation.z = -Math.PI / 2;
-  box(m.casing, [0.49, 0.64, -0.09], [0.74, 0.25, 0.59], m.coat);
-  box(m.casing, [0.49, 0.79, -0.09], [0.79, 0.07, 0.63], dark);
-  gear(gears, -1.23, 0.08, 0.29, brass);
-  gear(gears, -0.82, 0.105, 0.29, chrome);
-  cylinder(shaft, [0.23, 0, 0.01], 0.084, 2.92, chrome, "x");
-  cylinder(shaft, [0.48, 0, 0.01], 0.26, 1.23, steel, "x");
-  for (let i = 0; i < 10; i++) {
-    const a = (Math.PI * 2 * i) / 10;
-    box(
-      shaft,
-      [0.48, Math.cos(a) * 0.26, Math.sin(a) * 0.26],
-      [1.23, 0.036, 0.038],
-      copper,
-    ).rotation.x = a;
-  }
-  for (let i = 0; i < 12; i++) {
-    const a = Math.PI / 8 + (Math.PI * 1.45 * i) / 11;
-    const y = Math.cos(a) * 0.43;
-    const z = -Math.sin(a) * 0.43;
-    pipe(
-      windings,
-      [
-        [-0.15, y, z],
-        [0.96, y, z],
-        [1.07, y * 1.18, z * 1.18],
-        [0, y * 1.18, z * 1.18],
-      ],
-      0.028,
-      copper,
-    );
-  }
-  return m;
+  m.root.rotation.y = -Math.PI / 2;
+  m.root.scale.setScalar(0.61);
+  box(m.fixed, [0, -1.1, 0], [3.15, 0.18, 1.76], dark);
+  const rotate = buildGearPump(m.parts, m.casing, m.coat);
+  return { ...m, rotate };
 }
 
 function vesselSkin(parent: T.Object3D, material: Material, half: boolean) {
@@ -637,7 +516,7 @@ export function createRig(scene: T.Scene) {
   const components = {
     cooler: makeCooler(root),
     valve: makeValve(root),
-    pump: makePump(root),
+    pump: createPumpAssembly(root),
     accumulator: makeAccumulator(root),
   };
   for (const model of Object.values(components)) {
@@ -683,7 +562,7 @@ export function createRig(scene: T.Scene) {
       model.cut.visible = open;
       const targets = degradationTargets[id][states[id]];
       const targetIndices = new Set(targets.partIndices);
-      const emphasizeInternals = inside && (highlightSubpart || states[id] !== "normal");
+      const emphasizeInternals = inside && id !== "pump" && (highlightSubpart || states[id] !== "normal");
       for (const [index, component] of model.parts.entries()) {
         component.visible = open && !(id === "cooler" && component === model.parts[0] && !inside);
         const selectedSubpart = id === selected && highlightSubpart && index === activePart;
@@ -717,26 +596,8 @@ export function createRig(scene: T.Scene) {
       model.coat.color.set("#8191a4").lerp(color, id === selected ? 0.78 : 0.48);
       model.coat.emissive.copy(color);
       model.coat.emissiveIntensity = id === selected ? 0.22 : 0.11;
-      const xrayCase = inside && id === "pump";
-      model.coat.transparent = xrayCase;
-      model.coat.opacity = xrayCase ? 0.2 : 1;
-      model.coat.depthWrite = !xrayCase;
-      model.coat.needsUpdate = true;
       if (model.cut.userData.shell)
         (model.cut.userData.shell as Material).copy(model.coat).side = T.DoubleSide;
-      if (id === "pump" && model.parts[3].userData.leakPath) {
-        const leak = model.parts[3].userData.leakPath as T.Mesh;
-        leak.visible = open && states.pump !== "normal";
-        const material = leak.material as Material;
-        material.color.setHex(material.userData.originalColor as number);
-        material.emissive.set(states.pump === "risk" ? "#ef5261" : "#f0a43b");
-        material.emissiveIntensity = states.pump === "risk" ? 1.2 : 0.65;
-        const severeLeak = model.parts[3].userData.severeLeakPath as T.Mesh;
-        severeLeak.visible = open && states.pump === "risk";
-        (severeLeak.material as Material).emissiveIntensity = 1.5;
-        model.parts[3].visible = open && states.pump !== "normal";
-        model.parts[4].visible = open && states.pump === "risk";
-      }
       if (id === "cooler") {
         const fouling = model.parts[0].getObjectByName("educational-fouling-cues");
         if (fouling) {
@@ -772,7 +633,7 @@ export function createRig(scene: T.Scene) {
       }
     }
     root.updateMatrixWorld(true);
-    bounds.visible = inside && highlightSubpart;
+    bounds.visible = inside && highlightSubpart && selected !== "pump";
     if (inside) {
       outline.color.set(severityColors[states[selected]]);
       bounds.setFromObject(components[selected].parts[activePart]);
@@ -787,7 +648,7 @@ export function createRig(scene: T.Scene) {
       model.parts[0].position.x = stuck ? 0.3 : phase * (severity === "normal" ? 0.12 : severity === "caution" ? 0.09 : 0.04);
       model.parts[1].scale.x = severity === "risk" ? 1.34 : severity === "caution" ? 1.14 : 1;
     } else if (selected === "pump") {
-      model.parts[0].rotation.x = now * 0.0014 * speed;
+      components.pump.rotate(now * 0.00082);
       model.coat.emissiveIntensity = severity === "risk" ? 0.35 + (Math.sin(now * 0.008) + 1) * 0.11 : severity === "caution" ? 0.2 : 0.08;
     } else if (selected === "cooler") {
       model.parts[2].rotation.z = now * 0.0018 * speed;

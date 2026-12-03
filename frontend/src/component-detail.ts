@@ -4,6 +4,7 @@ import { equipment, sampleSeries } from "./monitoring";
 import type { ComponentId } from "./monitoring";
 import { replayCycles } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
+import { summarize } from "./sensor-statistics";
 
 export const componentDetailPath = (id: ComponentId) => `/equipment/${id}`;
 
@@ -65,18 +66,19 @@ function readEvidence(row: ReplayCycle, id: EvidenceId) {
 }
 
 export function monitoringEvidence(component: ComponentId, row: ReplayCycle) {
+  const references = stableNormal.filter(normal => normal.id !== row.id);
   return detailSpecs[component].evidence.map(id => {
     const meta = id === switchPressure
       ? { name: "전환 구간 PS1 (5–10초) 평균", unit: "bar", decimals: 2 }
       : indicators[id];
-    const baselineValues = stableNormal.flatMap(normal => {
+    const baselineValues = references.flatMap(normal => {
       const value = readEvidence(normal, id);
       return value !== undefined && Number.isFinite(value) ? [value] : [];
     });
+    const stats = summarize(baselineValues);
     return {
       id, ...meta, current: readEvidence(row, id),
-      baseline: baselineValues.length ? baselineValues.reduce((sum, value) => sum + value, 0) / baselineValues.length : undefined,
-      count: baselineValues.length,
+      baseline: stats?.mean, minimum: stats?.min, maximum: stats?.max, count: stats?.count ?? 0,
       unavailable: id === switchPressure ? "전환 구간 데이터 미확보" : "측정값 미확보",
     };
   });

@@ -10,7 +10,7 @@ import { getRigCycle } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 
 type Cohorts = ReturnType<typeof componentCohorts>;
-const severities = ["normal", "observe", "caution", "risk"] as const;
+const severities = ["normal", "caution", "risk"] as const;
 
 function SensorSelect({ ids, value, onChange, label }: {
   ids: Indicator[];
@@ -23,34 +23,6 @@ function SensorSelect({ ids, value, onChange, label }: {
       {ids.map(id => <option key={id} value={id}>{id} · {indicators[id].name}</option>)}
     </select>
   </label>;
-}
-
-export function IsolatedStageTable({ cohorts, ids }: { cohorts: Cohorts; ids: Indicator[] }) {
-  const { item, stages, isolated } = cohorts;
-  return (
-    <section aria-label="단일 열화 단계 통계">
-      <h3>단일 열화 단계 통계</h3>
-      <p className="ops-panel-footnote">나머지 세 구성품 정상 · 안정 플래그 0 · 총 {isolated.length} Cycle. 표준편차는 모집단 기준입니다.</p>
-      <div className="analysis-table-scroll" role="region" aria-label="실험 단계별 평균, 표준편차, 표본 수" tabIndex={0}>
-        <table className="ops-table analysis-table">
-          <thead><tr><th scope="col">지표</th>{stages.map(stage => (
-            <th scope="col" key={stage.value}>{stageText(stage.value, item.unit)} · {statusText[stage.severity]}</th>
-          ))}</tr></thead>
-          <tbody>{ids.map(id => (
-            <tr key={id}><th scope="row">{id} · {indicators[id].unit}</th>
-              {stages.map(stage => {
-                const stats = summarize(stage.isolated.map(row => row.features[id]));
-                return <td key={stage.value}>{stats ? <>
-                  <strong>{formatIndicator(id, stats.mean)}</strong>
-                  <small>표준편차 {stats.std.toFixed(indicators[id].decimals)} · n={stats.count}</small>
-                </> : "표본 없음 · n=0"}</td>;
-              })}
-            </tr>
-          ))}</tbody>
-        </table>
-      </div>
-    </section>
-  );
 }
 
 function CorrelationHeatmap({ rows, ids }: { rows: readonly ReplayCycle[]; ids: Indicator[] }) {
@@ -139,8 +111,8 @@ function Effects({ cohorts, ids }: { cohorts: Cohorts; ids: Indicator[] }) {
   const stage = degraded.find(stage => stage.value === target)!;
   const baseline = stages.find(stage => stage.severity === "normal")!;
   return (
-    <section className="panel ops-panel" aria-label="구성품 간 열화 영향 분석">
-      <h3>구성품 간 열화 영향 분석</h3>
+    <section className="panel ops-panel" aria-label="실험 조건별 센서 비교">
+      <h3>실험 조건별 센서 비교</h3>
       <label className="analysis-select">비교 실험 단계
         <select value={target} onChange={event => setTarget(Number(event.target.value))}>
           {degraded.map(stage => <option key={stage.value} value={stage.value}>{stageText(stage.value, item.unit)} · {statusText[stage.severity]}</option>)}
@@ -179,8 +151,8 @@ function StageCurve({ cohorts, rig, metric }: { cohorts: Cohorts; rig: RigData; 
   const x = (i: number) => 108 + i / (stages.length - 1) * 358;
   const y = (value: number) => high === low ? 74 : 112 - (value - low) / (high - low) * 75;
   return (
-    <section className="panel ops-panel" aria-label="P-F 기반 열화 상태 상세 분석">
-      <h3>P-F 기반 열화 상태 상세 분석 · {metric}</h3>
+    <section className="panel ops-panel" aria-label="실험 등급별 센서값">
+      <h3>실험 등급별 센서값 · {metric}</h3>
       <p className="ops-panel-footnote">현재 Cycle {rig.localCycle} · {stageText(current.value, item.unit)} · {statusText[current.severity]} · 측정값 {formatIndicator(metric, currentValue)}</p>
       <svg className="analysis-plot" viewBox="0 0 550 168" role="img" aria-label="실험 열화 단계별 단일 열화 센서 평균">
         {stages.map((stage, i) => (
@@ -195,12 +167,12 @@ function StageCurve({ cohorts, rig, metric }: { cohorts: Cohorts; rig: RigData; 
           return point ? <g key={stages[i].value}>
             {previous && <line x1={x(i - 1)} x2={x(i)} y1={y(previous.mean)} y2={y(point.mean)} stroke="var(--blue-text)" strokeWidth="2" />}
             <circle cx={x(i)} cy={y(point.mean)} r="4" fill="var(--blue-text)" />
-            <text x={x(i)} y={y(point.mean) - 9} textAnchor="middle">{formatIndicator(metric, point.mean)}</text>
+            <text x={x(i)} y={y(point.mean) - 9} textAnchor="middle">{formatIndicator(metric, point.mean)} · n={point.count}</text>
           </g> : <text key={stages[i].value} x={x(i)} y="79" textAnchor="middle">표본 없음</text>;
         })}
         <text x="275" y="161" textAnchor="middle">실험 열화 단계</text>
       </svg>
-      <p className="ops-panel-footnote">선은 안정 단일 열화 조건의 단계 평균을 연결합니다. 가로축은 실험 조건입니다. P는 열화 감지, F는 기능고장을 뜻하며, 이 데이터에서 실제 F 시점, P-F 간격 또는 잔여수명은 산출하지 않습니다.</p>
+      <p className="ops-panel-footnote">각 점은 다른 구성품이 정상인 안정 표본의 실험 등급별 평균입니다.</p>
     </section>
   );
 }

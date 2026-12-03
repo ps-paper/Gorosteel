@@ -30,7 +30,7 @@ uvicorn app.main:app --reload
 | DELETE | `/api/maintenance-runs/{id}` | 실행과 연결된 메모를 삭제하고 `204`를 반환합니다. |
 | POST | `/api/maintenance-runs/{id}/notes` | `{ "alertId": "…", "result": "…" }`를 보내면 `201`과 저장된 메모를 반환합니다. |
 
-없는 ID를 조회·수정·삭제하거나 메모를 추가하면 `404`를 반환합니다. 실행을 저장할 때 `id`, `status`, `seed`, `startedAt`은 필수이며 `finishedAt`, `modelVersion`은 생략할 수 있습니다. 시간 필드는 Unix 밀리초입니다. 프론트는 실행 시작 시 POST, 진행 중 PUT, 이력 화면에서 GET을 호출하고 서버 연결 실패 시 브라우저 저장을 사용합니다.
+없는 ID를 조회·수정하거나 메모를 추가하면 `404`를 반환합니다. 삭제는 해당 ID가 이미 없어도 `204`를 반환합니다. 실행을 저장할 때 `id`, `status`, `seed`, `startedAt`은 필수이며 `finishedAt`, `modelVersion`은 생략할 수 있습니다. 시간 필드는 Unix 밀리초입니다. 프론트는 실행 시작 시 POST, 진행 중 PUT, 이력 화면에서 GET을 호출하고 서버 연결 실패 시 브라우저 저장을 사용합니다.
 
 ### 모델 결과 조회
 
@@ -41,6 +41,33 @@ VITE_SIMULATION_MODEL_ARTIFACT_URL=http://localhost:8000/api/rigs/HYD-01/model-f
 ```
 
 `uci-label-v0`는 화면 연동용 UCI 실험 라벨입니다. `sourceCycle`은 CSV `cycle`에 1을 더한 1~2205이며, 구성품의 `predicted`와 `evidence`를 반환합니다. 실제 모델 점수와 RUL은 모델팀 결과가 준비되면 추가합니다.
+
+#### LDA 판정·건강지수 참고 자료
+
+ML팀의 센서 기반 추론 결과를 `ml/models/uci-lda-health.json`에 UTF-8 JSON으로 저장합니다. 아래는 형식 확인용 예시입니다.
+
+```json
+{
+  "rigId": "HYD-01",
+  "version": "lda-hi-v1",
+  "cycles": [
+    {
+      "sourceCycle": 812,
+      "components": {
+        "pump": { "predicted": "caution", "health": 0.62, "evidence": "판정에 기여한 센서 특징 설명" }
+      }
+    }
+  ]
+}
+```
+
+구성품 키는 `cooler`, `valve`, `pump`, `accumulator`입니다. `predicted`에는 지원되는 실험 등급에 대응하는 `normal`, `observe`, `caution`, `risk`를, `health`에는 0~1 사이의 모델 추정값을 사용합니다. `evidence`는 선택 항목이며 누락된 원본 Cycle과 구성품은 화면에서 미확보로 표시됩니다.
+
+기존 모델 API는 해당 결과를 구성품의 `reference`와 응답의 `referenceVersion`에 추가합니다. 운전 및 복구 판정은 기존의 `predicted`를 사용합니다. 파일이 없거나 유효하지 않으면 기존 응답을 제공합니다. 모델 산출물을 교체할 때는 버전도 변경하고 프런트엔드를 새로고침한 뒤 새 운전을 시작합니다. 저장된 실행은 이미 기록한 관측값과 참고 모델 버전을 유지합니다.
+
+원본 파형을 `data/raw/`에 내려받고 저장소 루트에서 `python ml/experiments/soa/export_lda_health.py`를 실행하면 특징 v2와 순서 블록 5겹 평가로 참고 결과 파일을 만들 수 있습니다. 각 원본 Cycle은 자신이 속한 블록을 제외하고 학습한 모델로 예측합니다. 참고 모델 버전이 없던 기존 기록은 같은 원본 Cycle의 결과를 **사후 산출**로 표시합니다.
+
+선택 필드인 `explanation`은 알림 상세의 센서 기여도 그래프에 사용합니다. `lda`는 선택 등급과 차순위 등급의 점수 차이, `health`는 회귀 모델 출력의 변화를 나타냅니다. 각각 모델 기준값, 센서 반영 후 값, 주요 센서별 기여도와 기타 센서 합계를 포함합니다.
 
 ## 지금 만들어진 것
 
