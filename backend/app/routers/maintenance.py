@@ -99,9 +99,7 @@ def update_run(run_id: str, payload: dict[str, Any]) -> RunColumns:
 @router.delete("/{run_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_run(run_id: str) -> Response:
     with maintenance_connection() as connection:
-        cursor = connection.execute("DELETE FROM maintenance_runs WHERE id = ?", (run_id,))
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Maintenance run not found")
+        connection.execute("DELETE FROM maintenance_runs WHERE id = ?", (run_id,))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

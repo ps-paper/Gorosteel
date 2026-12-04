@@ -1,9 +1,11 @@
 import { detailSpecs } from "./component-detail";
+import { indicators } from "./component-sensors";
+import type { Indicator } from "./component-sensors";
+import { summarize } from "./sensor-statistics";
 import { equipment, classify } from "./monitoring";
 import type { ComponentId } from "./monitoring";
 import { replayCycles } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
-import { trialPolicy } from "./reconstructed-simulation";
 
 export const maintenanceConfig = {
   cycles: 2_520,
@@ -11,8 +13,13 @@ export const maintenanceConfig = {
   minutesPerCycle: 12,
   inspectionInterval: 1_680,
   safetyMargin: 2_880,
-  speeds: [1, 2, 5, 10, 20, 30],
+  speeds: [
+    { rate: 1, label: "기본" },
+    { rate: 30, label: "2배속" },
+    { rate: 60, label: "3배속" },
+  ],
   basePlaybackIntervalMs: 1000,
+  observationCycles: 5,
   economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
   policyVersion: "v7.0",
   baselineVersion: "all-normal-stable-min-max-v1",
@@ -25,6 +32,11 @@ export const operatingMinutes = (cycles: number) => cycles * maintenanceConfig.m
 export const cycleIntervalMs = (speed: number) => maintenanceConfig.basePlaybackIntervalMs / speed;
 
 export const normalLabels = equipment.map(item => item.baseline);
+export function maintenanceExperimentStatus(item: (typeof equipment)[number], label: number) {
+  return (item.id === "valve" || item.id === "accumulator") && label === item.caution
+    ? "observe" : classify(item, label);
+}
+
 const groupKey = (labels: readonly number[]) => labels.slice(0, equipment.length).join("/");
 export const conditionCounts: Record<string, [number, number]> = {};
 const groups = new Map<string, ReplayCycle[]>();
@@ -41,6 +53,8 @@ for (const row of replayCycles) {
 }
 export const stableConditionCounts = Object.fromEntries([...groups].map(([key, rows]) => [key, rows.length]));
 export const normalRows = groups.get(groupKey(normalLabels)) ?? [];
+export const sensorBaselines = Object.fromEntries((Object.keys(indicators) as Indicator[]).map(metric =>
+  [metric, summarize(normalRows.map(row => row.features[metric]))])) as Record<Indicator, ReturnType<typeof summarize>>;
 const baseline = normalRows;
 export function randomFrom(seed: number) {
   let state = seed >>> 0;
@@ -80,7 +94,7 @@ export function conditionAt(episodes: readonly Episode[], cycle: number, cleared
     const episode = activeEpisode(episodes, item.id, cycle);
     if (!episode || cleared.includes(episode.id)) return item.baseline;
     const severity = episode.risk !== undefined && cycle >= episode.risk ? "risk" : cycle >= episode.caution ? "caution" : "observe";
-    return detailSpecs[item.id].levels.find(value => classify(item, value) === severity) ?? item.baseline;
+    return detailSpecs[item.id].levels.find(value => maintenanceExperimentStatus(item, value) === severity) ?? item.baseline;
   });
 }
 
@@ -157,7 +171,7 @@ export function buildMaintenancePlan(seed: number) {
     const [part] = parts.splice(between(0, parts.length - 1), 1);
     const shared = episodes.length > 0 && random() < maintenanceConfig.simultaneousChance;
     const observes = part === "valve" || part === "accumulator";
-    const observationWindow = trialPolicy.consecutive;
+    const observationWindow = maintenanceConfig.observationCycles;
     const caution = shared ? episodes[between(0, episodes.length - 1)].caution
       : between(observationWindow * 2 + 1, maintenanceConfig.cycles - observationWindow);
     const latestRisk = maintenanceConfig.cycles - 1;

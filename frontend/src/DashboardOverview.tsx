@@ -1,57 +1,14 @@
-import { useState } from "react";
 import { Icon } from "./Icons";
 import { formatIndicator, indicators, linePath, representativeIndicators } from "./component-sensors";
 import { recentCycleCount, recentRange } from "./sensor-statistics";
-import { replayCycles } from "./uci-mapping";
-import { RigPlaybackControls } from "./RigPlaybackControls";
-import type { RigPlayback } from "./rig-playback";
-import { equipment, sourceUrl, statusText } from "./monitoring";
+import { maintenanceConfig, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { virtualDuration } from "./maintenance-monitoring";
+import type { Observation } from "./maintenance-simulation";
+import { equipment, statusText } from "./monitoring";
 import type { ComponentId, RigData, Severity } from "./monitoring";
-import { actionableIncidents, rankedIncidents, scenarioLabels } from "./reconstructed-simulation";
-import type { SimulationIncident } from "./reconstructed-simulation";
-
-import { inspectionText, numberText, recoveryText } from "./SimulationInspection";
 import { MaintenanceQueue } from "./MaintenanceConsole";
-import { activeMaintenanceAlerts } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, currentObservation, requiresMaintenance } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
-
-export function SimulationAlertList({ incidents, onIncident, filterable = false }: {
-  incidents: SimulationIncident[]; onIncident: (event: SimulationIncident) => void; filterable?: boolean;
-}) {
-  const [sort, setSort] = useState("priority");
-  const [component, setComponent] = useState("");
-  const [status, setStatus] = useState("");
-  const ranks = actionableIncidents(incidents);
-  const ordered = rankedIncidents(incidents).filter(event => (!component || component === event.component) &&
-    (!status || (status === "closed" ? !!event.resolved : status === "active" ? !event.resolved : event.inspection === status)));
-  if (sort === "time") ordered.sort((a, b) => (b.raisedAt ?? 0) - (a.raisedAt ?? 0));
-  if (sort === "severity") ordered.sort((a, b) => Number(b.type === "risk") - Number(a.type === "risk"));
-  return <>{filterable && <div className="sim-actions">
-    <label>정렬 <select value={sort} onChange={e => setSort(e.target.value)}>
-      <option value="priority">점검 우선순위</option><option value="severity">경보 심각도</option><option value="time">발생 시간</option>
-    </select></label>
-    <label>구성품 <select value={component} onChange={e => setComponent(e.target.value)}>
-      <option value="">전체</option>{equipment.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-    </select></label>
-    <label>처리 상태 <select value={status} onChange={e => setStatus(e.target.value)}>
-      <option value="">전체</option><option value="active">활성</option><option value="closed">해제</option>
-      {Object.entries(inspectionText).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-    </select></label>
-  </div>}<div className="ops-table-wrap" role="region" tabIndex={0} aria-label="시뮬레이션 경보 이력">
-    <table className="ops-table">
-      <thead><tr><th>순위 / 경보 유형</th><th>구성품</th><th>발생 Cycle</th><th>시나리오 및 실행 ID</th><th>경보·점검 상태</th></tr></thead>
-      <tbody>{ordered.map(event => <tr key={event.id}>
-        <td>{ranks.includes(event) && `${ranks.indexOf(event) + 1} · `}<span className={event.type === "risk" ? "replay-risk" : "replay-warning"}>{event.origin === "scenario-caution" && event.type === "early" ? "시나리오 주의 알림" : event.type === "risk" ? "위험 알림" : "조기경보"}</span></td>
-        <td><button className="ops-table-link" onClick={() => onIncident(event)}>{equipment.find(item => item.id === event.component)?.name}</button></td>
-        <td>시뮬레이션 {event.cycle} · 원본 {event.source}
-          {event.earlyCycle && event.riskCycle && <small>위험 상향 {event.riskCycle} · 원본 {event.riskSource}</small>}</td>
-        <td>{scenarioLabels[event.scenario]}<small>{event.runId}</small></td>
-        <td>{event.acknowledged ? "확인됨" : "미확인"} · {event.resolved ? "조건 해소" : "조건 지속"} · {inspectionText[event.inspection]}{event.recovery && <small>{recoveryText[event.recovery]}</small>}{filterable && <small>발생 점수 {numberText(event.score)} · 현재 {numberText(event.latest?.score)}</small>}</td>
-      </tr>)}
-      {!ordered.length && <tr><td colSpan={5}>시뮬레이션에서 발생한 경보가 없습니다.</td></tr>}</tbody>
-    </table>
-  </div></>;
-}
 
 function StatusBadge({ severity }: { severity: Severity }) {
   return (
@@ -62,26 +19,48 @@ function StatusBadge({ severity }: { severity: Severity }) {
   );
 }
 
-function KeySensorCard({ item, cycle, onOpen }: {
+const sensorDelta = new Intl.NumberFormat("ko-KR", {
+  minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero",
+});
+
+function KeySensorCard({ item, observation, history, health, retrospective, onOpen }: {
   item: RigData["components"][number];
-  cycle: number;
+  observation: Observation;
+  history: readonly Observation[];
+  health?: number;
+  retrospective: boolean;
   onOpen: () => void;
 }) {
   const indicator = representativeIndicators[item.id];
-  const { start, end } = recentRange(cycle);
-  const values = replayCycles.slice(start - 1, end).map(row => row.features[indicator]);
+  const { start, end } = recentRange(observation.cycle);
+  const values = history.slice(start - 1, end).map(frame =>
+    sourceRow(frame.cycle === observation.cycle ? observation.source : frame.source)?.features[indicator] ?? NaN);
+
   const observed = values.filter(Number.isFinite);
   const current = values.at(-1);
+  const baseline = sensorBaselines[indicator]?.mean;
+  const delta = current !== undefined && Number.isFinite(current) && baseline !== undefined
+    ? sensorDelta.format(current - baseline) : undefined;
+  const { unit } = indicators[indicator];
+  const deltaUnit = unit === "%" ? "%p" : ` ${unit}`;
+  const highlighted = item.severity === "caution" || item.severity === "risk";
   const low = Math.min(...observed);
   const high = Math.max(...observed);
   const x = (index: number) => 5 + index / Math.max(1, values.length - 1) * 170;
   const y = (value: number) => high === low ? 20 : 34 - (value - low) / (high - low) * 28;
   const label = item.id === "pump" ? "효율 계수" : indicators[indicator].name;
   return (
-    <button type="button" className="key-sensor-card" onClick={onOpen} aria-label={`${item.name} ${label} 상세 분석`}>
-      <span className="ops-metric-label"><Icon name={item.id} size={16} />{item.name}</span>
+    <button type="button" className={`key-sensor-card ${item.severity}`} onClick={onOpen}>
+      <span className="key-sensor-heading">
+        <span className="ops-metric-label"><Icon name={item.id} size={16} />{item.name}</span>
+        {highlighted && <StatusBadge severity={item.severity} />}
+      </span>
       <span className="key-sensor-title">{label} · {indicator}</span>
-      <strong>{formatIndicator(indicator, current)}</strong>
+      <span className="key-sensor-reading">
+        <strong>{formatIndicator(indicator, current)}</strong>
+        {delta !== undefined && <small>정상 평균 대비 {delta}{deltaUnit}</small>}
+      </span>
+      {health !== undefined && <span className="key-sensor-title">건강지수 {health.toFixed(2)} / 1.00{retrospective && " · 사후 산출"}</span>}
       <svg viewBox="0 0 180 40" role="img" aria-label={`Cycle ${start}–${end} 추이`}>
         <path d={linePath(values, x, y)} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
         {current !== undefined && Number.isFinite(current) && <circle cx={x(values.length - 1)} cy={y(current)} r="2.8" fill="currentColor" />}
@@ -93,27 +72,30 @@ function KeySensorCard({ item, cycle, onOpen }: {
 
 export function DashboardOverview({
   rig: selectedRig,
-  playback,
   onAlerts,
   maintenance,
-  incidents,
-  onIncident,
   trendComponent,
   onTrendComponent,
   onDetail,
 }: {
-  rig: RigData;
-  playback: RigPlayback;
+  rig?: RigData;
   onAlerts: () => void;
   maintenance: MaintenanceController;
-  incidents: SimulationIncident[];
-  onIncident: (event: SimulationIncident) => void;
   trendComponent: ComponentId;
   onTrendComponent: (id: ComponentId) => void;
   onDetail: (id: ComponentId) => void;
 }) {
-  const active = activeMaintenanceAlerts(maintenance.current);
-  const reconstructedAlerts = incidents.filter(event => event.resolved === undefined);
+  const run = maintenance.dashboardRun;
+  const showingHistory = Boolean(run && !maintenance.current);
+  const active = activeMaintenanceAlerts(run);
+  const observation = run && currentObservation(run);
+  const nextInspection = run && run.status !== "COMPLETED" && run.status !== "STOPPED" &&
+    run.nextInspection <= (run.timing?.totalCycles ?? maintenanceConfig.cycles)
+    ? virtualDuration(Math.max(0, run.nextInspection - run.observations.length) * (run.timing?.minutesPerCycle ?? maintenanceConfig.minutesPerCycle))
+    : undefined;
+  const counts = (["normal", "observe", "caution", "risk"] as const).map(level =>
+    `${statusText[level]} ${selectedRig?.components.filter(item => item.severity === level).length ?? 0}개`);
+
 
   return (
     <div className="page-content home-content ops-overview">
@@ -123,60 +105,65 @@ export function DashboardOverview({
             <Icon name="cube" size={28} />
           </span>
           <div className="ops-brief-copy">
-            <h2>유압 설비 <span>/ UCI 실험 데이터</span></h2>
-            <dl>
-              <div><dt>설비</dt><dd>{selectedRig.rigId} · Cycle {selectedRig.localCycle} / {selectedRig.totalCycles}</dd></div>
-              <div><dt>데이터 구분</dt><dd>60초 실험 사이클</dd></div>
-            </dl>
+            <h2>유압 설비 <span>/ HYD-01</span></h2>
+            {observation ? <dl>
+              {showingHistory
+                ? <div><dt>운전 시작 시각</dt><dd>{new Date(run.startedAt).toLocaleString("ko-KR")}</dd></div>
+                : <div><dt>다음 정기점검</dt><dd>{nextInspection ?? "운전 기간 내 예정 없음"}</dd></div>}
+              <div><dt>정비 현황</dt><dd>복구 확인 {run?.repairs.filter(repair => repair.result === "confirmed").length ?? 0}건{run?.automaticInspection?.after ? " · 정기점검 완료" : ""} · 미해결 {run?.alerts.filter(alert => alert.resolvedAt === undefined).length ?? 0}건</dd></div>
+            </dl> : <p>{maintenance.restoring || maintenance.historyLoading
+              ? "저장된 운전 기록을 확인하고 있습니다."
+              : "가상 운전을 시작하면 구성품 상태와 센서값이 표시됩니다."}</p>}
           </div>
-          <a className="ops-source-link" href={sourceUrl} target="_blank" rel="noreferrer">
-            UCI 출처 <Icon name="external" size={14} />
-          </a>
         </div>
         <section className="ops-metrics ops-component-metrics" aria-labelledby="ops-component-title">
           <h2 id="ops-component-title">구성품별 상태 모니터링</h2>
-          {selectedRig.components.map(item => (
+          {selectedRig ? selectedRig.components.map(item => (
             <button type="button" key={item.id}
               className={`ops-metric ops-component-metric ${item.severity}`}
               aria-pressed={item.id === trendComponent}
+              disabled={showingHistory}
               onClick={() => onDetail(item.id)}>
               <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>
               <StatusBadge severity={item.severity} />
               <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
               <span className="ops-metric-detail">{item.metric} · {item.description}</span>
             </button>
-          ))}
-          <p className="ops-panel-footnote">현재 UCI 실험 열화 단계입니다. 구성품을 선택하면 건강 지수와 점검 내용을 확인할 수 있습니다.</p>
+          )) : equipment.map(item => <div key={item.id} className="ops-metric">
+            <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>
+            <span className="ops-metric-detail">미평가</span>
+          </div>)}
+          {selectedRig && <p className="ops-panel-footnote">{counts.join(" · ")}</p>}
         </section>
       </section>
 
-      <div className="sim-rig-controls sim-actions">
-        <RigPlaybackControls rig={selectedRig.rigId} playback={playback} />
-      </div>
       <section className="panel ops-panel" aria-labelledby="key-sensors-title">
         <div className="ops-panel-heading"><div>
           <h2 id="key-sensors-title">핵심 센서 모니터링</h2>
-          <p>현재 Cycle까지 최근 {recentCycleCount}개 · 구성품 등급은 UCI 실험 라벨 기준</p>
+          {observation && <p>{showingHistory ? "마지막 저장 Cycle" : "현재 가상 Cycle"}까지 최근 {recentCycleCount}개</p>}
         </div></div>
-        <div className="key-sensor-grid">
+        {run && observation && selectedRig ? <div className="key-sensor-grid">
           {selectedRig.components.map(item => (
-            <KeySensorCard key={item.id} item={item} cycle={selectedRig.localCycle} onOpen={() => onTrendComponent(item.id)} />
+            <KeySensorCard key={item.id} item={item} observation={observation} history={run.observations}
+              health={maintenance.referenceFor(run, observation.source, item.id, observation.models[item.id]?.reference)?.health}
+              retrospective={!run.referenceVersion}
+              onOpen={() => onTrendComponent(item.id)} />
           ))}
-        </div>
+        </div> : <p>센서값 미수신</p>}
       </section>
         <section className="panel ops-panel ops-events" aria-labelledby="ops-events-title">
           <div className="ops-panel-heading">
             <div>
               <h2 id="ops-events-title">시뮬레이션 경보 요약</h2>
-              <p>점검 필요 {active.length}건 · 미확인 {active.filter(event => !event.acknowledged).length}건</p>
+              <p>활성 경보 {active.length}건 · 즉시점검 {active.filter(requiresMaintenance).length}건</p>
             </div>
-            <button className="ops-text-link" onClick={onAlerts}>알림 센터 <Icon name="forward" size={15} /></button>
+            {!showingHistory && <button className="ops-text-link" onClick={onAlerts}>알림 센터 <Icon name="forward" size={15} /></button>}
           </div>
-          <MaintenanceQueue controller={maintenance} limit={3} readOnly />
-          {reconstructedAlerts.length > 0 && <div>
-            <h3>재구성 조기경보</h3>
-            <SimulationAlertList incidents={reconstructedAlerts} onIncident={onIncident} />
-          </div>}
+          <MaintenanceQueue controller={maintenance} run={run} limit={3} readOnly />
+          {run && <ul className="operation-events">
+            {run.events.filter(event => ["observe", "caution", "risk", "regular-complete", "deferred", "recovery", "end"].includes(event.kind)).slice(-3).reverse()
+              .map((event, index) => <li key={index}><small>Cycle {event.cycle}</small> {event.message}</li>)}
+          </ul>}
         </section>
     </div>
   );

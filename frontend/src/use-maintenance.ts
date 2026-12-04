@@ -1,18 +1,28 @@
 import { useEffect, useRef, useState } from "react";
-import { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, requestRepair, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, requestRepair, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
 import type { MaintenanceRun, ModelLookup } from "./maintenance-simulation";
 import { useModelFeed } from "./model-feed-service";
+import { frameForRun } from "./simulation-model-feed";
+import type { ReferenceReading } from "./simulation-model-feed";
+import type { ComponentId } from "./monitoring";
 import { useRemoteMaintenance } from "./use-remote-maintenance";
-import { openSessionDatabase, readSession, recoverLatest, restoredSession, writeRecovery, writeSession } from "./local-maintenance";
-import type { Recovery, Session } from "./local-maintenance";
-import { readSimulationHistory, saveSimulationHistory } from "./simulation-history";
-import { cycleIntervalMs, maintenanceConfig } from "./maintenance-dataset";
+import { checkpointSession, openSessionDatabase, readSession, recoverLatest, restoredSession, writeRecovery, writeSession } from "./local-maintenance";
+import type { Session } from "./local-maintenance";
+import { cycleIntervalMs, maintenanceConfig, sourceRow } from "./maintenance-dataset";
 
-export function useMaintenance() {
+function hasDashboardObservation(run: MaintenanceRun) {
+  if (run.datasetVersion !== maintenanceConfig.datasetVersion || !run.observations?.length ||
+      !Array.isArray(run.repairs) || !Array.isArray(run.events) || !Array.isArray(run.alerts) ||
+      !Array.isArray(run.episodes) || !Array.isArray(run.cleared)) return false;
+  const frame = currentObservation(run);
+  return Boolean(frame?.models && sourceRow(frame.source));
+}
+
+export function useMaintenance(dashboardOpen: boolean) {
   const [session, setSession] = useState<Session>({ records: [] });
-  const [legacy, setLegacy] = useState(readSimulationHistory);
   const [selected, select] = useState("");
-  const [rate, setRate] = useState<number>(maintenanceConfig.speeds[0]);
+  const baseRate = maintenanceConfig.speeds[0].rate;
+  const [preferredRate, setRate] = useState<number>(baseRate);
   const [muted, setMuted] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [restoring, setRestoring] = useState(true);
@@ -20,15 +30,29 @@ export function useMaintenance() {
   const { feed, status: feedStatus, retry } = useModelFeed();
   const loading = feedStatus === "loading";
   const feedError = feedStatus === "error";
-  const remote = useRemoteMaintenance(selected);
+  const { current, records } = session;
+  const speedLimited = activeMaintenanceAlerts(current).length > 0;
+  const rate = speedLimited ? baseRate : preferredRate;
+  const localHistory = dashboardOpen && !current ? records.reduce<MaintenanceRun | undefined>(
+    (latest, run) => (!latest || run.startedAt > latest.startedAt) && hasDashboardObservation(run) ? run : latest,
+    undefined,
+  ) : undefined;
+  const remote = useRemoteMaintenance(selected, dashboardOpen && !restoring && !current && !localHistory, hasDashboardObservation);
   const audio = useRef<AudioContext | null>(null);
   const tone = useRef<GainNode | null>(null);
-  const { current, records } = session;
   const bit = current?.signal;
   const lastSound = useRef(bit && current ? `${current.id}:${bit.cycle}:${bit.urgent}` : "");
   const modelUnavailable = Boolean(current?.modelVersion && current.modelVersion !== feed?.version);
-  const model: ModelLookup = source => current?.modelVersion && current.modelVersion === feed?.version
-    ? feed.frames.get(source) : undefined;
+  const model: ModelLookup = source => frameForRun(feed, source, current?.modelVersion, current?.referenceVersion);
+  function referenceFor(run: MaintenanceRun, source: number, part: ComponentId, stored?: ReferenceReading) {
+    if (stored?.explanation || run.datasetVersion !== maintenanceConfig.datasetVersion) return stored;
+    const available = feed?.frames.get(source)?.[part]?.reference;
+    if (stored) {
+      return available?.version === stored.version && available.predicted === stored.predicted && available.health === stored.health
+        ? available : stored;
+    }
+    return run.referenceVersion ? undefined : available;
+  }
 
   const snapshot = useRef(session);
   const database = useRef<IDBDatabase | null>(null);
@@ -89,14 +113,9 @@ export function useMaintenance() {
     if (restoring) return;
     function checkpoint() {
       // An IndexedDB transaction started during navigation can be canceled.
-      // Persist the observations added since the last committed snapshot synchronously.
-      const active = snapshot.current.current;
-      const stored = durable.current.current;
-      const baseCycle = stored && active && stored.id === active.id ? stored.observations.length : 0;
+      // Persist changes since the last committed snapshot synchronously.
       try {
-        const recovery: Recovery = { savedAt: Date.now(), baseCycle, archived: snapshot.current.records.some(record => record.id === active?.id),
-          current: active && { ...active, observations: active.observations.slice(baseCycle) } };
-        writeRecovery(recovery);
+        writeRecovery(checkpointSession(snapshot.current, durable.current, Date.now()));
       } catch {
         saveSnapshot();
       }
@@ -110,8 +129,7 @@ export function useMaintenance() {
   }, [restoring]);
   useEffect(() => {
     if (!restoring) saveSnapshot();
-  }, [restoring, current?.id, current?.status, current?.events.length, current?.repairs.length,
-    current?.alerts.filter(alert => alert.acknowledged).length, records]);
+  }, [restoring, current?.id, current?.status, current?.events.length, current?.repairs.length, records]);
 
   function change(id: string, apply: (run: MaintenanceRun) => MaintenanceRun) {
     setSession(previous => {
@@ -129,34 +147,41 @@ export function useMaintenance() {
     if (!id || status !== "RUNNING" || modelUnavailable || restoring) return;
     const msPerCycle = cycleIntervalMs(rate);
     let accounted = performance.now();
+    let lastTick = accounted;
     const timer = window.setInterval(() => {
       const now = performance.now();
-      const count = Math.min(100, Math.floor((now - accounted) / msPerCycle));
+      const stalled = now - lastTick > 1000;
+      lastTick = now;
+      if (document.hidden || stalled) {
+        accounted = now;
+        return;
+      }
+      const count = Math.floor((now - accounted) / msPerCycle);
       if (!count) return;
       accounted += count * msPerCycle;
       const at = Date.now();
-      change(id, run => advanceMaintenanceBatch(run, count, at, model));
+      change(id, run => advanceMaintenanceBatch(run, count, at, model, rate > baseRate));
     }, 125);
     return () => window.clearInterval(timer);
-  }, [id, status, rate, feed, modelUnavailable, restoring]);
+  }, [id, status, rate, baseRate, feed, modelUnavailable, restoring]);
 
   useEffect(() => {
-    if (!id || status !== "MAINTENANCE_VERIFYING" || (loading && current?.modelVersion)) return;
+    if (!id || status !== "MAINTENANCE_VERIFYING" || modelUnavailable || (loading && current?.modelVersion)) return;
     const timer = window.setTimeout(() => {
       const at = Date.now();
       change(id, run => verifyRepair(run, at, model));
     }, 100);
     return () => window.clearTimeout(timer);
-  }, [id, status, current?.verifying, feed, loading]);
+  }, [id, status, current?.verifying, feed, loading, modelUnavailable]);
 
   useEffect(() => {
-    if (!id || status !== "AUTO_INSPECTING" || restoring || (loading && current?.modelVersion)) return;
+    if (!id || status !== "AUTO_INSPECTING" || restoring || modelUnavailable || (loading && current?.modelVersion)) return;
     const timer = window.setTimeout(() => {
       const at = Date.now();
       change(id, run => completeAutomaticInspection(run, at, model));
     }, 125);
     return () => window.clearTimeout(timer);
-  }, [id, status, restoring, feed, loading, current?.modelVersion]);
+  }, [id, status, restoring, feed, loading, modelUnavailable, current?.modelVersion]);
 
   function silence() {
     if (tone.current && audio.current) {
@@ -206,8 +231,8 @@ export function useMaintenance() {
       const at = Date.now();
       const seed = crypto.getRandomValues(new Uint32Array(1))[0];
       const id = crypto.randomUUID?.() ?? `run-${at}-${seed}`;
-      const fresh = createMaintenanceRun(id, seed, at, feed?.version);
-      const first = advanceMaintenance(fresh, at, source => feed?.frames.get(source));
+      const fresh = { ...createMaintenanceRun(id, seed, at, feed?.version), referenceVersion: feed?.referenceVersion };
+      const first = advanceMaintenance(fresh, at, source => frameForRun(feed, source, fresh.modelVersion, fresh.referenceVersion));
       snapshot.current = { ...snapshot.current, current: first };
       setSession(previous => previous.current ? previous : { ...previous, current: first });
       remote.save(first, true);
@@ -218,37 +243,79 @@ export function useMaintenance() {
     }
   }
 
-  function clearRecords() {
-    select("");
-    setSession(previous => ({ ...previous, records: [] }));
-    if (legacy.simulationRun.id || Object.keys(legacy.archivedRuns).length) {
-      const empty = { simulationRun: { ...legacy.simulationRun, id: "", frames: [], incidents: [], events: [], status: "idle" as const }, archivedRuns: {} };
-      saveSimulationHistory(empty);
-      setLegacy(empty);
-    }
-  }
-
   async function removeRecord(id: string) {
-    if (snapshot.current.current?.id === id && !["COMPLETED", "STOPPED"].includes(snapshot.current.current.status)) return;
+    if (snapshot.current.current?.id === id) return;
     if (!(await remote.remove(id))) return;
     setSession(previous => ({ ...previous, current: previous.current?.id === id ? undefined : previous.current,
       records: previous.records.filter(record => record.id !== id) }));
     select(previous => previous === id ? "" : previous);
   }
 
+  function activateRecord(record: MaintenanceRun) {
+    if (restoring || record.status === "COMPLETED") return;
+    const before = snapshot.current;
+    const at = Date.now();
+    const restored = restoredSession({ records: [], current: reopenMaintenanceRun(record, at) }).current;
+    if (!restored || restored.status === "STOPPED") {
+      setStartError("이 실행 기록은 현재 데이터 버전에서 재개할 수 없습니다.");
+      return;
+    }
+    const modelReady = !restored.modelVersion || restored.modelVersion === feed?.version;
+    silence();
+    if (modelReady) unlockAudio();
+    const next = modelReady && restored.status === "PAUSED" ? setMaintenancePaused(restored, false, at) : restored;
+    const other = before.current?.id !== record.id ? before.current : undefined;
+    const parked = other && setMaintenancePaused(other, true, at);
+    const records = before.records.filter(run => run.id !== next.id && run.id !== parked?.id);
+    if (parked) {
+      records.unshift(parked);
+      remote.save(parked);
+    }
+    snapshot.current = { ...before, current: next, records };
+    setSession(snapshot.current);
+    remote.save(next);
+    select("");
+    setStartError(undefined);
+  }
+
+  function reset() {
+    const before = snapshot.current;
+    if (!before.current) return;
+    const next = rewindMaintenanceRun(before.current, Date.now());
+    silence();
+    lastSound.current = "";
+    snapshot.current = { ...before, current: next, records: before.records.filter(run => run.id !== next.id) };
+    setSession(snapshot.current);
+    remote.save(next);
+    select("");
+    setStartError(undefined);
+  }
+
+  function stop() {
+    const before = snapshot.current;
+    if (!before.current) return;
+    const ended = finishMaintenanceRun(before.current, Date.now(), true);
+    silence();
+    snapshot.current = { ...before, current: undefined, records: [ended, ...before.records.filter(run => run.id !== ended.id)] };
+    setSession(snapshot.current);
+    remote.save(ended);
+    select("");
+    setStartError(undefined);
+  }
+
   return {
-    remote, removeRecord, feedVersion: feed?.version,
-    current, records, legacy, selected, select, rate, setRate, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
+    remote, removeRecord, activateRecord, referenceFor, feedVersion: feed?.version,
+    dashboardRun: current ?? localHistory ?? remote.latestRun, historyLoading: remote.historyLoading,
+    current, records, selected, select, rate, setRate, speedLimited, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
     setMuted: () => { if (!muted) silence(); else unlockAudio(); setMuted(!muted); },
-    start, clearRecords, retry,
+    start, retry,
     retryInspection: (id: string) => {
       const at = Date.now();
       change(id, run => retryAutomaticInspection(run, at));
     },
-    reset: () => { if (snapshot.current.current) remote.save(snapshot.current.current); silence(); select(""); setStartError(undefined); setSession(previous => ({ ...previous, current: undefined })); },
+    reset, stop,
     pause: (paused: boolean) => { if (!paused) unlockAudio(); if (id && (paused || !modelUnavailable)) { const at = Date.now(); change(id, run => setMaintenancePaused(run, paused, at)); } },
     step: () => { if (id && !modelUnavailable) { const at = Date.now(); change(id, run => advanceMaintenance(run, at, model, true)); } },
-    stop: () => { silence(); if (id) { const at = Date.now(); change(id, run => finishMaintenanceRun(run, at, true)); } },
     defer: (id: string, alertId: string) => {
       const at = Date.now();
       change(id, run => deferMaintenance(run, alertId, at));
@@ -257,8 +324,6 @@ export function useMaintenance() {
       const at = Date.now();
       change(id, run => requestRepair(run, alertId, at));
     },
-    acknowledge: (id: string, alertId: string) => change(id, run => ({ ...run,
-      alerts: run.alerts.map(alert => alert.id === alertId ? { ...alert, acknowledged: true } : alert) })),
   };
 }
 

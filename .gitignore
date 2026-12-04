@@ -5,6 +5,7 @@ data/processed/hyd_1hz.csv
 # 학습된 모델
 ml/models/*
 !ml/models/.gitkeep
+!ml/models/uci-lda-health.json
 
 # Python
 __pycache__/

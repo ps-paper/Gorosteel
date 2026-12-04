@@ -6,8 +6,11 @@ const jiti = createJiti(import.meta.url);
 const { maintenanceConfig, operatingMinutes, cycleIntervalMs, buildMaintenancePlan, conditionAt, stableConditionCounts, conditionCounts, normalRows, normalLabels, sourceRow, recoveryOptions, supportsDeferredPath } =
   await jiti.import("../src/maintenance-dataset.ts");
 const { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, retryAutomaticInspection, maintenanceDecision, createMaintenanceRun, rankMaintenance, activeMaintenanceAlerts, currentObservation, deferMaintenance, requiresMaintenance,
-  requestRepair, verifyRepair, setMaintenancePaused, finishMaintenanceRun } = await jiti.import("../src/maintenance-simulation.ts");
+  requestRepair, verifyRepair, setMaintenancePaused, finishMaintenanceRun, reopenMaintenanceRun, rewindMaintenanceRun } = await jiti.import("../src/maintenance-simulation.ts");
 const { parseSimulationModelFeed } = await jiti.import("../src/simulation-model-feed.ts");
+const { monitoringRig } = await jiti.import("../src/maintenance-monitoring.ts");
+const { restoredSession } = await jiti.import("../src/local-maintenance.ts");
+const { alertRigPath } = await jiti.import("../src/alert-rig-path.ts");
 
 const episode = (part, caution, observation, risk) => ({ id: part + ":" + caution, part, caution, observation, risk });
 const begin = (episodes, modelVersion) => createMaintenanceRun("test", 576, 1000, modelVersion, episodes);
@@ -19,12 +22,75 @@ const runUntilPause = (run, lookup) => {
   return run;
 };
 
+const runUntilAlert = (run, lookup) => advanceMaintenanceBatch(run, 2520, 2000, lookup, true);
+
 const inspect = (run, lookup, selectNormal) => completeAutomaticInspection(run, run.automaticInspection.startedAt + 125, lookup, selectNormal);
 const parts = ["cooler", "valve", "pump", "accumulator"];
 const defer = (run, alert = run.alerts[0]) => deferMaintenance(run, alert.id, 50000);
 
+test("the shared monitoring snapshot keeps the entire source row and exposes same-cycle recovery", () => {
+  assert.equal(monitoringRig(undefined), undefined);
+  const started = begin([episode("pump", 30)]);
+  assert.equal(monitoringRig(started), undefined);
+  const stopped = runUntilAlert(started);
+  const before = currentObservation(stopped);
+  const stoppedRig = monitoringRig(stopped);
+  assert.equal(stoppedRig.localCycle, 30);
+  assert.equal(stoppedRig.totalCycles, 2520);
+  assert.equal(stoppedRig.sourceCycleId, before.source);
+  assert.equal(stoppedRig.values, sourceRow(before.source).values);
+  assert.equal(stoppedRig.components.find(part => part.id === "pump").severity, "caution");
+  assert.deepEqual(stoppedRig.priority.map(part => part.id), ["pump"]);
+
+  const recovered = repair(stopped);
+  const after = currentObservation(recovered);
+  const recoveredRig = monitoringRig(recovered);
+  assert.equal(recoveredRig.localCycle, stoppedRig.localCycle);
+  assert.notEqual(recoveredRig.sourceCycleId, stoppedRig.sourceCycleId);
+  assert.equal(recoveredRig.values, sourceRow(after.source).values);
+  assert.equal(recoveredRig.components.find(part => part.id === "pump").severity, "normal");
+  assert.equal(recovered.observations.at(-1), before);
+  for (const [sensor, value] of Object.entries(recoveredRig.values))
+    assert.deepEqual(recoveredRig.series[sensor], [value]);
+});
+
+test("reload pauses a validated current run and archives incompatible observations", () => {
+  const active = advance(begin([]));
+  const restored = restoredSession({ current: active, records: [] });
+  assert.equal(restored.current.id, active.id);
+  assert.equal(restored.current.status, "PAUSED");
+  assert.equal(monitoringRig(restored.current).sourceCycleId, active.observations[0].source);
+  const invalid = { ...active, observations: [{ ...active.observations[0], source: 2205 }] };
+  const archived = restoredSession({ current: invalid, records: [] });
+  assert.equal(archived.current, undefined);
+  assert.equal(archived.records[0].id, invalid.id);
+});
+
+test("a saved stop continues the same samples and a rewind reproduces the start", () => {
+  const run = advanceMaintenanceBatch(begin([episode("cooler", 30)]), 12, 2000);
+  const stopped = finishMaintenanceRun(run, 3000, true);
+  const reopened = reopenMaintenanceRun(stopped, 4000);
+  assert.equal(reopened.status, "PAUSED");
+  assert.equal(reopened.finishedAt, undefined);
+  assert.equal(reopened.observations, run.observations);
+  assert.equal(advance(setMaintenancePaused(reopened, false, 4000)).observations.at(-1).source, advance(run).observations.at(-1).source);
+
+  const rewound = rewindMaintenanceRun(stopped, 5000);
+  assert.equal(restoredSession({ current: rewound, records: [] }).current.status, "PAUSED");
+  assert.equal(rewound.id, run.id);
+  assert.equal(rewound.seed, run.seed);
+  assert.equal(rewound.episodes, run.episodes);
+  assert.equal(rewound.observations.length, 0);
+  assert.deepEqual(advanceMaintenanceBatch(setMaintenancePaused(rewound, false, 6000), 12, 6100).observations, run.observations);
+
+  const warning = runUntilAlert(run);
+  const pending = reopenMaintenanceRun(finishMaintenanceRun(warning, 5000, true), 6000);
+  assert.equal(pending.status, "PAUSED");
+  assert.equal(pending.alerts, warning.alerts);
+});
+
 test("operator deferral preserves the alert, source row and episode until the same alert escalates", () => {
-  const stopped = runUntilPause(begin([episode("cooler", 30, undefined, 42)]));
+  const stopped = runUntilAlert(begin([episode("cooler", 30, undefined, 42)]));
   const held = defer(stopped);
   assert.equal(held.status, "RUNNING");
   assert.equal(currentObservation(held), currentObservation(stopped));
@@ -33,7 +99,7 @@ test("operator deferral preserves the alert, source row and episode until the sa
   assert.equal(held.alerts[0].acknowledged, stopped.alerts[0].acknowledged);
   assert.equal(held.alerts[0].resolvedAt, undefined);
   assert.equal(defer(held), held);
-  const risk = runUntilPause(held);
+  const risk = advanceMaintenanceBatch(held, 12, 52000);
   assert.equal(risk.observations.length, 42);
   assert.equal(risk.alerts.length, 1);
   assert.equal(risk.alerts[0].id, stopped.alerts[0].id);
@@ -41,15 +107,28 @@ test("operator deferral preserves the alert, source row and episode until the sa
   assert.equal(risk.alerts[0].deferred, false);
   assert.equal(risk.deferrals[0].cautionCycles, 11);
   assert.equal(risk.deferrals[0].riskAt.cycle, 42);
+  const target = new URL(alertRigPath(risk, risk.alerts[0]), "http://localhost");
+  assert.equal(target.pathname, "/rig/HYD-01/alerts/cooler");
+  assert.equal(target.searchParams.get("cycle"), "42");
+  assert.equal(target.searchParams.get("sourceCycle"), String(risk.deferrals[0].riskAt.source + 1));
+  assert.equal(target.searchParams.get("level"), "risk");
   assert.equal(risk.signal.urgent, true);
   assert.equal(risk.events.filter(event => event.kind === "caution").length, 1);
   assert.equal(defer(risk), risk);
 });
 
-test("one deferred component cannot release the other mandatory stop and can be repaired during replay", () => {
-  const stopped = runUntilPause(begin([episode("cooler", 38), episode("pump", 38)]));
+test("alert comparison links preserve risk samples when several observations share an event timestamp", () => {
+  const alert = { part: "pump", level: "risk", cycle: 2, source: 10, at: 1000 };
+  const run = { events: [{ part: "pump", kind: "risk", cycle: 3, at: 1000, source: 18 }], repairs: [], observations: [] };
+  const maintenance = new URL(alertRigPath(run, alert), "http://localhost").searchParams;
+  assert.equal(maintenance.get("cycle"), "3");
+  assert.equal(maintenance.get("sourceCycle"), "19");
+});
+
+test("a deferred component and another active alert can both be repaired during replay", () => {
+  const stopped = runUntilAlert(begin([episode("cooler", 38), episode("pump", 38)]));
   const held = defer(stopped, stopped.alerts.find(event => event.part === "cooler"));
-  assert.equal(held.status, "MAINTENANCE_REQUIRED");
+  assert.equal(held.status, "RUNNING");
   assert.deepEqual(held.alerts.filter(requiresMaintenance).map(event => event.part), ["pump"]);
   const resumed = repair(held, held.alerts.find(event => event.part === "pump"));
   assert.equal(resumed.status, "RUNNING");
@@ -64,14 +143,14 @@ test("one deferred component cannot release the other mandatory stop and can be 
 });
 
 test("automatic inspection resolves a held alert; post-inspection deferral stays open at completion", () => {
-  const early = runUntilPause(begin([episode("cooler", 30)]));
+  const early = runUntilAlert(begin([episode("cooler", 30)]));
   const due = runUntilPause(defer(early));
   const automatic = inspect(due);
   assert.equal(due.observations.length, 1680);
   assert.equal(automatic.deferrals[0].recovery.kind, "automatic");
   assert.equal(automatic.alerts[0].deferred, false);
   assert.equal(automatic.repairs.length, 0);
-  const late = runUntilPause(inspect(runUntilPause(begin([episode("pump", 1800)]))));
+  const late = runUntilAlert(inspect(runUntilPause(begin([episode("pump", 1800)]))));
   const completed = runUntilPause(defer(late));
   assert.equal(completed.status, "COMPLETED");
   assert.equal(completed.observations.length, 2520);
@@ -84,8 +163,8 @@ test("A: 12-minute virtual cycles preserve the full 21-day horizon and speed sch
   for (const [cycle, day] of [[120, 1], [840, 7], [1680, 14], [2520, 21], [3360, 28]]) {
     assert.equal(operatingMinutes(cycle), day * 24 * 60);
   }
-  assert.deepEqual(maintenanceConfig.speeds, [1, 2, 5, 10, 20, 30]);
-  assert.deepEqual(maintenanceConfig.speeds.map(speed => Math.round(cycleIntervalMs(speed) * maintenanceConfig.cycles / 1000)), [2520, 1260, 504, 252, 126, 84]);
+  assert.deepEqual(maintenanceConfig.speeds.map(({ label }) => label), ["기본", "2배속", "3배속"]);
+  assert.deepEqual(maintenanceConfig.speeds.map(({ rate }) => Math.round(cycleIntervalMs(rate) * maintenanceConfig.cycles / 1000)), [2520, 84, 42]);
 });
 
 test("A: replay clock excludes manual pauses and automatic inspection", () => {
@@ -183,13 +262,13 @@ test("I: failed model or missing normal row blocks advancement and can be retrie
   }
 });
 
-test("B/G: the first cooler caution stops at 30, and label-verified repair resumes at 31", () => {
-  const run = runUntilPause(begin([episode("cooler", 30, undefined, 42)]));
-  assert.equal(run.status, "MAINTENANCE_REQUIRED");
+test("B/G: acceleration ends at the first caution and basic playback advances through it", () => {
+  const run = runUntilAlert(begin([episode("cooler", 30, undefined, 42)]));
+  assert.equal(run.status, "RUNNING");
   assert.deepEqual(run.alerts.map(({ part, level, cycle }) => ({ part, level, cycle })), [{ part: "cooler", level: "caution", cycle: 30 }]);
   assert.deepEqual(run.signal, { cycle: 30, urgent: false });
-  assert.equal(advance(run), run);
-  assert.equal(advanceMaintenance(run, 9000, undefined, true), run);
+  assert.equal(advanceMaintenanceBatch(run, 60, 9000, undefined, true), run);
+  assert.equal(advance(run).observations.at(-1).cycle, 31);
   assert.equal(setMaintenancePaused(run, false, 9000), run);
   const verifying = requestRepair(run, run.alerts[0].id);
   assert.equal(verifying.status, "MAINTENANCE_VERIFYING");
@@ -206,10 +285,10 @@ test("B/G: the first cooler caution stops at 30, and label-verified repair resum
 });
 
 test("C/F: simultaneous faults are atomic, share one sound signal, and each repair preserves the other component", () => {
-  const run = runUntilPause(begin([episode("pump", 38), episode("cooler", 38)]));
+  const run = runUntilAlert(begin([episode("pump", 38), episode("cooler", 38)]));
   assert.equal(run.observations.length, 38);
   assert.equal(run.alerts.length, 2);
-  assert.equal(run.events.filter(event => event.cycle === 38 && event.kind === "pause").length, 1);
+  assert.equal(run.events.filter(event => event.cycle === 38 && event.kind === "pause").length, 0);
   assert.deepEqual(run.signal, { cycle: 38, urgent: false });
   const priority = rankMaintenance(run);
   assert.deepEqual(priority.map(item => item.rank), [1, 2]);
@@ -217,13 +296,13 @@ test("C/F: simultaneous faults are atomic, share one sound signal, and each repa
   assert.match(priority[0].comparison, /임시 경제적 중요도/);
   assert.deepEqual(recoveryOptions([20, 100, 1, 130]).map(edge => edge.part), ["cooler", "pump"]);
   const one = repair(run, run.alerts.find(item => item.part === "cooler"));
-  assert.equal(one.status, "MAINTENANCE_REQUIRED");
+  assert.equal(one.status, "RUNNING");
   assert.equal(activeMaintenanceAlerts(one).length, 1);
   assert.equal(rankMaintenance(one)[0].comparison, undefined);
   assert.equal(one.repairs[0].rank, 2);
   assert.deepEqual(sourceRow(currentObservation(one).source).labels, [100, 100, 1, 130, 0]);
   assert.deepEqual(one.observations, run.observations);
-  assert.equal(advance(one), one);
+  assert.equal(advance(one).observations.at(-1).cycle, 39);
   const manual = setMaintenancePaused(one, true, 9000);
   const both = repair(manual);
   assert.equal(both.status, "PAUSED");
@@ -234,7 +313,7 @@ test("C/F: simultaneous faults are atomic, share one sound signal, and each repa
 const validated = (predicted, rulLowerMinutes) => ({ predicted, rulLowerMinutes, rulUnit: "virtual-minutes", rulLimit: "risk-entry",
   rulValidated: true, continuedOperationAllowed: true });
 
-test("D/E/F/G: caution reevaluates, insufficient margins and risk stop, unvalidated RUL is ignored", () => {
+test("D/E/F/G: caution reevaluates, insufficient margins and risk require inspection, unvalidated RUL is ignored", () => {
   let reading = validated("caution", 25000);
   const lookup = () => ({ cooler: reading });
   const initial = advanceMaintenanceBatch(begin([], "fixture"), 21, 1000, lookup);
@@ -245,8 +324,8 @@ test("D/E/F/G: caution reevaluates, insufficient margins and risk stop, unvalida
   assert.equal(maintenanceDecision({ rulCycles: 77777 }, 120, "caution").scheduled, false);
   assert.equal(maintenanceDecision({ ...validated("caution", 50000), rulUnit: undefined }, 120, "caution").scheduled, false);
   reading = validated("caution", 22000);
-  const short = advanceMaintenanceBatch(initial, 21, 1100, lookup);
-  assert.equal(short.status, "MAINTENANCE_REQUIRED");
+  const short = advanceMaintenanceBatch(initial, 1, 1100, lookup);
+  assert.equal(short.status, "RUNNING");
   assert.equal(short.observations.length, 22);
   assert.equal(short.alerts[0].id, initial.alerts[0].id);
   reading = validated("risk", 25000);
@@ -261,7 +340,7 @@ test("C: pump recovery preserves the cooler and revalidates deferred operation",
     part, sourceRow(id).labels[i] === normalLabels[i] ? { predicted: "normal" }
       : validated("caution", part === "cooler" ? 30000 : 1000),
   ]));
-  const run = runUntilPause(begin([episode("cooler", 35), episode("pump", 35)], "fixture"), lookup);
+  const run = runUntilAlert(begin([episode("cooler", 35), episode("pump", 35)], "fixture"), lookup);
   const fixed = repair(run, run.alerts.find(alert => alert.part === "pump"), lookup);
   assert.equal(fixed.status, "RUNNING");
   assert.deepEqual(sourceRow(currentObservation(fixed).source).labels, [20, 100, 0, 130, 0]);
@@ -289,9 +368,9 @@ test("H: priority uses urgency, then validated deadline, then configured economi
   assert.equal(feed.frames.get(0).valve.rulLowerMinutes, 0);
 });
 
-test("with the model, a direct risk pauses immediately and failed repair cannot manufacture a normal diagnosis", () => {
+test("with the model, a direct risk leaves the run active and failed repair cannot manufacture a normal diagnosis", () => {
   const run = advance(begin([], "fixture"), () => ({ cooler: { predicted: "risk" }, pump: { predicted: "caution" } }));
-  assert.equal(run.status, "MAINTENANCE_REQUIRED");
+  assert.equal(run.status, "RUNNING");
   assert.equal(run.signal.urgent, true);
   assert.equal(rankMaintenance(run)[0].event.part, "cooler");
   const caution = run.alerts.find(item => item.part === "pump");
@@ -303,12 +382,12 @@ test("with the model, a direct risk pauses immediately and failed repair cannot 
   assert.equal(escalated.alerts.length, 2);
   const verified = repair(escalated, caution, () => ({ pump: { predicted: "normal", health: 0 } }));
   assert.equal(verified.repairs.at(-1).result, "confirmed");
-  assert.equal(verified.status, "MAINTENANCE_REQUIRED");
+  assert.equal(verified.status, "RUNNING");
   assert.equal(currentObservation(verified).models.pump.health, 0);
 });
 
 test("H: terminal and replacement runs do not expose stale active alerts", () => {
-  const run = runUntilPause(begin([episode("cooler", 27), episode("pump", 27)]));
+  const run = runUntilAlert(begin([episode("cooler", 27), episode("pump", 27)]));
   const stopped = finishMaintenanceRun(run, 9999, true);
   assert.equal(stopped.status, "STOPPED");
   assert.equal(stopped.alerts.length, 2);

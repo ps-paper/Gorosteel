@@ -1,0 +1,11 @@
+**
+!frontend/
+!frontend/**
+!가설검증/
+!가설검증/results/
+!가설검증/results/*.json
+frontend/node_modules/
+frontend/dist/
+frontend/.env*
+frontend/.impeccable/
+frontend/*.log

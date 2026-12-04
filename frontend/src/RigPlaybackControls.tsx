@@ -11,13 +11,14 @@ export function RigPlaybackControls({
 }: {
   rig: RigId;
   playback: RigPlayback;
-  variant?: "standard" | "seek" | "3d";
+  variant?: "standard" | "seek" | "3d" | "minimal";
 }) {
   const run = playback.run;
   const cycle = run.frames.at(-1)?.cycle ?? 1;
   const total = totalCycles(rig);
   const compact = variant === "seek";
   const threeD = variant === "3d";
+  const minimal = variant === "minimal";
   const currentSpeed = playback.rate;
   const speeds = threeD && currentSpeed !== 30 ? [1, 2, 5, 10] : [1, 2, 5, 10, 30];
   const [target, setTarget] = useState<string | null>(null);
@@ -73,9 +74,9 @@ export function RigPlaybackControls({
       )}
       {!compact && (
         <div className="sim-actions">
-          <button className="sim-button" disabled={run.status === "idle"} onClick={() => seek(1)}>
+          {!minimal && <button className="sim-button" disabled={run.status === "idle"} onClick={() => seek(1)}>
             처음으로
-          </button>
+          </button>}
           {threeD && (
             <button className="sim-button" disabled={cycle <= 1} onClick={() => seek(cycle - 1)}>
               1 Cycle 뒤로
@@ -86,7 +87,9 @@ export function RigPlaybackControls({
             disabled={run.status === "ended"}
             onClick={() => playback.toggle()}
           >
-            {threeD
+            {minimal
+              ? (run.status === "running" ? "일시정지" : "Cycle 재생")
+              : threeD
               ? playLabel
               : run.status === "idle"
                 ? "시작"
@@ -94,7 +97,7 @@ export function RigPlaybackControls({
                   ? "일시정지"
                   : "계속"}
           </button>
-          <button
+          {!minimal && <button
             className="sim-button"
             disabled={threeD ? cycle >= total : run.status !== "paused"}
             onClick={() => {
@@ -103,7 +106,7 @@ export function RigPlaybackControls({
             }}
           >
             {threeD ? "1 Cycle 앞으로" : "1 Cycle 진행"}
-          </button>
+          </button>}
           <label>
             배속{" "}
             <select
@@ -117,9 +120,9 @@ export function RigPlaybackControls({
               ))}
             </select>
           </label>
-          <button className="sim-button" disabled={run.status === "idle"} onClick={reset}>
+          {!minimal && <button className="sim-button" disabled={run.status === "idle"} onClick={reset}>
             초기화
-          </button>
+          </button>}
         </div>
       )}
       {threeD && (
@@ -136,7 +139,7 @@ export function RigPlaybackControls({
           />
         </label>
       )}
-      <form
+      {!minimal && <form
         className="sim-actions"
         noValidate
         onSubmit={(event) => {
@@ -174,8 +177,8 @@ export function RigPlaybackControls({
             {error}
           </span>
         )}
-      </form>
-      {!compact && !threeD && run.status === "ended" && <span>재생 완료</span>}
+      </form>}
+      {!compact && !threeD && !minimal && run.status === "ended" && <span>재생 완료</span>}
     </section>
   );
 }

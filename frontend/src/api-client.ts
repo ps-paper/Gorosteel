@@ -5,7 +5,9 @@ export class ApiError extends Error {
   }
 }
 
-export const apiBase = ((import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "").trim().replace(/\/+$/, "").replace(/\/api$/, "");
+const configuredApiBase = ((import.meta.env?.VITE_API_BASE_URL as string | undefined) ?? "").trim();
+export const apiBase = configuredApiBase.replace(/\/+$/, "").replace(/\/api$/, "");
+export const maintenanceApiEnabled = Boolean(apiBase) || /^\/api\/?$/.test(configuredApiBase);
 
 export async function requestJson<T>(url: string, options: {
   method?: "GET" | "POST" | "PUT" | "DELETE";
