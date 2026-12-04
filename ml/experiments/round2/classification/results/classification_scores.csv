@@ -1,0 +1,13 @@
+run,target,n_features,macro_F1,worst_recall,normal_to_worst,normal_n,worst_n
+SOA_legacy,cooler,413,0.98178,0.94809,0,741,732
+D8_fixed,cooler,415,0.98132,0.94672,0,741,732
+SOA_legacy,valve,413,1.0,1.0,0,1125,360
+D8_fixed,valve,415,1.0,1.0,0,1125,360
+SOA_legacy,pump,413,0.99539,0.9878,0,1221,492
+D8_fixed,pump,415,0.99539,0.9878,0,1221,492
+SOA_legacy,acc,413,0.74112,0.99505,195,599,808
+D8_fixed,acc,415,0.74218,0.99505,200,599,808
+D8_shrink_0.05,acc,415,0.51511,0.88738,186,599,808
+D8_shrink_0.2,acc,415,0.41507,0.78837,178,599,808
+D8_shrink_auto,acc,415,0.69226,0.98762,139,599,808
+D8_temp_ratios,acc,422,0.68815,0.92574,221,599,808

@@ -1,0 +1,37 @@
+{
+  "method": "outer 5 chronological blocks; alpha selected by inner 4 chronological blocks training only",
+  "R2": 0.63092,
+  "MAE": 0.16121,
+  "folds": [
+    {
+      "fold": 1,
+      "alpha": 0.1,
+      "inner_MAE": 0.93982,
+      "outer_MAE": 0.3655
+    },
+    {
+      "fold": 2,
+      "alpha": 0.1,
+      "inner_MAE": 0.50463,
+      "outer_MAE": 0.09634
+    },
+    {
+      "fold": 3,
+      "alpha": 10,
+      "inner_MAE": 0.26431,
+      "outer_MAE": 0.07258
+    },
+    {
+      "fold": 4,
+      "alpha": 10,
+      "inner_MAE": 0.22975,
+      "outer_MAE": 0.09657
+    },
+    {
+      "fold": 5,
+      "alpha": 10,
+      "inner_MAE": 0.21862,
+      "outer_MAE": 0.17503
+    }
+  ]
+}
