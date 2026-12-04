@@ -15,6 +15,21 @@ uvicorn app.main:app --reload
 - API 문서(자동 생성): http://localhost:8000/docs
 - `localhost`와 `127.0.0.1`의 프론트 개발 포트 `8443`, `5173`을 CORS로 허용합니다.
 
+### Docker로 실행 (프론트·백엔드 함께)
+
+저장소 루트에서 실행합니다. 구성은 루트의 `compose.yaml`, 규격은 `docs/backend-docker-handoff.md`입니다.
+
+```powershell
+docker compose up --build -d      # 화면: http://localhost:5173/
+docker compose ps                 # backend (healthy), frontend Up 확인
+docker compose stop               # 종료 (정비 기록은 sqlite_data 볼륨에 남음)
+```
+
+- 브라우저의 `/api/...` 요청은 Vite가 `backend:8000`으로 전달합니다. 백엔드 포트는 호스트에 열지 않습니다.
+- `data/processed/`와 `ml/models/`는 읽기 전용으로 연결되어, CSV·모델 파일을 바꾸면 `docker compose restart backend`만 하면 됩니다.
+- `docker compose down -v`는 정비 기록 볼륨까지 지우므로 쓰지 않습니다.
+- Windows에서 빌드가 `additional privileges requested`로 멈추면 Compose v5(buildx) 경로 처리 문제입니다. PowerShell에서 `$env:BUILDX_BAKE_ENTITLEMENTS_FS=0`을 먼저 실행하세요(영구 설정: `setx BUILDX_BAKE_ENTITLEMENTS_FS 0`).
+
 ## 중간발표 화면 연동
 
 ### 정비 실행 기록
