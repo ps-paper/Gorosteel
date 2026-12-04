@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { apiBase, ApiError } from "./api-client";
+import { apiBase, ApiError, maintenanceApiEnabled } from "./api-client";
 import { createMaintenanceApi } from "./maintenance-api";
 import type { RunSummary } from "./maintenance-api";
 import { createMaintenanceSync } from "./maintenance-sync";
 import type { SaveState } from "./maintenance-sync";
 import type { MaintenanceRun } from "./maintenance-simulation";
 
-const api = apiBase ? createMaintenanceApi(apiBase) : undefined;
+const api = maintenanceApiEnabled ? createMaintenanceApi(apiBase) : undefined;
 type Connection = "local" | "connecting" | "online" | "offline" | "error";
 const connectionFor = (error: unknown): Connection =>
   error instanceof ApiError && (error.kind === "network" || error.kind === "timeout") ? "offline" : "error";

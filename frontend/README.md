@@ -45,6 +45,21 @@ npm.cmd run build
 npm.cmd run preview
 ```
 
+### Docker 개발 환경
+
+Compose의 `frontend` 서비스는 **저장소 루트**를 빌드 컨텍스트로 사용합니다. 알림 분석 화면이 `가설검증/results/`의 데이터를 읽습니다.
+
+```yaml
+frontend:
+  build:
+    context: .
+    dockerfile: frontend/Dockerfile
+  ports:
+    - "5173:5173"
+```
+
+기본 설정에서 브라우저는 프런트와 같은 출처의 `/api`로 요청합니다. Vite 개발 서버가 정비 기록과 모델 피드 요청을 Compose의 `http://backend:8000`으로 전달합니다. 서비스 이름이나 포트를 변경했다면 프런트 서비스의 `API_PROXY_TARGET`을 맞추세요.
+
 ## 데이터와 모델
 
 **실험 데이터**는 Helwig, Pignanelli, Schütze의 [Condition Monitoring of Hydraulic Systems](https://doi.org/10.24432/C5CW21) (UCI Machine Learning Repository, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))에서 가져왔습니다. UCI 원본 분석에서는 전체 2,205개 Cycle을 원본 순서로 재생합니다. 이 화면에서 원본 Cycle을 바꿔도 가상 운전은 이어집니다. 상세 파형은 기존 4개 원본 Cycle에서 볼 수 있습니다.
