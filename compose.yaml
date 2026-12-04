@@ -1,0 +1,39 @@
+# 고로쇠 개발 환경 (12/4, WBS 4.2.6)
+# 실행: docker compose up --build -d  →  화면 http://localhost:5173/
+# 기준: docs/backend-docker-handoff.md (브라우저 /api → Vite 프록시 → backend:8000)
+# Windows + Compose v5에서 빌드가 'additional privileges requested'로 멈추면 (buildx 경로 처리 문제)
+#   PowerShell: $env:BUILDX_BAKE_ENTITLEMENTS_FS=0   (한 번만 영구 설정: setx BUILDX_BAKE_ENTITLEMENTS_FS 0)
+name: gorosteel
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    volumes:
+      - ./data/processed:/workspace/data/processed:ro   # UCI 사이클 CSV (D8 새 CSV로 교체 예정)
+      - ./ml/models:/workspace/ml/models:ro             # 모델 파일: 이미지 재빌드 없이 교체
+      - sqlite_data:/workspace/backend/data             # 정비 기록 SQLite, 재생성 후에도 유지
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  sqlite_data:
