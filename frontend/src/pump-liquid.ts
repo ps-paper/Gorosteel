@@ -175,6 +175,7 @@ function filmMaterial() {
         float acrossRadius = mix(0.035, 0.13, sideFilm) + width * 0.12;
         vec2 offset = vec2((oilUV.x - across) / acrossRadius, (fract(particlePhase) - 0.5) * spacing / 0.015);
         float particle = 1.0 - smoothstep(0.74, 1.0, length(offset));
+        float ribbon = 1.0 - smoothstep(0.10 + width * 0.22, 0.15 + width * 0.40, abs(oilUV.x - 0.5));
         float ends = smoothstep(0.0, 0.028, oilUV.y) * (1.0 - smoothstep(0.985, 1.0, oilUV.y));
         vec3 n = normalize(surfaceNormal);
         vec3 view = normalize(toEye);
@@ -182,8 +183,10 @@ function filmMaterial() {
         vec3 light = normalize(vec3(-0.45, 0.72, 0.58));
         vec3 halfVec = normalize(light + view);
         float grazing = pow(1.0 - abs(dot(n, view)), 3.0);
-        vec3 color = oilColor;
-        float alpha = particle * ends * coverage * opacity;
+        float reflection = pow(max(0.0, dot(n, halfVec)), 24.0);
+        vec3 baseOil = vec3(0.38, 0.16, 0.025);
+        vec3 color = mix(baseOil, oilColor, 0.58 + 0.22 * particle) + reflection * vec3(0.14);
+        float alpha = max(particle * 0.74, ribbon * mix(0.30, 0.74, continuity)) * ends * coverage * opacity;
         if (wet > 0.5) {
           float deposited = depositLimit * (1.0 - exp(-depositRate * (passes + smoothstep(0.02, 0.32, lag))));
           float grain = sin(oilUV.y * 121.0 + sin(oilUV.x * 17.0)) * sin(oilUV.x * 29.0 - oilUV.y * 38.0);

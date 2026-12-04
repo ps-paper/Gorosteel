@@ -120,6 +120,19 @@ function ball(parent: T.Object3D, p: Point, radii: Point, material: Material) {
   return result;
 }
 
+function hollowFitting(parent: T.Object3D, p: Point, outer: number, bore: number, depth: number, material: Material) {
+  const face = new T.Shape();
+  face.absarc(0, 0, outer, 0, Math.PI * 2, false);
+  const hole = new T.Path();
+  hole.absarc(0, 0, bore, 0, Math.PI * 2, true);
+  face.holes.push(hole);
+  const fitting = mesh(parent, new T.ExtrudeGeometry(face, { depth, curveSegments: 24,
+    bevelEnabled: true, bevelSegments: 2, bevelSize: 0.011, bevelThickness: 0.009 }),
+    material, [p[0], p[1] - depth / 2, p[2]]);
+  fitting.rotation.x = -Math.PI / 2;
+  return fitting;
+}
+
 function pipe(parent: T.Object3D, points: Point[], r = 0.064, material = chrome) {
   const path = new T.CurvePath<T.Vector3>();
   const vertices = points.map((p) => new T.Vector3(...p));
@@ -170,7 +183,7 @@ function makeComponent(parent: T.Object3D, id: ComponentId, position: Point, pin
     casing: part(root, "casing"),
     cut: part(root, "cutaway"),
     fixed: part(root, "fixed"),
-    coat: finish("#526779", 0.67, 0.31),
+    coat: finish("#68737b", 0.66, 0.52),
     parts: rigParts[id].parts.map(({ name }, index) => {
       const detail = part(root, name);
       detail.userData.detailPartIndex = index;
@@ -230,6 +243,16 @@ function makeCooler(parent: T.Object3D) {
   flowMaterial.emissiveIntensity = 0.5;
   const flowTube = pipe(tubes, bends, 0.049, flowMaterial);
   flowTube.name = "coolant-flow-tube";
+  flowMaterial.transparent = true;
+  flowMaterial.opacity = 0.43;
+  flowMaterial.depthWrite = false;
+  const flowMarkers = part(tubes, "oil-flow-indicators");
+  const markerGeometry = new T.SphereGeometry(0.026, 10, 6);
+  const markerMaterial = finish("#9cd4d8", 0.08, 0.27);
+  for (let index = 0; index < 9; index++) mesh(flowMarkers, markerGeometry, markerMaterial, [0, 0, 0]);
+  tubes.userData.flowPath = (flowTube.geometry as T.TubeGeometry).parameters.path;
+  tubes.userData.flowMarkers = flowMarkers;
+  flowMarkers.children.forEach((marker, index) => (tubes.userData.flowPath as T.Curve<T.Vector3>).getPointAt(index / 9, marker.position));
   cylinder(fan, [0.48, 0, -0.2], 0.71, 0.07, steel, "z");
   cylinder(fan, [0.48, 0, -0.14], 0.63, 0.07, rubber, "z");
   cylinder(fan, [0.48, 0, -0.064], 0.18, 0.12, chrome, "z");
@@ -238,6 +261,8 @@ function makeCooler(parent: T.Object3D) {
     vane.rotation.z = (i * Math.PI * 2) / 7;
     box(vane, [0.32, 0.07, 0], [0.44, 0.16, 0.047], steel).rotation.z = 0.42;
   }
+  fan.position.x = 0.48;
+  fan.children.forEach(object => { object.position.x -= 0.48; });
   return m;
 }
 
@@ -256,8 +281,8 @@ function makeValve(parent: T.Object3D) {
     box(m.fixed, [x * 1.29, 0.27, 0], [0.29, 0.16, 0.25], m.coat);
   }
   for (const x of [-0.68, -0.26, 0.29, 0.76]) {
-    cylinder(m.fixed, [x, 0.52, -0.07], 0.108, 0.26, brass, "y", 8);
-    cylinder(m.fixed, [x, -0.51, -0.07], 0.108, 0.24, chrome, "y", 8);
+    hollowFitting(m.fixed, [x, 0.52, -0.07], 0.108, 0.061, 0.26, brass);
+    hollowFitting(m.fixed, [x, -0.51, -0.07], 0.108, 0.061, 0.24, chrome);
     cylinder(ports, [x, 0.16, -0.015], 0.067, 0.49, ocean, "y", 16);
     cylinder(ports, [x, -0.22, -0.02], 0.066, 0.32, ocean, "y", 16);
   }
@@ -323,7 +348,7 @@ function makeAccumulator(parent: T.Object3D) {
   m.cut.userData.shell = shell;
   for (const y of [-0.84, 0.8]) cylinder(m.fixed, [0, y, 0], 0.671, 0.06, steel, "y", 40);
   cylinder(m.fixed, [0, -1.42, 0], 0.24, 0.2, chrome, "y", 8);
-  cylinder(m.fixed, [0, -1.58, 0], 0.12, 0.24, brass, "y", 8);
+  hollowFitting(m.fixed, [0, -1.58, 0], 0.12, 0.064, 0.24, brass);
   for (const parent of [charge, m.casing]) {
     cylinder(parent, [0, 1.46, 0], 0.15, 0.24, brass, "y", 8);
     cylinder(parent, [0, 1.62, 0], 0.1, 0.14, steel, "y", 12);
@@ -519,6 +544,43 @@ export function createRig(scene: T.Scene) {
     pump: createPumpAssembly(root),
     accumulator: makeAccumulator(root),
   };
+  const housing = Object.fromEntries(Object.entries(components).map(([id, model]) => {
+    const surfaces = new Map<Material, Material>();
+    const coverSurfaces = new Map<Material, Material>();
+    const frontCover = model.casing.getObjectByName("pump-front-cover");
+    model.casing.traverse(object => {
+      if (!(object instanceof T.Mesh) || Array.isArray(object.material)) return;
+      const original = object.material as Material;
+      const isFrontCover = !!frontCover && (object === frontCover || object.parent === frontCover);
+      const materials = isFrontCover ? coverSurfaces : surfaces;
+      if (!materials.has(original)) {
+        const material = original.clone();
+        material.userData.pumpFrontCover = isFrontCover;
+        materials.set(original, material);
+      }
+      object.material = materials.get(original)!;
+      object.renderOrder = 8;
+    });
+    return [id, [...surfaces.values(), ...coverSurfaces.values()]];
+  })) as Record<ComponentId, Material[]>;
+  function setHousingReveal(id: ComponentId, reveal: number, separation = 0) {
+    const transparent = reveal > 0.001;
+    if (housing[id][0]?.transparent !== transparent) {
+      components[id].casing.traverse(object => {
+        if (object instanceof T.Mesh) object.castShadow = !transparent;
+      });
+    }
+    for (const material of housing[id]) {
+      const coverReveal = material.userData.pumpFrontCover ? reveal * (1 - separation) : reveal;
+      const fading = coverReveal > 0.001;
+      material.opacity = 1 - coverReveal * 0.80;
+      material.depthWrite = !fading;
+      if (material.transparent !== fading) {
+        material.transparent = fading;
+        material.needsUpdate = true;
+      }
+    }
+  }
   for (const model of Object.values(components)) {
     for (const partGroup of model.parts) {
       partGroup.traverse((object) => {
@@ -547,6 +609,7 @@ export function createRig(scene: T.Scene) {
     activePart: number,
     states: Record<ComponentId, Severity>,
     highlightSubpart = false,
+    showAssembly = false,
   ) {
     const inside = view === "inside";
     const open = view !== "overall";
@@ -557,14 +620,18 @@ export function createRig(scene: T.Scene) {
       const id = key as ComponentId;
       model.root.visible = !inside || id === selected;
       model.root.position.set(...(inside ? ([0, 1.87, 0] as Point) : model.position));
-      model.fixed.visible = !inside;
-      model.casing.visible = !open;
-      model.cut.visible = open;
+      model.fixed.visible = !inside || (showAssembly && id !== "pump");
+      model.casing.visible = !open || (inside && showAssembly);
+      model.casing.children.forEach(object => {
+        if (object.userData.exteriorProxy) object.visible = !showAssembly;
+      });
+      model.cut.visible = open && !(inside && showAssembly);
       const targets = degradationTargets[id][states[id]];
       const targetIndices = new Set(targets.partIndices);
-      const emphasizeInternals = inside && id !== "pump" && (highlightSubpart || states[id] !== "normal");
+      const emphasizeInternals = inside && id === selected && (highlightSubpart || (!showAssembly && states[id] !== "normal"));
       for (const [index, component] of model.parts.entries()) {
         component.visible = open && !(id === "cooler" && component === model.parts[0] && !inside);
+        if (id === "pump" && showAssembly && index === 0) component.visible = false;
         const selectedSubpart = id === selected && highlightSubpart && index === activePart;
         const degradationTarget = targetIndices.has(index);
         component.traverse((object) => {
@@ -576,7 +643,11 @@ export function createRig(scene: T.Scene) {
           material.opacity = material.userData.originalOpacity as number;
           material.transparent = material.userData.originalTransparent as boolean;
           material.depthWrite = material.userData.originalDepthWrite as boolean;
-          if (emphasizeInternals && !selectedSubpart && (highlightSubpart || !degradationTarget)) {
+          if (showAssembly && emphasizeInternals && selectedSubpart) {
+            material.color.lerp(new T.Color("#bdd6df"), 0.18);
+            material.emissive.set("#477c8d");
+            material.emissiveIntensity = 0.10;
+          } else if (!showAssembly && emphasizeInternals && !selectedSubpart && (highlightSubpart || !degradationTarget)) {
             if (!highlightSubpart) {
               material.color.set("#72a9d5");
               material.emissive.set("#276a9d");
@@ -585,7 +656,7 @@ export function createRig(scene: T.Scene) {
             material.opacity = 0.48;
             material.transparent = true;
             material.depthWrite = false;
-          } else if (emphasizeInternals && degradationTarget && !selectedSubpart) {
+          } else if (!showAssembly && emphasizeInternals && degradationTarget && !selectedSubpart) {
             material.emissive.set(states[id] === "risk" ? severityColors.risk : "#e6a83b");
             material.emissiveIntensity = states[id] === "risk" ? 0.5 : 0.26;
           }
@@ -633,8 +704,8 @@ export function createRig(scene: T.Scene) {
       }
     }
     root.updateMatrixWorld(true);
-    bounds.visible = inside && highlightSubpart && selected !== "pump";
-    if (inside) {
+    bounds.visible = inside && !showAssembly && highlightSubpart && selected !== "pump";
+    if (bounds.visible) {
       outline.color.set(severityColors[states[selected]]);
       bounds.setFromObject(components[selected].parts[activePart]);
     }
@@ -646,12 +717,25 @@ export function createRig(scene: T.Scene) {
       const phase = Math.sin(now * 0.002 * speed);
       const stuck = severity === "risk" && Math.sin(now * 0.00045) > -0.48;
       model.parts[0].position.x = stuck ? 0.3 : phase * (severity === "normal" ? 0.12 : severity === "caution" ? 0.09 : 0.04);
-      model.parts[1].scale.x = severity === "risk" ? 1.34 : severity === "caution" ? 1.14 : 1;
+      model.parts[1].scale.x = 1 + model.parts[0].position.x * 0.22;
+      const ports = model.parts[2];
+      ports.children.forEach((channel, index) => {
+        if (!(channel instanceof T.Mesh)) return;
+        const displacement = model.parts[0].position.x;
+        const opened = Math.abs(displacement) > 0.019 && (Math.floor(index / 2) % 2 === Number(displacement > 0));
+        const material = channel.material as Material;
+        material.emissive.set(opened ? "#358491" : "#000000");
+        material.emissiveIntensity = opened ? 0.25 + 0.13 * Math.sin(now * 0.009 - index) : 0;
+      });
     } else if (selected === "pump") {
       components.pump.rotate(now * 0.00082);
       model.coat.emissiveIntensity = severity === "risk" ? 0.35 + (Math.sin(now * 0.008) + 1) * 0.11 : severity === "caution" ? 0.2 : 0.08;
     } else if (selected === "cooler") {
       model.parts[2].rotation.z = now * 0.0018 * speed;
+      const flow = model.parts[1].userData.flowMarkers as T.Group;
+      const path = model.parts[1].userData.flowPath as T.Curve<T.Vector3>;
+      flow.children.forEach((marker, index) =>
+        path.getPointAt((now * 0.00024 * speed + index / flow.children.length) % 1, marker.position));
       model.parts[1].children.forEach((object) => {
         if (object instanceof T.Mesh) {
           const material = object.material as Material;
@@ -660,11 +744,14 @@ export function createRig(scene: T.Scene) {
       });
       model.coat.emissiveIntensity = severity === "risk" ? 0.3 : severity === "caution" ? 0.16 : 0.06;
     } else {
-      const change = severity === "normal" ? 0 : severity === "caution" ? 0.14 : 0.32;
-      model.parts[0].scale.y = 1 - change + Math.sin(now * 0.001) * change * 0.12;
-      model.parts[1].position.y = severity === "normal" ? 0 : severity === "caution" ? 0.12 : 0.31;
+      const preloadLoss = severity === "risk" ? 0.27 : severity === "caution" ? 0.14 : 0;
+      const compression = preloadLoss + (1 + Math.sin(now * 0.0014)) * 0.065;
+      model.parts[0].scale.set(1 - compression * 0.18, 1 - compression, 1 - compression * 0.18);
+      model.parts[0].position.y = 1.22 * compression;
+      model.parts[1].scale.y = 1 + compression;
+      model.parts[1].position.y = 1.085 * compression;
       model.coat.emissiveIntensity = severity === "risk" ? 0.3 : severity === "caution" ? 0.16 : 0.06;
     }
   }
-  return { root, components, update, animate, bounds };
+  return { root, components, update, animate, bounds, setHousingReveal };
 }

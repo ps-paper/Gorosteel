@@ -7,7 +7,7 @@ import type { MaintenanceController } from "./use-maintenance";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
-import { addFactoryLighting, useFactoryTone } from "./factory-scene-lighting";
+import { addFactoryLighting, createFactoryEnvironment, useFactoryTone } from "./factory-scene-lighting";
 import { equipment, loadRigData, statusText } from "./monitoring";
 import type { ComponentState, Severity } from "./monitoring";
 import { PumpExplorer } from "./PumpExplorer";
@@ -61,12 +61,14 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
     catch { setUnavailable(true); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     useFactoryTone(renderer);
+    const environment = createFactoryEnvironment(renderer);
     node.append(renderer.domElement);
 
     const bounds = new T.Box3();
     const scenes = (["normal", level] as const).map(severity => {
       const scene = new T.Scene();
       addFactoryLighting(scene);
+      scene.environment = environment.texture;
       const rig = createRig(scene);
       const states: Record<keyof typeof rig.components, Severity> = {
         cooler: "normal", valve: "normal", pump: "normal", accumulator: "normal",
@@ -137,6 +139,7 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
       geometries.forEach(geometry => geometry.dispose());
       materials.forEach(material => material.dispose());
       renderer.dispose();
+      environment.dispose();
       renderer.domElement.remove();
     };
   }, [part, level]);

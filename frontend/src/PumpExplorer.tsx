@@ -98,8 +98,8 @@ function SensorEvidence({ row, item, reference, retrospective }: {
   </div>;
 }
 
-export function PumpExplorer({ rig, item, alertComparison, reference, retrospective }: {
-  rig: RigData; item: ComponentState; alertComparison?: 1 | 2; reference?: ReferenceReading; retrospective?: boolean;
+export function PumpExplorer({ rig, item, alertComparison, reference, retrospective, hideStructure }: {
+  rig: RigData; item: ComponentState; alertComparison?: 1 | 2; reference?: ReferenceReading; retrospective?: boolean; hideStructure?: boolean;
 }) {
   const [selected, setSelected] = useState<number>();
   const [exploded, setExploded] = useState(false);
@@ -133,7 +133,7 @@ export function PumpExplorer({ rig, item, alertComparison, reference, retrospect
     onManualCamera: () => setFraming("manual"),
   };
   return <div className="pump-explorer">
-    {!alertComparison && <section className="pump-grid" aria-label="유압 펌프 내부 구조">
+    {!alertComparison && !hideStructure && <section className="pump-grid" aria-label="유압 펌프 내부 구조">
       <figure className="pump-figure">
         <PumpViewport selected={selected} onSelect={setSelected} exploded={exploded} />
         <figcaption className="pump-structure-caption">

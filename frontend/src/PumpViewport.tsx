@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { createPumpAssembly } from "./rig-model";
-import { addFactoryLighting, pumpCameraDirection, useFactoryTone } from "./factory-scene-lighting";
+import { addFactoryLighting, createFactoryEnvironment, pumpCameraDirection, useFactoryTone } from "./factory-scene-lighting";
 import { createNormalPumpFlow, createPumpLiquid, leakScene, pumpSpeed } from "./pump-liquid";
 import { pumpClearances } from "./pump-model";
 import type { LeakMode } from "./pump-model";
@@ -50,6 +50,8 @@ export function PumpViewport(props: Props) {
     node.append(renderer.domElement);
     const scene = new T.Scene();
     addFactoryLighting(scene);
+    const environment = createFactoryEnvironment(renderer);
+    scene.environment = environment.texture;
     const camera = new T.PerspectiveCamera(38, 1, 0.04, 30);
     const direction = new T.Vector3(...pumpCameraDirection).normalize();
     camera.position.copy(direction).multiplyScalar(5.5);
@@ -318,6 +320,7 @@ export function PumpViewport(props: Props) {
       geometries.forEach(geometry => geometry.dispose());
       materials.forEach(material => material.dispose());
       renderer.dispose();
+      environment.dispose();
       renderer.forceContextLoss();
       renderer.domElement.remove();
     };

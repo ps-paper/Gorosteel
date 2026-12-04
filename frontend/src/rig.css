@@ -248,6 +248,24 @@
   font-size: 12px;
   pointer-events: none;
 }
+.factory-camera-actions {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.factory-camera-reset {
+  padding: 6px 10px;
+  border: 1px solid #77828b;
+  border-radius: 6px;
+  color: #f3f6f8;
+  background: #263238;
+  font-size: 12px;
+  cursor: pointer;
+}
 .factory-render-mode {
   position: absolute;
   right: 13px;
@@ -484,6 +502,29 @@
 }
 .factory-subpart-evidence {
   margin-top: 11px;
+}
+.factory-internal-view .factory-stage-wrap {
+  height: auto;
+  min-height: clamp(390px, 53vh, 570px);
+  align-self: stretch;
+}
+.factory-internal-view .factory-inspector {
+  max-height: none;
+  min-height: 0;
+  overflow: visible;
+  padding: 12px;
+}
+.factory-internal-view .factory-inspector-heading { padding-bottom: 6px; }
+.factory-internal-view .factory-part-list { max-height: none; overflow: visible; margin-block: 4px; }
+.factory-internal-view .factory-part-option { min-height: 30px; padding-block: 4px; font-size: 13px; }
+.factory-internal-view .factory-subpart-evidence,
+.factory-internal-view .factory-education-note { margin-top: 5px; padding-top: 5px; }
+.factory-internal-view .factory-evidence-list > div { padding-block: 4px; }
+.factory-internal-view .factory-selected-part { padding: 7px; }
+@media (min-width: 880px) and (max-width: 1050px) {
+  .factory-explorer.factory-internal-view.has-inspector {
+    grid-template-columns: minmax(0, 1.55fr) minmax(245px, 0.8fr);
+  }
 }
 .rig-detail-overall {
   display: flex;

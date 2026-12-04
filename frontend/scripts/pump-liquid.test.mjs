@@ -4,7 +4,7 @@ import * as T from "three";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { createPumpAssembly } = await jiti.import("../src/rig-model.ts");
+const { createPumpAssembly, createRig } = await jiti.import("../src/rig-model.ts");
 const { createPumpLiquid, leakageRoute, leakScene, leakProfiles, normalPumpFlow, pumpSpeed } =
   await jiti.import("../src/pump-liquid.ts");
 
@@ -48,6 +48,28 @@ test("normal flow shares the inlet and outlet while following opposite sides of 
     assert.ok(point.x * side > 1);
     normalPumpFlow(1, side, point);
     assert.ok(point.distanceTo(outlet) < 1e-9);
+  }
+});
+
+test("equipment reveals its existing housing without fading the internal meshes", () => {
+  const rig = createRig(new T.Scene());
+  const states = { cooler: "normal", valve: "normal", pump: "caution", accumulator: "normal" };
+  for (const [id, model] of Object.entries(rig.components)) {
+    rig.update("inside", id, 1, states, true, true);
+    const casing = model.casing.children.find(child => child.isMesh).material;
+    const position = model.root.position.clone();
+    assert.equal(casing.opacity, 1);
+    const interior = [];
+    model.parts[1].traverse(object => { if (object.isMesh) interior.push(object.material); });
+    const materialOpacities = interior.map(material => material.opacity);
+    rig.setHousingReveal(id, 1);
+    assert.ok(Math.abs(casing.opacity - 0.2) < 1e-8);
+    assert.equal(casing.depthWrite, false);
+    assert.deepEqual(interior.map(material => material.opacity), materialOpacities);
+    assert.deepEqual(model.root.position.toArray(), position.toArray());
+    rig.setHousingReveal(id, 0);
+    assert.equal(casing.opacity, 1);
+    assert.equal(casing.depthWrite, true);
   }
 });
 

@@ -72,7 +72,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const remaining = Math.max(0, run.nextInspection - run.observations.length);
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
-    const reason = risk ? (run.status === "RUNNING" ? "위험 상태가 확인되어 긴급점검이 필요합니다." : "위험 상태가 확인되어 운전이 정지되었습니다.")
+    const reason = risk ? "위험 상태가 확인되어 긴급점검이 필요합니다."
       : event.deferred ? run.status === "RUNNING" ? "미정비 상태로 가상 운전 중입니다." : `이상 지속 · ${statusLabels[run.status]}`
       : event.scheduled ? "검증된 잔여 수명과 정비 여유가 운전 유지 조건을 충족합니다."
       : event.margin === undefined ? "검증된 잔여 수명 예측값이 없어 조기점검이 필요합니다."
@@ -142,7 +142,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
   })}
     <dialog ref={dialog} className="maintenance-defer-dialog" aria-labelledby={titleId}>
       <h3 id={titleId}>점검을 보류하시겠습니까?</h3>
-      <p>현재 이상 상태를 해소하지 않고 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생하거나 운전이 다시 정지될 수 있습니다.</p>
+      <p>현재 이상 상태를 해소하지 않고 기본 배속으로 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생합니다.</p>
       <p>본 기능은 시뮬레이션 전용이며 실제 설비의 운전 안전성을 보장하지 않습니다.</p>
       <form method="dialog" className="sim-actions">
         <button className="sim-button" value="cancel" autoFocus>취소</button>
@@ -511,18 +511,19 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
           <small>21일 압축 가상 운전 · 경과 {duration(operatingMinutes(cycle))} · 다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}{observation && ` · 원본 Cycle ${observation.source + 1}`}</small>
           {!previous && <small>남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
           {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
+          {!previous && controller.speedLimited && <small>점검 알림 활성 · 기본 1배속</small>}
         </div>
         {!previous && <div className="sim-actions v3-controls">
           {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
           {current?.status === "RUNNING" && <button className="sim-button sim-primary" onClick={() => controller.pause(true)}>일시정지</button>}
-          {current?.status === "PAUSED" && <button className="sim-button sim-primary" disabled={controller.modelUnavailable} onClick={() => controller.pause(false)}>재개</button>}
+          {(current?.status === "PAUSED" || (current?.status === "MAINTENANCE_REQUIRED" && !current.issue)) && <button className="sim-button sim-primary" disabled={controller.modelUnavailable} onClick={() => controller.pause(false)}>재개</button>}
           {canOperate && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
             <input type="checkbox" checked={current.manualPause} onChange={event => controller.pause(event.target.checked)} /> 점검 후 수동 일시정지 유지
           </label>}
           <button className="sim-button" disabled={current?.status !== "PAUSED" || controller.modelUnavailable} onClick={controller.step}>1 Cycle 진행</button>
           <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("현재 운전을 0 Cycle로 되돌리시겠습니까?")) controller.reset(); }}>초기화</button>
           <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("운전을 종료하고 실행 결과를 저장하시겠습니까?")) controller.stop(); }}>종료</button>
-          <label className="analysis-select">재생 배속 <select value={controller.rate} onChange={event => controller.setRate(Number(event.target.value))}>
+          <label className="analysis-select">재생 배속 <select value={controller.rate} disabled={controller.speedLimited} onChange={event => controller.setRate(Number(event.target.value))}>
             {maintenanceConfig.speeds.map(({ rate, label }) => <option key={rate} value={rate}>{label}</option>)}
           </select></label>
           <button className="sim-button" aria-pressed={controller.muted} onClick={controller.setMuted}>경보음 {controller.muted ? "음소거 해제" : "음소거"}</button>
