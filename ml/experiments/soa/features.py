@@ -1,11 +1,12 @@
 """SOA 실험 공통 모듈: 원본 데이터 → 특징 v1·v2.
 
-- v1: 센서별 사이클 통계(평균·표준편차·최솟값·최댓값), 61개
-- v2: v1 + 60초를 12구간으로 나눈 평균(고주파 센서는 표준편차도) + 주파수 대역 에너지 8개, 413개
+- v1: 센서별 사이클 통계와 FS1 반복 횟수, 현재 원본 기준 63개
+- v2: v1 + 12구간 평균(고주파 센서는 표준편차도) + 주파수 대역 에너지, 415개
 - PS4는 정답 누수가 있어 제외합니다 (결정 D1, 가설 H11).
-- SE는 매 사이클 앞 8초가 0이라 잘라 냅니다.
+- SE는 모든 사이클에서 0인 0기반 위치 1~8만 제거합니다.
+- FS1의 20.479 반복 횟수를 동일 함수에서 산출합니다.
 
-처음 실행할 때 원본을 읽어 cache/features.pkl에 저장하고(약 1분), 다음부터는 캐시를 씁니다.
+처음 실행할 때 원본을 읽어 cache/features_d8.pkl에 저장하고(약 1분), 다음부터는 캐시를 씁니다.
 원본은 루트 README 3절대로 data/raw/에 내려받아 두어야 합니다.
 """
 from pathlib import Path
@@ -33,10 +34,10 @@ def health_index(prof):
 
 
 def load(refresh=False):
-    """(X1, X2, prof)를 돌려줍니다. X1 = 특징 v1, X2 = 특징 v2, prof = 라벨 5개"""
+    """(X1, X2, prof). 현재 원본 기준 특징 v1 63개 / v2 415개, 라벨 5개."""
     CACHE.mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
-    f = CACHE / "features.pkl"
+    f = CACHE / "features_d8.pkl"
     if f.exists() and not refresh:
         return pd.read_pickle(f)
     if not (RAW / "profile.txt").exists():
@@ -47,7 +48,9 @@ def load(refresh=False):
     for s in SENSORS:
         a = pd.read_csv(RAW / f"{s}.txt", sep="\t", header=None).to_numpy()
         if s == "SE":
-            a = a[:, a.shape[1] * 8 // 60:]                              # 앞 8초 제거
+            a = np.delete(a, np.s_[1:9], axis=1)                         # 공통 0 위치 1~8 제외; 첫 표본 보존
+        if s == "FS1":
+            v1["FS1_sat_n"] = (a == 20.479).sum(axis=1)                 # 측정 상한 후보, 센서 고장 단정 금지
         v1[f"{s}_mean"], v1[f"{s}_std"], v1[f"{s}_min"], v1[f"{s}_max"] = a.mean(1), a.std(1), a.min(1), a.max(1)
         for i, g in enumerate(np.array_split(a, NSEG, axis=1)):
             v2[f"{s}_s{i}_mean"] = g.mean(1)
@@ -65,6 +68,29 @@ def load(refresh=False):
     return X1, X2, prof
 
 
+def export_cycles(path=None, include_v2=True):
+    """모델과 CSV가 같은 전처리를 쓰게 하는 단일 진입점.
+
+    v2 CSV는 기존 v1 DB와 열 구성이 다르므로 업로드 전 소비자 스키마 확인 필요.
+    기본 출력은 hyd_cycles_v2.csv (기존 hyd_cycles.csv는 가설검증 노트북·백엔드가 쓰므로 덮어쓰지 않음).
+    """
+    X1, X2, prof = load()
+    X = X2 if include_v2 else X1
+    labels = prof.rename(columns={"cooler": "cooler_pct", "valve": "valve_pct",
+                                   "pump": "pump_leak", "acc": "accumulator_bar",
+                                   "stable": "stable_flag"})
+    df = pd.concat([pd.Series(np.arange(len(X)), name="cycle"), X.reset_index(drop=True),
+                    labels.reset_index(drop=True)], axis=1)
+    path = Path(path) if path else ROOT / "data" / "processed" / "hyd_cycles_v2.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False)
+    return df
+
+
 if __name__ == "__main__":
     X1, X2, prof = load(refresh=True)
     print("특징 v1", X1.shape[1], "개 / v2", X2.shape[1], "개 / 사이클", len(prof))
+    path = ROOT / "data" / "processed" / "hyd_cycles_v2.csv"
+    df = export_cycles(path=path)
+    print("CSV", path, "행/열", df.shape)
+

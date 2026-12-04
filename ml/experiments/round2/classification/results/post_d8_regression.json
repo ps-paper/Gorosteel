@@ -1,0 +1,30 @@
+[
+  {
+    "component": "cooler",
+    "model": "Ridge_1",
+    "n_features": 415,
+    "R2": 0.98335,
+    "MAE": 0.03106
+  },
+  {
+    "component": "valve",
+    "model": "RF_300",
+    "n_features": 415,
+    "R2": 0.99384,
+    "MAE": 0.00501
+  },
+  {
+    "component": "pump",
+    "model": "RF_300",
+    "n_features": 415,
+    "R2": 0.95648,
+    "MAE": 0.02551
+  },
+  {
+    "component": "acc",
+    "model": "Ridge_1",
+    "n_features": 415,
+    "R2": 0.6903,
+    "MAE": 0.15176
+  }
+]

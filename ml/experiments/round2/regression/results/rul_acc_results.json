@@ -1,0 +1,190 @@
+{
+  "legacy_SE_baseline50_False": [
+    {
+      "traj": 0,
+      "start": 0,
+      "P_true": 333,
+      "F_true": 599,
+      "PF": 266,
+      "P_det": 220,
+      "delay": -113,
+      "false_alarm": true,
+      "lead": 379,
+      "rul_mae": 113.0,
+      "cooler": [
+        3
+      ]
+    },
+    {
+      "traj": 1,
+      "start": 932,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 4,
+      "delay": -129,
+      "false_alarm": true,
+      "lead": 395,
+      "rul_mae": 129.0,
+      "cooler": [
+        20
+      ]
+    },
+    {
+      "traj": 2,
+      "start": 1664,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 4,
+      "delay": -129,
+      "false_alarm": true,
+      "lead": 395,
+      "rul_mae": 129.0,
+      "cooler": [
+        100
+      ]
+    }
+  ],
+  "legacy_SE_baseline50_True": [
+    {
+      "traj": 0,
+      "start": 0,
+      "P_true": 333,
+      "F_true": 599,
+      "PF": 266,
+      "P_det": 86,
+      "delay": -247,
+      "false_alarm": true,
+      "lead": 513,
+      "rul_mae": 247.0,
+      "cooler": [
+        3
+      ]
+    },
+    {
+      "traj": 1,
+      "start": 932,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 139,
+      "delay": 6,
+      "false_alarm": false,
+      "lead": 260,
+      "rul_mae": 6.0,
+      "cooler": [
+        20
+      ]
+    },
+    {
+      "traj": 2,
+      "start": 1664,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 152,
+      "delay": 19,
+      "false_alarm": false,
+      "lead": 247,
+      "rul_mae": 19.0,
+      "cooler": [
+        100
+      ]
+    }
+  ],
+  "SE_corrected_baseline50_False": [
+    {
+      "traj": 0,
+      "start": 0,
+      "P_true": 333,
+      "F_true": 599,
+      "PF": 266,
+      "P_det": 220,
+      "delay": -113,
+      "false_alarm": true,
+      "lead": 379,
+      "rul_mae": 113.0,
+      "cooler": [
+        3
+      ]
+    },
+    {
+      "traj": 1,
+      "start": 932,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 4,
+      "delay": -129,
+      "false_alarm": true,
+      "lead": 395,
+      "rul_mae": 129.0,
+      "cooler": [
+        20
+      ]
+    },
+    {
+      "traj": 2,
+      "start": 1664,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 4,
+      "delay": -129,
+      "false_alarm": true,
+      "lead": 395,
+      "rul_mae": 129.0,
+      "cooler": [
+        100
+      ]
+    }
+  ],
+  "SE_corrected_baseline50_True": [
+    {
+      "traj": 0,
+      "start": 0,
+      "P_true": 333,
+      "F_true": 599,
+      "PF": 266,
+      "P_det": 86,
+      "delay": -247,
+      "false_alarm": true,
+      "lead": 513,
+      "rul_mae": 247.0,
+      "cooler": [
+        3
+      ]
+    },
+    {
+      "traj": 1,
+      "start": 932,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 139,
+      "delay": 6,
+      "false_alarm": false,
+      "lead": 260,
+      "rul_mae": 6.0,
+      "cooler": [
+        20
+      ]
+    },
+    {
+      "traj": 2,
+      "start": 1664,
+      "P_true": 133,
+      "F_true": 399,
+      "PF": 266,
+      "P_det": 152,
+      "delay": 19,
+      "false_alarm": false,
+      "lead": 247,
+      "rul_mae": 19.0,
+      "cooler": [
+        100
+      ]
+    }
+  ]
+}

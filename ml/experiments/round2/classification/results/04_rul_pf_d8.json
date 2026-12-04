@@ -1,0 +1,824 @@
+{
+ "pump": [
+  {
+   "traj": 0,
+   "start": 2204,
+   "P_true": 50,
+   "F_true": 91,
+   "PF": 41,
+   "P_det": 56,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 1,
+   "start": 2072,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 2,
+   "start": 1939,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 3,
+   "start": 1806,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 4,
+   "start": 1673,
+   "P_true": 251,
+   "F_true": 292,
+   "PF": 41,
+   "P_det": 257,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    20,
+    100
+   ]
+  },
+  {
+   "traj": 5,
+   "start": 1340,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 6,
+   "start": 1207,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 7,
+   "start": 1074,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 8,
+   "start": 941,
+   "P_true": 251,
+   "F_true": 292,
+   "PF": 41,
+   "P_det": 257,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    3,
+    20
+   ]
+  },
+  {
+   "traj": 9,
+   "start": 608,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 10,
+   "start": 475,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 11,
+   "start": 342,
+   "P_true": 51,
+   "F_true": 92,
+   "PF": 41,
+   "P_det": 57,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 35,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  }
+ ],
+ "valve": [
+  {
+   "traj": 0,
+   "start": 2204,
+   "P_true": 19,
+   "F_true": 39,
+   "PF": 20,
+   "P_det": 25,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 1,
+   "start": 2155,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 2,
+   "start": 2114,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 3,
+   "start": 2073,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 4,
+   "start": 2022,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 5,
+   "start": 1981,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 6,
+   "start": 1940,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 7,
+   "start": 1889,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 8,
+   "start": 1848,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 9,
+   "start": 1807,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 10,
+   "start": 1756,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 11,
+   "start": 1715,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    100
+   ]
+  },
+  {
+   "traj": 12,
+   "start": 1674,
+   "P_true": 221,
+   "F_true": 241,
+   "PF": 20,
+   "P_det": 227,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20,
+    100
+   ]
+  },
+  {
+   "traj": 13,
+   "start": 1423,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 14,
+   "start": 1382,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 15,
+   "start": 1341,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 16,
+   "start": 1290,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 17,
+   "start": 1249,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 18,
+   "start": 1208,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 19,
+   "start": 1157,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 20,
+   "start": 1116,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 21,
+   "start": 1075,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 22,
+   "start": 1024,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 23,
+   "start": 983,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 24,
+   "start": 942,
+   "P_true": 221,
+   "F_true": 241,
+   "PF": 20,
+   "P_det": 227,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3,
+    20
+   ]
+  },
+  {
+   "traj": 25,
+   "start": 691,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 26,
+   "start": 650,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 27,
+   "start": 609,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 28,
+   "start": 558,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 29,
+   "start": 517,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 30,
+   "start": 476,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 31,
+   "start": 425,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 32,
+   "start": 384,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 33,
+   "start": 343,
+   "P_true": 21,
+   "F_true": 41,
+   "PF": 20,
+   "P_det": 27,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 34,
+   "start": 292,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 35,
+   "start": 251,
+   "P_true": 11,
+   "F_true": 31,
+   "PF": 20,
+   "P_det": 17,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 14,
+   "rul_mae": 6.0,
+   "cooler": [
+    3
+   ]
+  }
+ ],
+ "acc": [
+  {
+   "traj": 0,
+   "start": 0,
+   "P_true": 333,
+   "F_true": 599,
+   "PF": 266,
+   "P_det": 220,
+   "delay": -113,
+   "false_alarm": true,
+   "lead": 379,
+   "rul_mae": 113.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 1,
+   "start": 932,
+   "P_true": 133,
+   "F_true": 399,
+   "PF": 266,
+   "P_det": 4,
+   "delay": -129,
+   "false_alarm": true,
+   "lead": 395,
+   "rul_mae": 129.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 2,
+   "start": 1664,
+   "P_true": 133,
+   "F_true": 399,
+   "PF": 266,
+   "P_det": 4,
+   "delay": -129,
+   "false_alarm": true,
+   "lead": 395,
+   "rul_mae": 129.0,
+   "cooler": [
+    100
+   ]
+  }
+ ],
+ "acc_base": [
+  {
+   "traj": 0,
+   "start": 0,
+   "P_true": 333,
+   "F_true": 599,
+   "PF": 266,
+   "P_det": 70,
+   "delay": -263,
+   "false_alarm": true,
+   "lead": 529,
+   "rul_mae": 263.0,
+   "cooler": [
+    3
+   ]
+  },
+  {
+   "traj": 1,
+   "start": 932,
+   "P_true": 133,
+   "F_true": 399,
+   "PF": 266,
+   "P_det": 139,
+   "delay": 6,
+   "false_alarm": false,
+   "lead": 260,
+   "rul_mae": 6.0,
+   "cooler": [
+    20
+   ]
+  },
+  {
+   "traj": 2,
+   "start": 1664,
+   "P_true": 133,
+   "F_true": 399,
+   "PF": 266,
+   "P_det": 141,
+   "delay": 8,
+   "false_alarm": false,
+   "lead": 258,
+   "rul_mae": 8.0,
+   "cooler": [
+    100
+   ]
+  }
+ ]
+}
