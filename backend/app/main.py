@@ -5,11 +5,14 @@ API 문서: http://localhost:8000/docs
 """
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse
 
-from app.config import CORS_ORIGINS
+from app.config import CORS_ORIGINS, FRONTEND_DIST
 from app.db import initialize_maintenance_db
 from app.routers import components, cycles, diagnoses, maintenance, rigs
 from app.services.cycle_store import FeatureImportError, import_d8_features
@@ -41,6 +44,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# 모델 피드가 11.5 MB라 압축 없이는 화면의 5초 요청 제한 안에 못 받는 경우가 있다 (gzip 시 약 0.8 MB).
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 app.include_router(components.router, prefix="/api")
 app.include_router(cycles.router, prefix="/api")
@@ -56,3 +61,18 @@ def health():
     except ModelFeedUnavailable:
         version = None
     return {"status": "ok", "modelVersion": version}
+
+
+# 배포용 단일 컨테이너(deploy/Dockerfile)에서만 FRONTEND_DIST가 설정된다: 빌드된 화면을 API와 같은 주소로 제공.
+# 개발 환경(compose, Vite 개발 서버)에는 영향 없음. 반드시 모든 /api 라우터 뒤에 둔다.
+if FRONTEND_DIST is not None and (FRONTEND_DIST / "index.html").is_file():
+    _dist = FRONTEND_DIST.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str):
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not Found")
+        file = (_dist / path).resolve()
+        if path and file.is_file() and _dist in file.parents:
+            return FileResponse(file)
+        return FileResponse(_dist / "index.html")  # 화면 내부 주소(새로고침 포함)는 index.html로

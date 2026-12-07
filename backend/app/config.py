@@ -1,4 +1,5 @@
 """경로와 공통 설정. 경로는 저장소 루트 기준으로 계산합니다."""
+import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -8,6 +9,9 @@ MODEL_DIR = ROOT / "ml" / "models"
 CYCLES_CSV = DATA_DIR / "hyd_cycles.csv"
 CYCLES_V2_CSV = DATA_DIR / "hyd_cycles_v2.csv"
 MAINTENANCE_DB = ROOT / "backend" / "data" / "gorosteel.db"
+
+# 배포용 단일 컨테이너(deploy/Dockerfile)에서만 설정: 빌드된 화면 폴더. 없으면 API만 제공(개발 환경).
+FRONTEND_DIST = Path(os.environ["FRONTEND_DIST"]) if os.environ.get("FRONTEND_DIST") else None
 
 # 프론트엔드 개발 서버(Vite) 주소
 CORS_ORIGINS = [
