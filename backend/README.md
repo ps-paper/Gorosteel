@@ -30,6 +30,13 @@ docker compose stop               # 종료 (정비 기록은 sqlite_data 볼륨�
 - `docker compose down -v`는 정비 기록 볼륨까지 지우므로 쓰지 않습니다.
 - Windows에서 빌드가 `additional privileges requested`로 멈추면 Compose v5(buildx) 경로 처리 문제입니다. PowerShell에서 `$env:BUILDX_BAKE_ENTITLEMENTS_FS=0`을 먼저 실행하세요(영구 설정: `setx BUILDX_BAKE_ENTITLEMENTS_FS 0`).
 
+### D8 특징 CSV 적재 (12/7 결정)
+
+- 기존 화면용 `uci-label-v0` 피드는 `data/processed/hyd_cycles.csv`를 계속 읽습니다. 모델 학습·추론용 `data/processed/hyd_cycles_v2.csv`는 별도로 검증해 SQLite에 적재합니다. 모델 8개와 `manifest.json`의 입력 순서가 전달되는 12/9 이후에만 모델 피드의 출처를 바꿉니다.
+- FastAPI 시작 시 v2의 2,205행·415개 특징·라벨 5개를 확인하고 `backend/data/gorosteel.db`의 `cycle_feature_datasets`, `cycle_features`에 적재합니다. `cycle`은 DB에서 0~2204이며 화면의 `sourceCycle`은 1~2205입니다. 특징은 `feature_columns_json`의 순서와 같은 순서의 `features_json` 배열로 저장합니다.
+- 기존 라벨 피드 CSV와 다르거나 값이 유효하지 않으면 적재하지 않고 경고를 기록합니다. 기존 화면 피드와 정비 이력 API는 그대로 동작합니다. v2 파일이 바뀌면 `docker compose restart backend`로 다시 검증·적재합니다. 같은 파일이면 중복 적재하지 않습니다.
+- 수동 확인: `cd backend` 후 `python -m app.services.cycle_store`를 실행하면 적재 행 수, 특징 수, SHA-256, 변경 여부를 출력합니다. SQLite는 Docker에서 `sqlite_data` 볼륨에 보관합니다.
+
 ## 중간발표 화면 연동
 
 ### 정비 실행 기록
