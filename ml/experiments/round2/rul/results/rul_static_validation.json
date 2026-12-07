@@ -1,0 +1,60 @@
+{
+  "summary_history_rul": {
+    "pump": {
+      "trajectories": 12,
+      "pfMean": 41.0,
+      "detectDelayMedian": 6.0,
+      "falseAlarms": 0,
+      "rulMaeMean": 6.0,
+      "baselineCorrected": false
+    },
+    "valve": {
+      "trajectories": 36,
+      "pfMean": 20.0,
+      "detectDelayMedian": 6.0,
+      "falseAlarms": 0,
+      "rulMaeMean": 6.0,
+      "baselineCorrected": false
+    },
+    "acc": {
+      "trajectories": 3,
+      "pfMean": 266.0,
+      "detectDelayMedian": 7.0,
+      "falseAlarms": 1,
+      "rulMaeMean": 92.3,
+      "baselineCorrected": true
+    }
+  },
+  "static_rul": {
+    "pump": {
+      "pfMean": 41.0,
+      "detectDelay": 6.0,
+      "pointMae": 12.1,
+      "pointErrorQ90": 19.5,
+      "pointCycles": 522,
+      "lowerBoundCoverage": 0.999,
+      "healthyLowerCoverage": 0.999,
+      "validated": true
+    },
+    "valve": {
+      "pfMean": 20.0,
+      "detectDelay": 6.0,
+      "pointMae": 2.7,
+      "pointErrorQ90": 5.4,
+      "pointCycles": 755,
+      "lowerBoundCoverage": 0.988,
+      "healthyLowerCoverage": 0.999,
+      "validated": true
+    },
+    "acc": {
+      "pfMean": 266.0,
+      "detectDelay": 7.0,
+      "pointMae": 103.2,
+      "pointErrorQ90": 276.1,
+      "pointCycles": 1086,
+      "lowerBoundCoverage": 0.98,
+      "healthyLowerCoverage": 0.911,
+      "validated": false
+    }
+  }
+}

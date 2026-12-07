@@ -20,8 +20,37 @@ LABELS = {
 }
 
 
+RUL_NUMBERS = ("rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes")
+RUL_FLAGS = ("rulValidated", "continuedOperationAllowed")
+RUL_TEXT = {"rulUnit": ("virtual-minutes",), "rulLimit": ("risk-entry", "functional-failure")}
+
+
 class ModelFeedUnavailable(Exception):
     pass
+
+
+def _rul(reading):
+    """Optional RUL fields from the ML artifact, copied to the component as the frontend expects."""
+    rul = {}
+    for key in RUL_NUMBERS:
+        value = reading.get(key)
+        if value is not None:
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"Invalid {key}")
+            rul[key] = value
+    for key in RUL_FLAGS:
+        value = reading.get(key)
+        if value is not None:
+            if type(value) is not bool:
+                raise ValueError(f"Invalid {key}")
+            rul[key] = value
+    for key, allowed in RUL_TEXT.items():
+        value = reading.get(key)
+        if value is not None:
+            if value not in allowed:
+                raise ValueError(f"Invalid {key}")
+            rul[key] = value
+    return rul
 
 
 def _contributions(value):
@@ -57,6 +86,9 @@ def _reference_rows(file_signature):
                     or (evidence is not None and not isinstance(evidence, str))):
                     raise ValueError("Invalid LDA or health result")
                 components[part] = {"version": version, "predicted": predicted, "health": health}
+                rul = _rul(reading)
+                if rul:
+                    components[part]["rul"] = rul
                 if evidence:
                     components[part]["evidence"] = evidence
                 explanation = reading.get("explanation")
@@ -109,6 +141,8 @@ def _model_feed_json(file_signature) -> bytes:
                     }
                     extra = reference.get(source_cycle, {}).get(key)
                     if extra is not None:
+                        extra = dict(extra)
+                        components[key].update(extra.pop("rul", {}))
                         components[key]["reference"] = extra
                 cycles.append({"sourceCycle": source_cycle, "components": components})
         if len(cycles) != UCI_CYCLE_COUNT:

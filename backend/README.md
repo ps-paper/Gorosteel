@@ -89,6 +89,8 @@ ML팀의 센서 기반 추론 결과를 `ml/models/uci-lda-health.json`에 UTF-8
 
 원본 파형을 `data/raw/`에 내려받고 저장소 루트에서 `python ml/experiments/soa/export_lda_health.py`를 실행하면 특징 v2와 순서 블록 5겹 평가로 참고 결과 파일을 만들 수 있습니다. 각 원본 Cycle은 자신이 속한 블록을 제외하고 학습한 모델로 예측합니다. 참고 모델 버전이 없던 기존 기록은 같은 원본 Cycle의 결과를 **사후 산출**로 표시합니다.
 
+선택 필드인 RUL 값(`rulCycles`, `rulLowerCycles`, `rulMinutes`, `rulLowerMinutes`, `rulUnit`, `rulLimit`, `rulValidated`, `continuedOperationAllowed`)이 있으면 `reference` 안이 아니라 구성품 바로 아래로 옮겨 응답합니다(프론트엔드가 읽는 위치). 값이 잘못되면 참고 파일 전체를 무시합니다. 만드는 방법은 `ml/experiments/round2/rul/README.md`를 봅니다.
+
 선택 필드인 `explanation`은 알림 상세의 센서 기여도 그래프에 사용합니다. `lda`는 선택 등급과 차순위 등급의 점수 차이, `health`는 회귀 모델 출력의 변화를 나타냅니다. 각각 모델 기준값, 센서 반영 후 값, 주요 센서별 기여도와 기타 센서 합계를 포함합니다.
 
 ## 지금 만들어진 것

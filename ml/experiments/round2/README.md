@@ -5,6 +5,7 @@
 | 폴더 | 담당 | 특징 기준 | 내용 |
 |---|---|---|---|
 | `classification/` | 이호성 | D8 (415개, `soa/features.py`) | 축압기 분류 후보 비교, 내부/외부 블록 검증, D8 후 회귀·RUL 재실행. 자세한 내용 `classification/REPORT.md` |
+| `rul/` | PM (12/7) | D8 (415개) | 프론트용 P-F 그래프 데이터(`results/pf_curves.json`, `.png`)와 사이클별 RUL(`ml/models/uci-lda-health.json`에 추가). 자세한 내용 `rul/README.md` |
 | `regression/` | 김주형 | D8 이전 (413개, `soa/legacy_features.py`) | 회귀 1차 재현, 축압기 회귀 후보, α 내부 검증, 축압기 RUL. 자세한 내용 `regression/REPORT.md` |
 
 ## 실행

@@ -90,19 +90,20 @@ def run(c, base=False):
     return rows, curves
 
 
-res, figs = {}, {}
-for c, base in [("pump", False), ("valve", False), ("acc", False), ("acc", True)]:
-    key = c + ("_base" if base else "")
-    rows, curves = run(c, base)
-    res[key] = rows
-    if key == "acc_base":
-        figs["acc_run2"] = curves[1]
-    if key == "pump":
-        figs["pump0"] = curves[0]
-    df = pd.DataFrame(rows)
-    print(f"\n[{key}] 궤적 {len(df)}개  P-F {df.PF.unique()}  오경보 {df.false_alarm.sum()}  "
-          f"P 지연(오경보 제외) {df.loc[~df.false_alarm, 'delay'].tolist()[:6]}  RUL MAE {df.rul_mae.tolist()[:6]}")
-    if c == "acc":
-        print(df[["traj", "start", "cooler", "P_true", "F_true", "P_det", "delay", "lead", "rul_mae"]].to_string())
-json.dump(res, open(OUT / "04_rul_pf.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
-json.dump(figs, open(OUT / "04_rul_fig.json", "w"), default=float)
+if __name__ == "__main__":
+    res, figs = {}, {}
+    for c, base in [("pump", False), ("valve", False), ("acc", False), ("acc", True)]:
+        key = c + ("_base" if base else "")
+        rows, curves = run(c, base)
+        res[key] = rows
+        if key == "acc_base":
+            figs["acc_run2"] = curves[1]
+        if key == "pump":
+            figs["pump0"] = curves[0]
+        df = pd.DataFrame(rows)
+        print(f"\n[{key}] 궤적 {len(df)}개  P-F {df.PF.unique()}  오경보 {df.false_alarm.sum()}  "
+              f"P 지연(오경보 제외) {df.loc[~df.false_alarm, 'delay'].tolist()[:6]}  RUL MAE {df.rul_mae.tolist()[:6]}")
+        if c == "acc":
+            print(df[["traj", "start", "cooler", "P_true", "F_true", "P_det", "delay", "lead", "rul_mae"]].to_string())
+    json.dump(res, open(OUT / "04_rul_pf.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1, default=str)
+    json.dump(figs, open(OUT / "04_rul_fig.json", "w"), default=float)
