@@ -14,7 +14,6 @@ export const maintenanceConfig = {
   cyclesPerDay: 1,
   minutesPerCycle: 1_440,
   inspectionInterval: 14,
-  safetyMargin: 2_880,
   speeds: [
     { rate: 1, label: "기본" },
     { rate: 2, label: "2배속" },

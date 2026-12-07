@@ -347,17 +347,20 @@ const validated = (predicted, rulLowerMinutes) => ({ predicted, rulLowerMinutes,
   rulValidated: true, continuedOperationAllowed: true });
 
 test("D/E/F/G: caution reevaluates, insufficient margins and risk require inspection, unvalidated RUL is ignored", () => {
-  let reading = validated("caution", 25000);
+  // 25 days of lower RUL: enough for the 10-day weak-evidence margin plus up to 13 days to the inspection,
+  // so the alert is linked to the regular inspection from its first cycle.
+  let reading = validated("caution", 36000);
   const lookup = () => ({ cooler: reading });
   const initial = advanceMaintenanceBatch(begin([], "fixture"), 10, 1000, lookup);
   assert.equal(initial.status, "RUNNING");
   assert.equal(initial.alerts[0].scheduled, true);
   assert.equal(initial.events.filter(event => event.kind === "caution").length, 1);
-  assert.equal(maintenanceDecision(validated("caution", 3000), 120, "caution").scheduled, false);
+  assert.equal(maintenanceDecision(validated("caution", 240), 120, "caution").scheduled, false);
   assert.equal(maintenanceDecision({ rulCycles: 77777 }, 120, "caution").scheduled, false);
   assert.equal(maintenanceDecision({ ...validated("caution", 50000), rulUnit: undefined }, 120, "caution").scheduled, false);
-  // Day 11: 3 days to the inspection, but only 6,000 - 2,880 minutes of conservative margin.
-  reading = validated("caution", 6000);
+  // Day 11: 3 days (4,320 min) to the inspection. No health value means weak evidence, so the safety margin is
+  // 2 confirmation windows = 10 days (14,400 min): 18,000 - 14,400 - 4,320 < 0, not enough to wait.
+  reading = validated("caution", 18000);
   const short = advanceMaintenanceBatch(initial, 1, 1100, lookup);
   assert.equal(short.status, "RUNNING");
   assert.equal(short.observations.length, 11);
@@ -367,6 +370,26 @@ test("D/E/F/G: caution reevaluates, insufficient margins and risk require inspec
   const risk = advanceMaintenanceBatch(initial, 21, 1100, lookup);
   assert.equal(risk.signal.urgent, true);
   assert.equal(risk.alerts[0].level, "risk");
+});
+
+test("상세 근거가 안전 여유를 바꾸고 정기점검 연계는 즉시점검보다 뒤에 배치된다", () => {
+  const source = { ...validated("caution", 13080), health: 0.6247 };
+  const decision = maintenanceDecision(source, 4320, "caution", "valve");
+  assert.equal(decision.safetyMarginMinutes, 7200);
+  assert.equal(decision.margin, 1560);
+  assert.equal(decision.scheduled, true);
+  assert.match(decision.safetyMarginReason, /P-F 중간값 .+ 이상/);
+  const lower = maintenanceDecision({ ...source, health: 0.4 }, 4320, "caution", "valve");
+  assert.equal(lower.safetyMarginMinutes, 14400);
+  assert.equal(lower.scheduled, false);
+  assert.equal(maintenanceDecision({ ...source, health: 0.13 }, 1440, "caution", "valve").scheduled, false);
+  assert.equal(maintenanceDecision({ ...source, health: undefined }, 1440, "caution", "valve").safetyMarginMinutes, 14400);
+  const run = advance({ ...begin([], "fixture"), nextInspection: 4 }, () => ({
+    valve: source, pump: validated("caution", 4320),
+  }));
+  assert.deepEqual(rankMaintenance(run).map(({ event }) => [event.part, event.scheduled]),
+    [["pump", false], ["valve", true]]);
+  assert.ok(run.events.some(event => event.kind === "scheduled" && /확인 구간 1회/.test(event.message)));
 });
 
 test("C: pump recovery preserves the cooler and revalidates deferred operation", () => {
