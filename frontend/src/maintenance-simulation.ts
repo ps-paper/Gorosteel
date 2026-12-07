@@ -3,6 +3,8 @@ import type { ComponentId, Severity } from "./monitoring";
 import { activeEpisode, buildMaintenancePlan, conditionAt, maintenanceConfig, maintenanceExperimentStatus, normalLabels, operatingMinutes, selectStableRow, sourceRow, supportsDeferredPath } from "./maintenance-dataset";
 import type { Episode } from "./maintenance-dataset";
 import type { ModelFrame, ModelReading } from "./simulation-model-feed";
+import type { InspectionReport } from "./inspection-report";
+import type { StockScenario } from "./spare-parts";
 
 export type RunStatus = "IDLE" | "RUNNING" | "PAUSED" | "MAINTENANCE_REQUIRED" | "MAINTENANCE_VERIFYING" | "AUTO_INSPECTING" | "INSPECTION_FAILED" | "COMPLETED" | "STOPPED";
 type AlertLevel = "caution" | "risk";
@@ -35,6 +37,8 @@ export type MaintenanceRun = {
   referenceVersion?: string;
   observations: Observation[]; repairs: Repair[]; alerts: MaintenanceAlert[]; events: RunEvent[];
   deferrals?: Deferral[];
+  inspectionReports?: InspectionReport[];
+  inspectionStockScenario?: StockScenario;
   cleared: string[]; manualPause: boolean; riskPaused?: boolean; verifying?: string; verificationNote?: string; issue?: string; finishedAt?: number;
   timing?: { totalCycles: number; cyclesPerDay: number; minutesPerCycle: number; inspectionCycle?: number };
   stoppedFrom?: RunStatus;

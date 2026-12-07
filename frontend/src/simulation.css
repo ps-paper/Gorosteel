@@ -615,3 +615,36 @@
   .maintenance-metric { padding: 7px; }
 }
 .status-badge.observe, .ops-status.observe, .rig-status.observe { color: var(--blue-text); background: var(--blue-soft); }
+
+.inspection-report h1 { margin: 0; font-size: clamp(1.35rem, 3vw, 1.8rem); }
+.inspection-report h2 { font-size: 1.2rem; }
+.inspection-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); align-items: start; gap: 22px; }
+.inspection-main, .inspection-aside { min-width: 0; }
+.inspection-aside { display: grid; gap: 12px; position: sticky; top: 12px; }
+.inspection-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.inspection-steps [aria-current="step"] { background: var(--blue-text); color: white; opacity: 1; }
+.inspection-report fieldset { border: 0; padding: 0; min-width: 0; margin: 0; }
+.inspection-report legend { font-weight: 650; padding: 0; }
+.inspection-report fieldset label { display: grid; gap: 5px; margin-block: 8px; }
+.inspection-report :is(input:not([type="radio"]), textarea, select) {
+  width: 100%; min-width: 0; background: var(--surface, white); color: inherit;
+  border: 1px solid var(--border, #d2d9df); border-radius: 6px; padding: 8px;
+}
+.inspection-report textarea { resize: vertical; min-height: 66px; }
+.inspection-summary-values div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; padding-block: 5px; }
+.inspection-summary-values dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.inspection-table td { text-align: right; font-variant-numeric: tabular-nums; }
+.inspection-table th small { display: block; }
+.inspection-footer, .inspection-record { margin-top: 16px; }
+.inspection-brief { display: grid; gap: 16px; }
+.inspection-brief h3 { margin: 0 0 5px; font-size: 1rem; font-weight: 650; }
+.inspection-brief h3 small { margin-left: 5px; color: var(--muted); font-weight: 400; }
+.inspection-brief p { margin: 5px 0 0; line-height: 1.55; }
+.inspection-verdict { padding: 14px 16px; border: 1px solid var(--border, #d2d9df); border-left: 3px solid var(--blue-text); border-radius: 6px; }
+.inspection-cost-strip { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 10px 0 0; }
+.inspection-cost-strip dt { color: var(--muted); }
+.inspection-cost-strip dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
+@media (max-width: 850px) {
+  .inspection-layout { grid-template-columns: minmax(0, 1fr); }
+  .inspection-aside { position: static; }
+}

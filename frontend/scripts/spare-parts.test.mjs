@@ -3,28 +3,18 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url);
+const { partInScenario, preparePart: prepare } = jiti("../src/spare-parts.ts");
 
 const data = JSON.parse(readFileSync(new URL("../src/spare-parts-virtual.json", import.meta.url), "utf8"));
 const parts = new Map(data.parts.map(part => [part.partId, part]));
 const scenarios = new Map(data.scenarios.map(scenario => [scenario.id, scenario]));
-const partIn = (partId, scenarioId) => {
-  const part = parts.get(partId);
-  const override = scenarios.get(scenarioId).overrides[partId] ?? {};
-  return { ...part, stock: { ...part.stock, ...override } };
-};
+const partIn = (partId, scenarioId) => partInScenario(parts.get(partId), scenarioId);
 const components = ["cooler", "valve", "pump", "accumulator"];
 const severities = ["normal", "observe", "caution", "risk"];
 
-// 요구사항 FR-33·FR-34의 계산식 그대로
-function prepare(part, required, inspectionInDays) {
-  const usable = part.stock.available - part.stock.reserved;
-  const arriving = part.inbound.filter(item => item.arrivalInDays <= inspectionInDays).reduce((sum, item) => sum + item.qty, 0);
-  const shortage = Math.max(0, required - usable - arriving);
-  const orderSlackDays = inspectionInDays - part.leadTimeDays;
-  const method = shortage === 0 ? "reserve" : orderSlackDays >= 0 ? "order" : "review";
-  return { shortage, orderSlackDays, prepDeadlineInDays: inspectionInDays - part.leadTimeDays, method,
-    estimatedCostKrw: required * part.unitPriceKrw };
-}
 
 test("부품마다 가상 여부와 단가 출처가 있다 (DR-12, NFR-12)", () => {
   for (const part of data.parts) {
