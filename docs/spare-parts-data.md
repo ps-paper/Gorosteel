@@ -2,6 +2,15 @@
 
 화면: 알림 상세의 예비품 준비 영역(WBS 4.3.7, 박진규, 12/9~10). 데이터: `frontend/src/spare-parts-virtual.json`. 백엔드·DB 변경 없음.
 
+## 준비 전략: 사전 확보 + 보충 발주 (박진규 조사 반영)
+
+PR #31의 RUL 하한은 시간 단위(펌프 최대 420분, 밸브 최대 169분)라 일 단위 납기보다 짧습니다. 경보 뒤에 발주하면 늦으므로 **펌프·밸브의 주요 예비품(`prestockRecommended: true`)은 1세트를 미리 확보**하고, 쓰면 보충 발주합니다. 축압기·냉각기는 검증된 RUL이 없어 정기점검 일정과 부품 중요도로 준비합니다.
+
+- 계획 정비: 이 파일의 계산(정기점검까지 일수 − 납기)으로 무엇을 언제 준비할지 정합니다.
+- 경보 시 운전 유지 판단: RUL 하한 − (확보 + 교체·복구 확인 + 안전 여유)는 화면의 `maintenanceDecision`이 맡습니다(지금은 펌프·밸브도 조기점검).
+- `scenarios`: `stock-0`(요구사항 예시, 재고 없음 → 발주)과 `prestock-1`(사전 확보 1세트 → 즉시 예약)을 같은 열화 시드로 비교해 부품 확보 시간·부품 대기 정지시간 차이를 보여 줍니다. 품목에 `prestockRecommended`가 있으면 `messages.prestock`, 사용 후에는 `messages.replenish`를 표시합니다.
+- 3D 화면의 세부 부품 단가(박진규 조사표: 핀·튜브·스풀·기어 등)는 3D 부품 설명용이고, 알림의 예비품 영역은 이 파일의 구매 단위 값을 씁니다. 겹치는 **블래더 키트는 이 파일 값(694,386원)으로 통일**합니다.
+
 ## 쓰는 법
 
 1. 경보의 `component`(`cooler`·`valve`·`pump`·`accumulator`)와 `severity`(`observe`·`caution`·`risk`)로 `rules`에서 규칙을 찾습니다.
@@ -16,7 +25,7 @@
    - 냉각기가 위험이면 축압기 후보 대신 `messages.heldByCoolerRisk` (`heldWhen`)
    - `alternatives`(펌프 위험 → 교체용 펌프)는 "대체 검토"로 따로 표시
    - `work`는 부품과 함께 보여 줄 정비 작업 (냉각기 주의처럼 부품 없이 작업만 있는 경우도 있음)
-4. 검증: `checks`는 손 계산 정답입니다. `node --test scripts/spare-parts.test.mjs`가 계산식으로 다시 계산해 비교합니다. 화면 계산 함수도 같은 `checks`로 테스트하세요.
+4. 검증: `checks`는 손 계산 정답입니다(`scenario`별). `node --test scripts/spare-parts.test.mjs`가 계산식으로 다시 계산해 비교합니다. 화면 계산 함수도 같은 `checks`로 테스트하세요.
 
 ## 값의 근거
 
