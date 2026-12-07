@@ -1,0 +1,35 @@
+{
+  "periods": [
+    41,
+    133
+  ],
+  "sensors": {
+    "TS1_mean": {
+      "trend_strength": 0.989,
+      "season41_strength": 0.089,
+      "season133_strength": 0.187,
+      "eta2_season41_pump": 0.0,
+      "eta2_season133_acc": 0.001,
+      "eta2_trend_cooler": 0.942,
+      "resid_share_of_var": 0.011
+    },
+    "PS1_mean": {
+      "trend_strength": 0.548,
+      "season41_strength": 0.123,
+      "season133_strength": 0.318,
+      "eta2_season41_pump": 0.0,
+      "eta2_season133_acc": 0.004,
+      "eta2_trend_cooler": 0.29,
+      "resid_share_of_var": 0.354
+    },
+    "CE_mean": {
+      "trend_strength": 0.986,
+      "season41_strength": 0.11,
+      "season133_strength": 0.137,
+      "eta2_season41_pump": 0.0,
+      "eta2_season133_acc": 0.005,
+      "eta2_trend_cooler": 0.981,
+      "resid_share_of_var": 0.014
+    }
+  }
+}
