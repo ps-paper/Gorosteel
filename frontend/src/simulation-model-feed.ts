@@ -10,6 +10,14 @@ export type ModelReading = {
   rulMinutes?: number; rulLowerMinutes?: number;
   rulUnit?: "virtual-minutes";
   rulValidated?: boolean; continuedOperationAllowed?: boolean; safetyStop?: boolean;
+  rulPfCycles?: number; rulDetectDelayCycles?: number;
+  // Decision D11: experiment label shown next to the model judgment for comparison.
+  label?: number; labelSeverity?: Severity;
+  // FR-02 grade probabilities, FR-04 risk score and rank, FR-05 inspection recommendation.
+  probabilities?: Partial<Record<Severity, number>>; riskProbability?: number; riskScore?: number; rank?: number;
+  inspectionRecommended?: boolean;
+  // Decision D12: accumulator judgment held while the cooler is predicted at risk; accumulator is low confidence.
+  held?: boolean; lowConfidence?: boolean;
 };
 export type ModelContributions = { baseline: number; total: number; contributions: { sensor: string; value: number }[] };
 export type ReferenceReading = { version: string; predicted: Severity; health: number; evidence?: string;
@@ -21,8 +29,9 @@ type ModelFeed = { version: string; referenceVersion?: string; frames: ReadonlyM
 type Fields = Record<string, unknown>;
 const record = (value: unknown): value is Fields => !!value && typeof value === "object" && !Array.isArray(value);
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-const scoreKeys = ["score", "threshold", "normalBaseline", "rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes"] as const;
-const ratioKeys = ["health", "confidence", "normalizedScore"] as const;
+const scoreKeys = ["score", "threshold", "normalBaseline", "rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes",
+  "rulPfCycles", "rulDetectDelayCycles", "riskScore", "rank", "label"] as const;
+const ratioKeys = ["health", "confidence", "normalizedScore", "riskProbability"] as const;
 const isSeverity = (value: unknown): value is Severity =>
   value === "normal" || value === "observe" || value === "caution" || value === "risk";
 
@@ -115,7 +124,20 @@ export function parseSimulationModelFeed(payload: unknown): ModelFeed {
         }
         output.predicted = input.predicted;
       }
-      for (const key of ["rulValidated", "continuedOperationAllowed", "safetyStop"] as const) {
+      if (input.labelSeverity !== undefined && input.labelSeverity !== null) {
+        if (!isSeverity(input.labelSeverity)) throw new Error("Invalid label severity");
+        output.labelSeverity = input.labelSeverity;
+      }
+      if (input.probabilities !== undefined && input.probabilities !== null) {
+        if (!record(input.probabilities)) throw new Error("Invalid grade probabilities");
+        const probabilities: Partial<Record<Severity, number>> = {};
+        for (const [grade, value] of Object.entries(input.probabilities)) {
+          if (!isSeverity(grade) || !isNumber(value) || value < 0 || value > 1) throw new Error("Invalid grade probabilities");
+          probabilities[grade] = value;
+        }
+        output.probabilities = probabilities;
+      }
+      for (const key of ["rulValidated", "continuedOperationAllowed", "safetyStop", "inspectionRecommended", "held", "lowConfidence"] as const) {
         if (input[key] !== undefined && typeof input[key] !== "boolean") throw new Error(`Invalid model field ${key}`);
         if (typeof input[key] === "boolean") output[key] = input[key];
       }

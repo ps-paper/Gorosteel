@@ -1,0 +1,3 @@
+# Airflow 이미지에는 추가 패키지 목록만 넣는다. 코드·데이터는 compose 볼륨으로 붙인다.
+*
+!ml/pipeline/requirements-airflow.txt

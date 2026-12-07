@@ -35,5 +35,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # 재학습 파이프라인 (D9, WBS 4.5): 기본 실행에는 포함하지 않는다.
+  # 실행: docker compose --profile pipeline up --build -d airflow  →  http://localhost:8080/ (DAG gorosteel_retrain)
+  # 로그인: 사용자 admin, 비밀번호는  docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt
+  airflow:
+    profiles: ["pipeline"]
+    build:
+      context: .
+      dockerfile: ml/pipeline/Dockerfile
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      GOROSTEEL_BACKEND_URL: http://backend:8000   # 배포 후 /api/health의 modelVersion 확인
+    volumes:
+      - ./ml:/workspace/ml          # DAG·실험 코드·특징 캐시, 배포 대상 ml/models (백엔드가 읽는 같은 폴더)
+      - ./data:/workspace/data:ro   # UCI 원본(data/raw)과 처리 CSV
+      - airflow_home:/opt/airflow   # Airflow 메타 DB(SQLite)·로그
+    depends_on:
+      - backend
+    restart: unless-stopped
+
 volumes:
   sqlite_data:
+  airflow_home:

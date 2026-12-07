@@ -49,6 +49,7 @@ export function useModelFeed() {
 export const isExperimentalLabelFeed = (version?: string) => version?.startsWith("uci-label-") ?? false;
 
 export function modelSource(version?: string) {
-  return isExperimentalLabelFeed(version) ? "UCI 실험 라벨 · 운전 판정"
+  return isExperimentalLabelFeed(version) ? "UCI 실험 라벨 · 운전 판정 (모델 결과 파일 없음)"
+    : version?.startsWith("model-") ? `모델 판정 · 학습에서 뺀 블록 예측 · ${version.slice(6)}`
     : version ? `팀 모델 · ${version}` : "UCI 실험 상태 기반 · 모델 미연동";
 }

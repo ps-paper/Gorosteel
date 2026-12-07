@@ -97,6 +97,7 @@ def export(output: Path):
                 lda_baseline = lda.intercept_[best] - lda.intercept_[second]
                 margin = scores[np.arange(len(held_out)), best] - scores[np.arange(len(held_out)), second]
                 np.testing.assert_allclose(lda_baseline + contributions.sum(axis=1), margin, atol=1e-8)
+                probabilities = classifier.predict_proba(test_features)
                 predictions[held_out] = lda.classes_[best]
                 health_points[held_out] = health
                 for index, cycle in enumerate(held_out):
@@ -107,6 +108,9 @@ def export(output: Path):
                     )
                     rows[cycle]["components"]["accumulator" if part == "acc" else part] = {
                         "predicted": grades[predictions[cycle]],
+                        # FR-02: probability of every grade (sums to 1), keyed by screen severity.
+                        "probabilities": {grades[label]: round(float(value), 4)
+                                          for label, value in zip(lda.classes_, probabilities[index])},
                         "health": round(float(health[index]), 4),
                         "evidence": evidence,
                         "explanation": {
@@ -118,7 +122,7 @@ def export(output: Path):
                     }
             print(f"{part}: macro F1={f1_score(target, predictions, average='macro'):.3f}, "
                   f"HI MAE={mean_absolute_error(health_target, health_points):.3f}", flush=True)
-    artifact = {"rigId": "HYD-01", "version": "lda-hi-v2-block5-v1", "cycles": rows}
+    artifact = {"rigId": "HYD-01", "version": "lda-hi-v2-block5-v2", "cycles": rows}
     temporary = output.with_suffix(".tmp")
     temporary.write_text(json.dumps(artifact, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     temporary.replace(output)

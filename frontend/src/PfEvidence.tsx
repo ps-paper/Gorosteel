@@ -88,10 +88,12 @@ function ReadingSummary({ reading, minutesLabel }: { reading?: ModelReading; min
     <h4>알림 시점 RUL · {limit}</h4>
     {fields.length ? <>
       <p>{fields.map(([label, cycles, minutes]) => `${label} ${[
-        cycles !== undefined ? `${format(cycles)}사이클` : "",
-        reading?.rulUnit === "virtual-minutes" && minutes !== undefined ? `${format(minutes)} ${minutesLabel}` : "",
+        cycles !== undefined ? `${format(cycles)}일(Cycle)` : "",
+        cycles === undefined && reading?.rulUnit === "virtual-minutes" && minutes !== undefined ? `${format(minutes)} ${minutesLabel}` : "",
       ].filter(Boolean).join(" / ")}`).join(" · ")}</p>
-      <p className="sim-muted">{valid ? "잠정 검증 · 원본 사이클의 건강지수 기반 정적 추정" : "검증 미확보 · 참고값"}
+      <p className="sim-muted">{!valid ? "검증 미확보 · 참고값" : reading?.rulPfCycles !== undefined
+        ? `이력 기반 (D14) · 평균 P-F ${format(reading.rulPfCycles)}일에서 이상 시작 후 경과일을 뺀 값, 하한은 탐지 지연 ${format(reading.rulDetectDelayCycles ?? 0)}일을 더 뺀 값`
+        : "잠정 검증 · 원본 사이클의 건강지수 기반 정적 추정"}
         {reading?.rulCycles === undefined && reading?.rulMinutes === undefined && " · 점추정 미제공"}</p>
     </> : <p className="sim-muted">{reading?.rulValidated === false
       ? "이 구성품의 검증된 사이클별 RUL 값은 제공되지 않습니다." : "이 알림에 기록된 RUL 값이 없습니다."}</p>}

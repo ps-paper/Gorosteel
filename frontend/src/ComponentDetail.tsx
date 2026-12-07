@@ -84,11 +84,21 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
           </dl>
           <p className="ops-panel-footnote">{modelSource(run.modelVersion)}</p>
           {hasModel && <dl className="detail-stat-grid">
-            <div><dt>모델 판정</dt><dd>{reading?.predicted ? statusText[reading.predicted] : "미제공"}</dd></div>
+            <div><dt>모델 판정</dt><dd>{reading?.held ? "판정 보류" : reading?.predicted ? statusText[reading.predicted] : "미제공"}
+              {reading?.lowConfidence && <small> · 신뢰도 낮음·참고</small>}</dd></div>
+            {reading?.labelSeverity && <div><dt>실험 정답</dt><dd>{statusText[reading.labelSeverity]}
+              {reading.label !== undefined && <small> · {stageText(reading.label, item.unit)}</small>}</dd></div>}
             {reading?.score !== undefined && <div><dt>이상 점수</dt><dd>{reading.score}</dd></div>}
             {reading?.health !== undefined && <div><dt>건강 지수</dt><dd>{reading.health}</dd></div>}
-            {reading?.rulCycles !== undefined && <div><dt>모델 잔여 Cycle</dt><dd>{reading.rulCycles}</dd></div>}
+            {reading?.riskScore !== undefined && <div><dt>위험 점수</dt><dd>{reading.riskScore}{reading.rank !== undefined && <small> · {reading.rank}위</small>}</dd></div>}
+            {reading?.inspectionRecommended !== undefined && <div><dt>점검 권고</dt><dd>{reading.inspectionRecommended ? "권고" : "없음"}</dd></div>}
+            {reading?.rulCycles !== undefined && <div><dt>잔여 수명 (점추정)</dt><dd>{reading.rulCycles}일</dd></div>}
+            {reading?.rulLowerCycles !== undefined && <div><dt>잔여 수명 하한</dt><dd>{reading.rulLowerCycles}일</dd></div>}
           </dl>}
+          {hasModel && reading?.probabilities && <p className="ops-panel-footnote">등급별 확률 · {
+            (["normal", "observe", "caution", "risk"] as const).filter(grade => reading.probabilities?.[grade] !== undefined)
+              .map(grade => `${statusText[grade]} ${Math.round(reading.probabilities![grade]! * 100)}%`).join(" · ")}</p>}
+          {hasModel && reading?.held && <p className="ops-panel-footnote">냉각기가 위험으로 예측된 사이클이라 축압기 판정을 보류합니다. 냉각기를 먼저 점검합니다 (D12).</p>}
         </section>
         <EvidencePanel item={item} rig={rig} />
         <section className="panel ops-panel component-detail-panel detail-checklist">

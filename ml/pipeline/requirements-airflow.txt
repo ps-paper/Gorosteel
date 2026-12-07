@@ -1,0 +1,6 @@
+# Airflow 컨테이너에 추가로 설치 (ml/requirements.txt 중 파이프라인에 필요한 것만)
+numpy>=2.0
+pandas>=2.2
+scikit-learn>=1.5
+matplotlib>=3.9
+threadpoolctl>=3.5
