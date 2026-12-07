@@ -6,6 +6,7 @@ DATA_DIR = ROOT / "data" / "processed"
 MODEL_DIR = ROOT / "ml" / "models"
 
 CYCLES_CSV = DATA_DIR / "hyd_cycles.csv"
+CYCLES_V2_CSV = DATA_DIR / "hyd_cycles_v2.csv"
 MAINTENANCE_DB = ROOT / "backend" / "data" / "gorosteel.db"
 
 # 프론트엔드 개발 서버(Vite) 주소

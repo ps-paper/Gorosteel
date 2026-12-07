@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import CORS_ORIGINS
 from app.db import initialize_maintenance_db
 from app.routers import components, cycles, maintenance, rigs
+from app.services.cycle_store import FeatureImportError, import_d8_features
 from app.services.model_feed import ModelFeedUnavailable, model_feed_json
 
 logger = logging.getLogger(__name__)
@@ -20,6 +21,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_maintenance_db()
+    try:
+        result = import_d8_features()
+        logger.info("D8 features ready: %s rows, %s columns", result.row_count, result.feature_count)
+    except FeatureImportError:
+        logger.warning("D8 features unavailable; existing label feed remains active", exc_info=True)
     try:
         model_feed_json()
     except ModelFeedUnavailable:
