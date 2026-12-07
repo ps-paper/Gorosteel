@@ -77,7 +77,7 @@ function CurveChart({ title, unit, actual, predicted, markers, thresholds = [] }
   </figure>;
 }
 
-function ReadingSummary({ reading }: { reading?: ModelReading }) {
+function ReadingSummary({ reading, minutesLabel }: { reading?: ModelReading; minutesLabel: string }) {
   const valid = reading?.rulValidated === true;
   const limit = reading?.rulLimit === "functional-failure" ? "기능 고장" :
     reading?.rulLimit === "risk-entry" ? "위험 진입" : "기준 미확보";
@@ -89,7 +89,7 @@ function ReadingSummary({ reading }: { reading?: ModelReading }) {
     {fields.length ? <>
       <p>{fields.map(([label, cycles, minutes]) => `${label} ${[
         cycles !== undefined ? `${format(cycles)}사이클` : "",
-        reading?.rulUnit === "virtual-minutes" && minutes !== undefined ? `${format(minutes)}가상 분` : "",
+        reading?.rulUnit === "virtual-minutes" && minutes !== undefined ? `${format(minutes)} ${minutesLabel}` : "",
       ].filter(Boolean).join(" / ")}`).join(" · ")}</p>
       <p className="sim-muted">{valid ? "잠정 검증 · 원본 사이클의 건강지수 기반 정적 추정" : "검증 미확보 · 참고값"}
         {reading?.rulCycles === undefined && reading?.rulMinutes === undefined && " · 점추정 미제공"}</p>
@@ -98,10 +98,12 @@ function ReadingSummary({ reading }: { reading?: ModelReading }) {
   </div>;
 }
 
-export function PfEvidence({ part, sourceCycle, reading }: {
+export function PfEvidence({ part, sourceCycle, initialSourceCycle, reading, minutesLabel = "가상 분" }: {
   part: ComponentId;
   sourceCycle: number;
+  initialSourceCycle?: number;
   reading?: ModelReading;
+  minutesLabel?: string;
 }) {
   const [artifact, setArtifact] = useState<Artifact>();
   const [failed, setFailed] = useState(false);
@@ -124,10 +126,14 @@ export function PfEvidence({ part, sourceCycle, reading }: {
     if (trajectory.detected != null) markers.push({ index: trajectory.detected, label: "모델 탐지", color: "#15803d" });
     const sourceIndex = trajectory.sourceCycles.indexOf(sourceCycle);
     if (sourceIndex >= 0) markers.push({ index: sourceIndex, label: "알림 원본 사이클", color: "#7c3aed" });
+    if (initialSourceCycle !== undefined && initialSourceCycle !== sourceCycle) {
+      const initialIndex = trajectory.sourceCycles.indexOf(initialSourceCycle);
+      if (initialIndex >= 0) markers.push({ index: initialIndex, label: "최초 경보 원본 사이클", color: "#0e7490" });
+    }
   }
 
   return <section className="model-evidence-panel pf-evidence" aria-label="P-F 곡선과 잔여 수명">
-    <ReadingSummary reading={reading} />
+    <ReadingSummary reading={reading} minutesLabel={minutesLabel} />
     <h4>P-F 곡선과 RUL 추이 · 실험 궤적</h4>
     {curves && trajectory ? <>
       <p className="sim-muted">D8 잠정 실험 · 평균 P-F {format(curves.pfMean)} UCI 사이클 · {curves.validated ? "잠정 검증" : "미검증 참고"}

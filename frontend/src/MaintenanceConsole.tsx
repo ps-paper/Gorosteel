@@ -4,13 +4,15 @@ import { alertRigPath, alertSnapshot } from "./alert-rig-path";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
 import { PfEvidence } from "./PfEvidence";
 import { observationHealth } from "./simulation-model-feed";
-import { Link, useLocation } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
+import { InspectionHistory, MaintenanceReport } from "./MaintenanceReport";
+import { inspectionStatus } from "./inspection-report";
 import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./monitoring";
 import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
-import { cycleIntervalMs, maintenanceConfig, sensorBaselines, operatingMinutes, sourceRow, stableConditionCounts, recoveryOptions } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, canRequestRepair, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance } from "./maintenance-simulation";
+import { cycleIntervalMs, maintenanceConfig, sensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
+import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance } from "./maintenance-simulation";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
 import { rigId } from "./uci-mapping";
@@ -60,13 +62,13 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const snapshot = alertSnapshot(run, event);
     const reference = controller.referenceFor(run, snapshot.source, event.part, snapshot.frame?.models[event.part]?.reference);
     const row = sourceRow(snapshot.source);
-    const liveRow = sourceRow(current?.source ?? event.source);
     const primary = componentIndicators[event.part].primary;
     const metrics = [...new Set([...primary, ...componentIndicators[event.part].related])].map(metric => sensorComparison(metric, row?.features[metric]));
     const keyMetrics = metrics.slice(0, primary.length);
     const outside = keyMetrics.find(metric => metric.outside);
-    const supported = liveRow && (liveRow.labels[equipment.indexOf(item)] === item.baseline || recoveryOptions(liveRow.labels).some(edge => edge.part === item.id));
     const verifying = run.verifying === event.id && run.status === "MAINTENANCE_VERIFYING";
+    const inspection = run.inspectionReports?.find(item => item.alertId === event.id);
+    const observedRul = snapshot.frame?.models[event.part]?.rulLowerMinutes;
     const failed = run.repairs.filter(repair => repair.alertId === event.id).at(-1);
     const risk = event.level === "risk";
     const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? "정기점검 연계" : "즉시 예방점검";
@@ -84,6 +86,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
         <span className={`ops-status ${event.level}`}>{statusText[event.level]}</span>
       </header>
       <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : undefined}>{action}</strong><span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span></div>
+      {!limit && <p className="sim-muted">{rigId} · UCI {snapshot.source + 1} Cycle · 기록 RUL 하한 {observedRul === undefined ? "미확보" : `${number(observedRul)} 가상 분`} · {inspection ? inspectionStatus(run, inspection) : "미점검"}</p>}
       {!limit && <ModelReference retrospective={!run.referenceVersion} reference={reference} />}
       {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")} Cycle{event.scheduled && ` · ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>}
       {held && <p className="sim-muted">보류 시점 {held.before.cycle.toLocaleString("ko-KR")} Cycle · {clock(held.at)}</p>}
@@ -131,9 +134,10 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
         {showRigLink && <Link className="sim-button maintenance-link" to={alertRigPath(run, event)}>3D 모니터링</Link>}
         {!event.scheduled && !event.deferred && !risk && <button className="sim-button" disabled={!canDeferMaintenance(run, event)}
           onClick={() => { setTarget(event.id); dialog.current?.showModal(); }}>점검 보류</button>}
-        {!event.scheduled && <button className="sim-button sim-primary" disabled={!supported || !canRequestRepair(run, event)}
-          onClick={() => controller.repair(run.id, event.id)}>{verifying ? "복구 검증 중" : failed ? "복구 확인 실패 · 재시도" : "가상 정비 완료"}</button>}
-        {!event.scheduled && !supported && <p className="sim-muted">이 상태의 개별 복구 표본이 부족합니다.</p>}
+        <Link className="sim-button sim-primary maintenance-link" to={`/alerts?inspection=${encodeURIComponent(event.id)}`}
+          onClick={() => controller.openInspection(run.id, event.id, rank)}>
+          {verifying ? "복구 검증 보기" : failed ? "재점검 실행" : inspection ? "점검 계속하기" : "점검 실행"}
+        </Link>
         {!event.scheduled && !event.deferred && !risk && run.status === "MAINTENANCE_REQUIRED" && !canDeferMaintenance(run, event) &&
           <p className="sim-muted">{failed || run.issue ? "복구 확인이 필요해 점검을 보류할 수 없습니다." : "현재 조건에서 미정비 운전 경로를 확인할 수 없습니다."}</p>}
       </div>}
@@ -152,8 +156,8 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
 }
 
 function RepairHistory({ run, showRigLink }: { run?: MaintenanceRun; showRigLink?: boolean }) {
-  if (!run?.repairs.length) return <p className="sim-muted">기록된 점검이 없습니다.</p>;
-  return <details className="maintenance-details"><summary>가상 정비 전후 데이터 · {run.repairs.length}건</summary><div className="ops-table-wrap"><table className="ops-table">
+  if (!run) return <p className="sim-muted">기록된 점검이 없습니다.</p>;
+  return <><InspectionHistory run={run} />{run.repairs.length > 0 && <details className="maintenance-details"><summary>가상 정비 전후 데이터 · {run.repairs.length}건</summary><div className="ops-table-wrap"><table className="ops-table">
     <thead><tr><th>구성품</th><th>Cycle</th><th>정비 전 → 후</th><th>복구 결과</th></tr></thead>
     <tbody>{run.repairs.map((repair, index) => {
       const alert = run.alerts.find(alert => alert.id === repair.alertId);
@@ -182,7 +186,7 @@ function RepairHistory({ run, showRigLink }: { run?: MaintenanceRun; showRigLink
           {repair.comparison && <small>{repair.comparison}</small>}{repair.decision && <small>{repair.decision}</small>}{repair.note && <small>{repair.note}</small>}</td>
       </tr>;
     })}</tbody>
-  </table></div></details>;
+  </table></div></details>}</>;
 }
 
 function RoutineInspection({ run, retry, compact = false }: { run?: MaintenanceRun; retry?: () => void; compact?: boolean }) {
@@ -218,6 +222,13 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
   const active = activeMaintenanceAlerts(current);
   const firstTask = useRef<HTMLElement>(null);
   const { hash } = useLocation();
+  const [params] = useSearchParams();
+  const reportRunId = params.get("run");
+  const reportRun = !reportRunId || current?.id === reportRunId ? current :
+    controller.records.find(run => run.id === reportRunId) ??
+    (controller.remote.detail?.id === reportRunId ? controller.remote.detail : undefined);
+  const report = reportRun?.inspectionReports?.find(item => item.id === params.get("inspection"));
+  const reportAlert = reportRun?.alerts.find(item => item.id === report?.alertId);
   const latest = current?.events.filter(event => event.kind === "pause").at(-1);
   const required = active.filter(requiresMaintenance);
   const worked = latest && current?.alerts.filter(alert => !alert.scheduled && alert.resolvedAt !== undefined && alert.resolvedAt >= latest.at && alert.cycle <= latest.cycle).length || 0;
@@ -226,6 +237,9 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
     if (target) target.focus();
     else firstTask.current?.focus();
   }, [hash, current?.id]);
+  if (reportRun && report && reportAlert) return <MaintenanceReport key={report.id}
+    run={reportRun} alert={reportAlert} report={report} controller={controller}
+    historical={reportRun.id !== current?.id} />;
   return <div className="page-content alerts-page sim-console">
     <section className="panel sim-panel" ref={firstTask} tabIndex={-1}><div className="sim-head"><div><h2>즉시점검</h2>
       <p>필수 점검 {required.length}건 · 작업자 보류 {active.filter(alert => alert.deferred).length}건</p></div><Link className="sim-button maintenance-link" to="/simulation">운전 화면</Link></div>
@@ -242,6 +256,9 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
       <MaintenanceQueue controller={controller} scheduled showRigLink />
     </section>
     <section className="panel sim-panel"><h2>완료 이력</h2>{current?.automaticInspection?.after && <RoutineInspection run={current} />}<RepairHistory run={current} showRigLink />
+      {current?.inspectionReports?.filter(item => current.alerts.some(alert => alert.id === item.alertId && alert.resolvedAt !== undefined))
+        .map(item => <Link key={item.id} className="sim-button maintenance-link" to={`/alerts?inspection=${encodeURIComponent(item.id)}`}>
+          {component(item.part).name} 점검 리포트 보기</Link>)}
       <ul>{current?.inspectionResults.map(result => <li key={`${result.cycle}:${result.part}`}>{component(result.part).name} · {result.cycle} Cycle · {result.result}</li>)}</ul>
     </section>
     {current && <details className="panel sim-panel">

@@ -16,6 +16,8 @@ import { severityColors } from "./severity-colors";
 import { createRig, degradationTargets, rigParts } from "./rig-model";
 import type { ComponentId } from "./monitoring";
 import { loadHydraulicModel } from "./hydraulic-monitor-model";
+import { rigPartPrice } from "./rig-part-prices";
+import { formatKrw } from "./spare-parts";
 import type { HydraulicPumpView } from "./hydraulic-monitor-model";
 import { hydraulicMotionDescriptions } from "./hydraulic-monitor-motion";
 
@@ -1057,6 +1059,7 @@ export function FactoryViewport({
     }
   }, [pumpInternal]);
   const activeDetail = partDetails[Math.min(internalPart, partDetails.length - 1)];
+  const activeDetailPrice = focusedPart && rigPartPrice(focusedPart.id, internalPart);
   const focusedSensor = focusedPart ? sensors[focusedPart.sensor] : undefined;
   const sensorValue =
     focusedPart && focusedSensor
@@ -1363,6 +1366,7 @@ export function FactoryViewport({
                   <span>{hydraulicReady && focusedPart.id === "pump" && internalPart === 7
                     ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
                     : activeDetail.desc}</span>
+                  {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
                   <span
                     className={
                       degradedTargets?.partIndices.includes(internalPart)

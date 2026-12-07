@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, requestRepair, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
+import { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
 import type { MaintenanceRun, ModelLookup } from "./maintenance-simulation";
 import { useModelFeed } from "./model-feed-service";
 import { frameForRun } from "./simulation-model-feed";
@@ -9,6 +9,8 @@ import { useRemoteMaintenance } from "./use-remote-maintenance";
 import { checkpointSession, openSessionDatabase, readSession, recoverLatest, restoredSession, writeRecovery, writeSession } from "./local-maintenance";
 import type { Session } from "./local-maintenance";
 import { cycleIntervalMs, maintenanceConfig, sourceRow } from "./maintenance-dataset";
+import { automaticInspection, newInspectionReport, orderInspectionParts, storeInspectionReport, submitInspection } from "./inspection-report";
+import type { InspectionDraft } from "./inspection-report";
 
 function hasDashboardObservation(run: MaintenanceRun) {
   if (run.datasetVersion !== maintenanceConfig.datasetVersion || !run.observations?.length ||
@@ -127,7 +129,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   }, [restoring]);
   useEffect(() => {
     if (!restoring) saveSnapshot();
-  }, [restoring, current?.id, current?.status, current?.events.length, current?.repairs.length, records]);
+  }, [restoring, current?.id, current?.status, current?.events.length, current?.repairs.length, current?.inspectionReports, records]);
 
   function change(id: string, apply: (run: MaintenanceRun) => MaintenanceRun) {
     setSession(previous => {
@@ -319,9 +321,36 @@ export function useMaintenance(dashboardOpen: boolean) {
       const at = Date.now();
       change(id, run => deferMaintenance(run, alertId, at));
     },
-    repair: (id: string, alertId: string) => {
+    openInspection: (id: string, alertId: string, rank: number) => {
       const at = Date.now();
-      change(id, run => requestRepair(run, alertId, at));
+      change(id, run => {
+        const alert = run.alerts.find(item => item.id === alertId);
+        if (!alert || alert.resolvedAt !== undefined || run.verifying === alertId) return run;
+        const report = run.inspectionReports?.find(item => item.id === alertId);
+        if (report) return storeInspectionReport(run, { ...report, updatedAt: at,
+          draft: { ...report.draft, ...automaticInspection(run, alert) } });
+        return storeInspectionReport(run, newInspectionReport(run, alert, rank, at));
+      });
+    },
+    updateInspection: (id: string, reportId: string, patch: Partial<InspectionDraft>) => {
+      const at = Date.now();
+      change(id, run => {
+        const report = run.inspectionReports?.find(item => item.id === reportId);
+        const alert = run.alerts.find(item => item.id === report?.alertId);
+        if (!report || !alert || alert.resolvedAt !== undefined || run.verifying === alert.id ||
+          run.status === "COMPLETED" || run.status === "STOPPED") return run;
+        return storeInspectionReport(run, { ...report, updatedAt: at,
+          draft: { ...report.draft, ...patch, ...automaticInspection(run, alert) } });
+      });
+    },
+    orderInspection: (id: string, reportId: string) => {
+      const at = Date.now();
+      change(id, run => orderInspectionParts(run, reportId, at));
+    },
+    confirmInspection: (id: string, reportId: string, retry = false) => {
+      if (modelUnavailable) return;
+      const at = Date.now();
+      change(id, run => submitInspection(run, reportId, at, retry));
     },
   };
 }
