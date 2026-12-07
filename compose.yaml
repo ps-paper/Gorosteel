@@ -36,7 +36,9 @@ services:
     restart: unless-stopped
 
   # 재학습 파이프라인 (D9, WBS 4.5): 기본 실행에는 포함하지 않는다.
-  # 실행: docker compose --profile pipeline up --build -d airflow  →  http://localhost:8080/ (DAG gorosteel_retrain)
+  # 실행: docker compose --profile pipeline up --build -d airflow  →  http://localhost:18080/ (DAG gorosteel_retrain)
+  # 호스트 포트 18080: Windows가 1024~15000 안의 포트(예: 8046~8145)를 Hyper-V/WSL용으로 예약해 8080이 막히는 경우가 있음.
+  #   다른 포트를 쓰려면 PowerShell에서 $env:AIRFLOW_PORT=18081 후 실행. 막힌 범위 확인: netsh interface ipv4 show excludedportrange protocol=tcp
   # 로그인: 사용자 admin, 비밀번호는  docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt
   airflow:
     profiles: ["pipeline"]
@@ -44,7 +46,7 @@ services:
       context: .
       dockerfile: ml/pipeline/Dockerfile
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${AIRFLOW_PORT:-18080}:8080"
     environment:
       GOROSTEEL_BACKEND_URL: http://backend:8000   # 배포 후 /api/health의 modelVersion 확인
     volumes:

@@ -34,7 +34,9 @@ docker compose --profile pipeline up --build -d airflow
 docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt   # 사용자 admin
 ```
 
-http://localhost:8080/ 에서 DAG `gorosteel_retrain` → Trigger DAG w/ config → `{"blocks": 5, "corrupt": null}`.
+호스트 포트는 18080입니다(컨테이너 안은 8080). Windows는 1024~15000 안의 포트를 Hyper-V/WSL용으로 예약할 수 있어서 8080이 `bind: An attempt was made to access a socket in a way forbidden by its access permissions`로 막힐 수 있습니다. 18080도 막히면 `$env:AIRFLOW_PORT=18081` 처럼 바꿔 실행합니다. 막힌 범위 확인: `netsh interface ipv4 show excludedportrange protocol=tcp`.
+
+http://localhost:18080/ 에서 DAG `gorosteel_retrain` → Trigger DAG w/ config → `{"blocks": 5, "corrupt": null}`.
 
 ## 블록 도착 시연 결과 (12/7 PM 실행)
 
