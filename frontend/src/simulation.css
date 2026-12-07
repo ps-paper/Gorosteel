@@ -593,6 +593,12 @@
 .model-contribution-track .negative { right: 50%; background: #a65323; }
 .model-contribution-track .positive { left: 50%; background: #286bb4; }
 .maintenance-details summary { cursor: pointer; color: var(--blue-text); font-weight: 600; }
+.pf-evidence { margin-block: 12px; }
+.pf-evidence-chart { margin: 12px 0 0; }
+.pf-evidence-chart figcaption { font-weight: 600; }
+.pf-evidence-chart figcaption small { font-weight: 400; }
+.pf-evidence-markers { display: flex; flex-wrap: wrap; gap: 6px 12px; list-style: none; padding: 0; font-size: 12px; }
+.pf-evidence-markers li { border-left: 3px solid; padding-left: 6px; }
 .maintenance-sensor-table td, .maintenance-sensor-table th:not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .maintenance-link { width: fit-content; text-decoration: none; }
 .maintenance-progress { display: grid; gap: 4px; margin-block: 12px; }

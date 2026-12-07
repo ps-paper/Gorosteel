@@ -175,12 +175,17 @@ test("reference evidence stays separate from the operational grade and pinned to
   const feed = parseSimulationModelFeed({
     rigId: "HYD-01", version: "uci-label-v0", referenceVersion: reference.version,
     scoreDirection: "higher-is-more-anomalous",
-    cycles: [{ sourceCycle: 1, components: { pump: { predicted: "normal", reference } } }],
+    cycles: [{ sourceCycle: 1, components: { pump: { predicted: "normal", reference,
+      rulCycles: 20, rulLowerMinutes: 120, rulLimit: "risk-entry", rulUnit: "virtual-minutes",
+      rulValidated: true, continuedOperationAllowed: true } } }],
   });
   const reading = frameForRun(feed, 0, feed.version, reference.version).pump;
   assert.equal(reading.predicted, "normal");
   assert.deepEqual(reading.reference, reference);
   assert.equal(observationHealth(reading), 0);
+  assert.equal(reading.rulCycles, 20);
+  assert.equal(reading.rulLowerMinutes, 120);
+  assert.equal(reading.rulValidated, true);
   assert.deepEqual(frameForRun(feed, 0, feed.version, "old-version").pump, { predicted: "normal" });
 });
 

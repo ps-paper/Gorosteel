@@ -47,16 +47,16 @@ npm.cmd run preview
 
 ### Docker 개발 환경
 
-Compose의 `frontend` 서비스는 **저장소 루트**를 빌드 컨텍스트로 사용합니다. 알림 분석 화면이 `가설검증/results/`의 데이터를 읽습니다.
+Docker Desktop을 켠 뒤, `compose.yaml`이 있는 **저장소 루트**에서 실행합니다.
 
-```yaml
-frontend:
-  build:
-    context: .
-    dockerfile: frontend/Dockerfile
-  ports:
-    - "5173:5173"
+```powershell
+docker compose -f compose.yaml up --build -d
+docker compose -f compose.yaml ps
 ```
+
+대시보드는 `http://localhost:5173/`에서 열고, 같은 주소의 `/api/health`에서 백엔드 연결을 확인합니다. 종료할 때는 `docker compose -f compose.yaml stop`을 사용합니다. 정비 기록은 Compose의 `sqlite_data` 볼륨에 저장됩니다.
+
+Compose의 `frontend` 서비스는 **저장소 루트**를 빌드 컨텍스트로 사용합니다. 알림 분석 화면이 `가설검증/results/`의 데이터를 읽습니다.
 
 기본 설정에서 브라우저는 프런트와 같은 출처의 `/api`로 요청합니다. Vite 개발 서버가 정비 기록과 모델 피드 요청을 Compose의 `http://backend:8000`으로 전달합니다. 서비스 이름이나 포트를 변경했다면 프런트 서비스의 `API_PROXY_TARGET`을 맞추세요.
 

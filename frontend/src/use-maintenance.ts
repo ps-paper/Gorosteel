@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { activeMaintenanceAlerts, advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, requestRepair, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
+import { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, requestRepair, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
 import type { MaintenanceRun, ModelLookup } from "./maintenance-simulation";
 import { useModelFeed } from "./model-feed-service";
 import { frameForRun } from "./simulation-model-feed";
@@ -22,7 +22,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   const [session, setSession] = useState<Session>({ records: [] });
   const [selected, select] = useState("");
   const baseRate = maintenanceConfig.speeds[0].rate;
-  const [preferredRate, setRate] = useState<number>(baseRate);
+  const [rate, setRate] = useState<number>(baseRate);
   const [muted, setMuted] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [restoring, setRestoring] = useState(true);
@@ -31,8 +31,6 @@ export function useMaintenance(dashboardOpen: boolean) {
   const loading = feedStatus === "loading";
   const feedError = feedStatus === "error";
   const { current, records } = session;
-  const speedLimited = activeMaintenanceAlerts(current).length > 0;
-  const rate = speedLimited ? baseRate : preferredRate;
   const localHistory = dashboardOpen && !current ? records.reduce<MaintenanceRun | undefined>(
     (latest, run) => (!latest || run.startedAt > latest.startedAt) && hasDashboardObservation(run) ? run : latest,
     undefined,
@@ -195,6 +193,7 @@ export function useMaintenance(dashboardOpen: boolean) {
     const key = `${id}:${bit.cycle}:${bit.urgent}`;
     if (lastSound.current === key) return;
     lastSound.current = key;
+    if (!bit.routine) setRate(baseRate);
     const context = audio.current;
     if (!context || muted || context.state !== "running") return;
     try {
@@ -213,7 +212,7 @@ export function useMaintenance(dashboardOpen: boolean) {
     } catch {
       // The alert remains available if the browser cannot play audio.
     }
-  }, [id, bit, muted]);
+  }, [id, bit, muted, baseRate]);
 
   function unlockAudio() {
     try {
@@ -306,7 +305,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   return {
     remote, removeRecord, activateRecord, referenceFor, feedVersion: feed?.version,
     dashboardRun: current ?? localHistory ?? remote.latestRun, historyLoading: remote.historyLoading,
-    current, records, selected, select, rate, setRate, speedLimited, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
+    current, records, selected, select, rate, setRate, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
     setMuted: () => { if (!muted) silence(); else unlockAudio(); setMuted(!muted); },
     start, retry,
     retryInspection: (id: string) => {

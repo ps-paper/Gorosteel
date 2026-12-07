@@ -101,6 +101,16 @@ test("operator deferral preserves the alert, source row and episode until the sa
   assert.equal(defer(held), held);
   const risk = advanceMaintenanceBatch(held, 12, 52000);
   assert.equal(risk.observations.length, 42);
+  assert.equal(risk.status, "PAUSED");
+  assert.equal(risk.riskPaused, true);
+  assert.equal(risk.waitingSince, undefined);
+  assert.equal(risk.waitingMs, held.waitingMs);
+  assert.equal(risk.events.filter(event => event.kind === "replay-pause").length, 1);
+  assert.equal(advanceMaintenanceBatch(risk, 10, 53000), risk);
+  const resumedFromRisk = setMaintenancePaused(risk, false, 54000);
+  assert.equal(resumedFromRisk.status, "RUNNING");
+  assert.equal(resumedFromRisk.pureMs, risk.pureMs);
+  assert.equal(advance(resumedFromRisk).observations.length, 43);
   assert.equal(risk.alerts.length, 1);
   assert.equal(risk.alerts[0].id, stopped.alerts[0].id);
   assert.equal(risk.alerts[0].level, "risk");
@@ -222,7 +232,7 @@ function beginAndAdvance(episodes) {
   return advance(begin(episodes)).observations[0];
 }
 
-test("C/E: automatic inspection resolves compound defects and a coincident risk without operator input", () => {
+test("C/E: coincident risk pauses playback after automatic inspection", () => {
   const lookup = source => Object.fromEntries(parts.map((part, index) => {
     const label = sourceRow(source).labels[index];
     return [part, label === normalLabels[index] ? { predicted: "normal" }
@@ -235,14 +245,15 @@ test("C/E: automatic inspection resolves compound defects and a coincident risk 
   assert.equal(due.signal.urgent, true);
   assert.equal(due.events.filter(event => event.cycle === 1680 && event.kind === "risk").length, 1);
   const repaired = inspect(due, lookup);
-  assert.equal(repaired.status, "RUNNING");
+  assert.equal(repaired.status, "PAUSED");
+  assert.equal(repaired.riskPaused, true);
   assert.deepEqual(repaired.automaticInspection.restored, ["cooler", "pump"]);
   assert.deepEqual(sourceRow(repaired.automaticInspection.before.source).labels, [3,100,1,130,0]);
   assert.deepEqual(sourceRow(currentObservation(repaired).source).labels, [...normalLabels,0]);
   assert.equal(repaired.observations, due.observations);
   assert.ok(repaired.alerts.every(event => event.resolvedAt !== undefined));
   assert.equal(repaired.cleared.length, 2);
-  const future = runUntilPause(repaired, lookup);
+  const future = runUntilPause(setMaintenancePaused(repaired, false, 6000), lookup);
   assert.ok(future.alerts.some(alert => alert.part === "valve" && alert.scheduled));
   assert.ok(future.observations.slice(1680).every(frame => sourceRow(frame.source).labels[0] === 100 && sourceRow(frame.source).labels[2] === 0));
 });
@@ -262,12 +273,17 @@ test("I: failed model or missing normal row blocks advancement and can be retrie
   }
 });
 
-test("B/G: acceleration ends at the first caution and basic playback advances through it", () => {
+test("B/G: accelerated batches surface new alerts and continue through existing ones", () => {
   const run = runUntilAlert(begin([episode("cooler", 30, undefined, 42)]));
   assert.equal(run.status, "RUNNING");
   assert.deepEqual(run.alerts.map(({ part, level, cycle }) => ({ part, level, cycle })), [{ part: "cooler", level: "caution", cycle: 30 }]);
   assert.deepEqual(run.signal, { cycle: 30, urgent: false });
-  assert.equal(advanceMaintenanceBatch(run, 60, 9000, undefined, true), run);
+  const progressed = advanceMaintenanceBatch(run, 5, 9000, undefined, true);
+  assert.equal(currentObservation(progressed).cycle, 35);
+  assert.equal(progressed.status, "RUNNING");
+  const escalated = advanceMaintenanceBatch(progressed, 60, 9100, undefined, true);
+  assert.equal(currentObservation(escalated).cycle, 42);
+  assert.deepEqual(escalated.signal, { cycle: 42, urgent: true });
   assert.equal(advance(run).observations.at(-1).cycle, 31);
   assert.equal(setMaintenancePaused(run, false, 9000), run);
   const verifying = requestRepair(run, run.alerts[0].id);
@@ -368,9 +384,9 @@ test("H: priority uses urgency, then validated deadline, then configured economi
   assert.equal(feed.frames.get(0).valve.rulLowerMinutes, 0);
 });
 
-test("with the model, a direct risk leaves the run active and failed repair cannot manufacture a normal diagnosis", () => {
+test("with the model, a direct risk pauses replay and failed repair cannot manufacture a normal diagnosis", () => {
   const run = advance(begin([], "fixture"), () => ({ cooler: { predicted: "risk" }, pump: { predicted: "caution" } }));
-  assert.equal(run.status, "RUNNING");
+  assert.equal(run.status, "PAUSED");
   assert.equal(run.signal.urgent, true);
   assert.equal(rankMaintenance(run)[0].event.part, "cooler");
   const caution = run.alerts.find(item => item.part === "pump");
@@ -382,7 +398,7 @@ test("with the model, a direct risk leaves the run active and failed repair cann
   assert.equal(escalated.alerts.length, 2);
   const verified = repair(escalated, caution, () => ({ pump: { predicted: "normal", health: 0 } }));
   assert.equal(verified.repairs.at(-1).result, "confirmed");
-  assert.equal(verified.status, "RUNNING");
+  assert.equal(verified.status, "PAUSED");
   assert.equal(currentObservation(verified).models.pump.health, 0);
 });
 

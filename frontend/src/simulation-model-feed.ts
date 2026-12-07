@@ -68,7 +68,12 @@ export function frameForRun(feed: ModelFeed | undefined, source: number, version
   for (const { id } of equipment) {
     const reading = frame[id];
     if (reading) {
-      const { reference: _reference, ...values } = reading;
+      const { reference, ...values } = reading;
+      // UCI label feeds attach RUL from the same versioned artifact as the LDA reference.
+      if (reference && version.startsWith("uci-label-")) {
+        for (const key of ["rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes", "rulUnit",
+          "rulLimit", "rulValidated", "continuedOperationAllowed"] as const) delete values[key];
+      }
       operational[id] = values;
     }
   }
