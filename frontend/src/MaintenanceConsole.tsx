@@ -12,7 +12,7 @@ import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
 import { cycleIntervalMs, maintenanceConfig, sensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
 import { rigId } from "./uci-mapping";
@@ -71,7 +71,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const observedRul = snapshot.frame?.models[event.part]?.rulLowerMinutes;
     const failed = run.repairs.filter(repair => repair.alertId === event.id).at(-1);
     const risk = event.level === "risk";
-    const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? "정기점검 연계" : "즉시 예방점검";
+    const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
     const remaining = Math.max(0, run.nextInspection - run.observations.length);
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
@@ -124,6 +124,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
           <h4>정비 의사결정</h4><p>{statusText[event.level]} · {action} · 다음 정기점검까지 {duration(operatingMinutes(remaining))}</p>
           {model?.health !== undefined && <p>모델 건강 지수 {number(model.health)}</p>}
           {event.margin !== undefined && <p>보수적 정비 여유 {number(event.margin)}분</p>}
+          {event.safetyMarginReason && <p>안전 여유 · {event.safetyMarginReason}</p>}
           {model?.evidence && <p>{model.evidence}</p>}
           {comparison && <><h4>우선순위 비교</h4><p>{comparison}</p></>}
           <p className="sim-muted">데이터 {run.datasetVersion} · 기준선 {run.baselineVersion ?? maintenanceConfig.baselineVersion} · 정책 {run.policyVersion ?? "이전 버전"} · 모델 {run.modelVersion ?? "미연동"}</p>
@@ -521,13 +522,21 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
     </section> : <>
       <section className="panel sim-panel">
         {controlHeader}
-        <div className="sim-status"><strong>{cycle} / {maintenanceConfig.cycles} Cycle</strong>
-          <span role="status">{run?.status === "PAUSED" && run.riskPaused
-            ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}</span>
+        <div className="sim-status">
+          <div className="sim-status-progress">
+            <strong>{cycle} / {maintenanceConfig.cycles} Cycle</strong>
+            <span role="status">{run?.status === "PAUSED" && run.riskPaused
+              ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}</span>
+            <progress aria-label="운전 진행률" max={maintenanceConfig.cycles} value={cycle} />
+          </div>
+          <div className="sim-status-details">
+            <small>21일 압축 가상 운전</small>
+            <small>경과 {duration(operatingMinutes(cycle))}</small>
+            <small>다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}</small>
+            <small>원본 Cycle {observation ? observation.source + 1 : "—"}</small>
+          </div>
+          {!previous && <small className="sim-status-remaining">남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
           {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
-          <progress aria-label="운전 진행률" max={maintenanceConfig.cycles} value={cycle} />
-          <small>21일 압축 가상 운전 · 경과 {duration(operatingMinutes(cycle))} · 다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}{observation && ` · 원본 Cycle ${observation.source + 1}`}</small>
-          {!previous && <small>남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
           {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
         </div>
         {!previous && <div className="sim-actions v3-controls">
@@ -571,7 +580,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
             <strong>{item.name}</strong>
             <span>{state ? state === "normal" && repairCycle ? "정상 복구" : statusText[state] : observation ? "판정 대기" : "운전 대기"}</span>
             {observation && <span>{sensorName(metric)} · {formatIndicator(metric, sourceRow(observation.source)?.features[metric])}</span>}
-            {ranked && <span>{ranked.event.cycle} Cycle 발생 · {ranked.rank}순위 · {ranked.event.deferred ? "작업자 점검 보류" : ranked.event.scheduled ? "정기점검 연계" : "즉시점검"}</span>}
+            {ranked && <span>{ranked.event.cycle} Cycle 발생 · {ranked.rank}순위 · {ranked.event.deferred ? "작업자 점검 보류" : ranked.event.scheduled ? scheduledInspectionLabel : "즉시점검"}</span>}
             {state === "normal" && repairCycle && <span>최근 점검 완료 {repairCycle} Cycle</span>}
           </button>;
         })}</div>

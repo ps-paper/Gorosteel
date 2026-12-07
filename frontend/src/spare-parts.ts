@@ -5,7 +5,8 @@ export type SparePart = Omit<(typeof data.parts)[number], "inbound"> & {
   inbound: { qty: number; arrivalInDays: number }[];
 };
 export const defaultStockScenario = "stock-1";
-export type StockScenario = "stock-0" | "prestock-1" | typeof defaultStockScenario;
+export const emptyStockScenario = "stock-empty";
+export type StockScenario = "stock-0" | "prestock-1" | typeof defaultStockScenario | typeof emptyStockScenario;
 export type PartRequirement = { partId: string; qty: number; when?: string };
 export const sparePart = (id: string) => data.parts.find(part => part.partId === id);
 
@@ -14,8 +15,9 @@ export function partInScenario(part: SparePart, scenario: string, used = 0, rece
     Record<string, Partial<SparePart["stock"]>> | undefined;
   const stock = scenario === defaultStockScenario
     ? { available: 1, reserved: 0 }
-    : { ...part.stock, ...overrides?.[part.partId] };
-  return { ...part, stock: { ...stock, available: Math.max(stock.reserved, stock.available + received - used) } };
+    : scenario === emptyStockScenario ? { available: 0, reserved: 0 } : { ...part.stock, ...overrides?.[part.partId] };
+  return { ...part, inbound: scenario === emptyStockScenario ? [] : part.inbound,
+    stock: { ...stock, available: Math.max(stock.reserved, stock.available + received - used) } };
 }
 
 export function preparePart(part: SparePart, required: number, inspectionInDays: number) {
