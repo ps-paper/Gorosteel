@@ -61,8 +61,8 @@ def explain_health(model, features, sensor_columns, feature_sensors):
 
 def export(output: Path):
     _, features, labels = load()
-    if features.shape != (2205, 413) or not np.isfinite(features.to_numpy()).all():
-        raise ValueError("Expected 413 finite v2 features for each of the 2,205 UCI cycles")
+    if features.shape != (2205, 415) or not np.isfinite(features.to_numpy()).all():
+        raise ValueError("Expected 415 finite v2 features for each of the 2,205 UCI cycles")
     health_targets = health_index(labels)
     sensor_columns = [np.flatnonzero(features.columns.str.startswith(sensor + "_")) for sensor in SENSORS]
     feature_sensors = np.empty(features.shape[1], dtype=int)
