@@ -336,18 +336,39 @@ test("D/E/F/G: caution reevaluates, insufficient margins and risk require inspec
   assert.equal(initial.status, "RUNNING");
   assert.equal(initial.alerts[0].scheduled, true);
   assert.equal(initial.events.filter(event => event.kind === "caution").length, 1);
-  assert.equal(maintenanceDecision(validated("caution", 3000), 120, "caution").scheduled, false);
+  assert.equal(maintenanceDecision(validated("caution", 240), 120, "caution").scheduled, false);
   assert.equal(maintenanceDecision({ rulCycles: 77777 }, 120, "caution").scheduled, false);
   assert.equal(maintenanceDecision({ ...validated("caution", 50000), rulUnit: undefined }, 120, "caution").scheduled, false);
-  reading = validated("caution", 22000);
+  reading = validated("caution", 20000);
   const short = advanceMaintenanceBatch(initial, 1, 1100, lookup);
   assert.equal(short.status, "RUNNING");
   assert.equal(short.observations.length, 22);
   assert.equal(short.alerts[0].id, initial.alerts[0].id);
+  assert.equal(short.alerts[0].scheduled, false);
   reading = validated("risk", 25000);
   const risk = advanceMaintenanceBatch(initial, 21, 1100, lookup);
   assert.equal(risk.signal.urgent, true);
   assert.equal(risk.alerts[0].level, "risk");
+});
+
+test("상세 근거가 안전 여유를 바꾸고 정기점검 연계는 즉시점검보다 뒤에 배치된다", () => {
+  const source = { ...validated("caution", 109), health: 0.6247 };
+  const decision = maintenanceDecision(source, 36, "caution", "valve");
+  assert.equal(decision.safetyMarginMinutes, 60);
+  assert.equal(decision.margin, 13);
+  assert.equal(decision.scheduled, true);
+  assert.match(decision.safetyMarginReason, /P-F 중간값 .+ 이상/);
+  const lower = maintenanceDecision({ ...source, health: 0.4 }, 36, "caution", "valve");
+  assert.equal(lower.safetyMarginMinutes, 120);
+  assert.equal(lower.scheduled, false);
+  assert.equal(maintenanceDecision({ ...source, health: 0.13 }, 12, "caution", "valve").scheduled, false);
+  assert.equal(maintenanceDecision({ ...source, health: undefined }, 12, "caution", "valve").safetyMarginMinutes, 120);
+  const run = advance({ ...begin([], "fixture"), nextInspection: 4 }, () => ({
+    valve: source, pump: validated("caution", 36),
+  }));
+  assert.deepEqual(rankMaintenance(run).map(({ event }) => [event.part, event.scheduled]),
+    [["pump", false], ["valve", true]]);
+  assert.ok(run.events.some(event => event.kind === "scheduled" && /확인 구간 1회/.test(event.message)));
 });
 
 test("C: pump recovery preserves the cooler and revalidates deferred operation", () => {

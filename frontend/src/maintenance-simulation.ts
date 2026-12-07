@@ -4,7 +4,8 @@ import { activeEpisode, buildMaintenancePlan, conditionAt, maintenanceConfig, ma
 import type { Episode } from "./maintenance-dataset";
 import type { ModelFrame, ModelReading } from "./simulation-model-feed";
 import type { InspectionReport } from "./inspection-report";
-import type { StockScenario } from "./spare-parts";
+import { defaultStockScenario, emptyStockScenario, type StockScenario } from "./spare-parts";
+import { detailSpecs } from "./component-detail";
 
 export type RunStatus = "IDLE" | "RUNNING" | "PAUSED" | "MAINTENANCE_REQUIRED" | "MAINTENANCE_VERIFYING" | "AUTO_INSPECTING" | "INSPECTION_FAILED" | "COMPLETED" | "STOPPED";
 type AlertLevel = "caution" | "risk";
@@ -13,6 +14,7 @@ export type MaintenanceAlert = {
   id: string; part: ComponentId; episode?: string; level: AlertLevel; cycle: number; at: number;
   source: number; sustained: number; acknowledged?: boolean; resolvedAt?: number; escalatedAt?: number;
   scheduled?: boolean; deadline?: number; margin?: number; decision?: string;
+  safetyMarginMinutes?: number; safetyMarginReason?: string; decisionRulLowerMinutes?: number;
   deferred?: boolean;
   origin?: "model" | "experiment" | "regular";
   initialRank?: number; initialReasons?: string[];
@@ -68,6 +70,7 @@ const units = (value: number) => value.toLocaleString("ko-KR", { maximumFraction
 export function createMaintenanceRun(id: string, seed: number, at: number, modelVersion?: string,
   episodes = buildMaintenancePlan(seed)): MaintenanceRun {
   return { id, seed, startedAt: at, status: "RUNNING", episodes, modelVersion, datasetVersion: maintenanceConfig.datasetVersion,
+    inspectionStockScenario: seed % 2 === 0 ? defaultStockScenario : emptyStockScenario,
     policyVersion: maintenanceConfig.policyVersion, baselineVersion: maintenanceConfig.baselineVersion,
     observations: [], repairs: [], alerts: [], events: [{ kind: "start", cycle: 0, at, message: "운전 시작" }],
     timing: { totalCycles: maintenanceConfig.cycles, cyclesPerDay: maintenanceConfig.cyclesPerDay,
@@ -132,17 +135,33 @@ export function maintenanceStatus(run: MaintenanceRun, index: number) {
   return incident?.level ?? observedStatus(run, currentObservation(run), index);
 }
 
-export function maintenanceDecision(reading: ModelReading | undefined, remaining: number, level: AlertLevel) {
-  if (level === "risk" || reading?.safetyStop) return { scheduled: false, deadline: undefined, margin: undefined, decision: "위험 또는 필수 정지 조건" };
+export const scheduledInspectionLabel = "점검 보류 · 정기점검 연계";
+
+export function maintenanceDecision(reading: ModelReading | undefined, remaining: number, level: AlertLevel, part?: ComponentId) {
+  const blocked = { scheduled: false, deadline: undefined, margin: undefined, safetyMarginMinutes: undefined, safetyMarginReason: undefined,
+    decisionRulLowerMinutes: undefined };
+  if (level === "risk" || reading?.safetyStop) return { ...blocked, decision: "위험 또는 필수 정지 조건" };
   const lower = reading?.rulLowerMinutes;
   const valid = reading?.rulValidated === true && reading.rulUnit === "virtual-minutes" && reading.rulLimit === "risk-entry" &&
     lower !== undefined && Number.isFinite(lower) && lower >= 0 &&
     (reading.rulMinutes === undefined || lower <= reading.rulMinutes);
-  if (!valid) return { scheduled: false, deadline: undefined, margin: undefined, decision: "검증된 위험 진입 RUL 하한이 없어 조기점검" };
-  const deadline = lower - maintenanceConfig.safetyMargin;
-  const margin = deadline - remaining;
+  if (!valid) return { ...blocked, decision: "검증된 위험 진입 RUL 하한이 없어 조기점검" };
+  const health = reading.reference?.health ?? reading.health;
+  const limits = part ? detailSpecs[part].limits : undefined;
+  if (reading.reference?.predicted === "risk" || (limits && health !== undefined && health <= limits.f))
+    return { ...blocked, decision: "상세 진단이 위험 상태 또는 F 경계를 나타내므로 조기점검" };
+  const base = operatingMinutes(maintenanceConfig.observationCycles);
+  const midpoint = limits ? (limits.p + limits.f) / 2 : undefined;
+  const weakerEvidence = midpoint === undefined || health === undefined;
+  const closeToFailure = !weakerEvidence && health < midpoint;
+  const safetyMarginMinutes = base * (weakerEvidence || closeToFailure ? 2 : 1);
+  const safetyMarginReason = weakerEvidence ? `건강지수 또는 P-F 경계 미확보 · 확인 구간 2회(${safetyMarginMinutes}분)`
+    : `건강지수 ${units(health)} · P-F 중간값 ${units(midpoint)} ${closeToFailure ? "미만" : "이상"} · 확인 구간 ${closeToFailure ? 2 : 1}회(${safetyMarginMinutes}분)`;
+  const deadline = lower - safetyMarginMinutes;
+  const margin = deadline - Math.max(0, remaining);
   const scheduled = margin > 0 && reading.continuedOperationAllowed === true;
-  return { scheduled, deadline, margin, decision: scheduled ? "보수적 RUL이 정기점검 및 안전 여유를 충족하여 운전 유지"
+  return { scheduled, deadline, margin, safetyMarginMinutes, safetyMarginReason, decisionRulLowerMinutes: lower,
+    decision: scheduled ? `${scheduledInspectionLabel}. RUL 하한이 정기점검까지 남은 시간과 안전 여유를 충족합니다.`
     : margin <= 0 ? "정기점검까지 보수적 정비 여유 부족" : "검증된 운전 유지 허용 조건 부족" };
 }
 
@@ -180,7 +199,7 @@ export function rankMaintenance(run: MaintenanceRun) {
         : `${name(peer.part)}와 비교 기준이 같아 공동 순위입니다.`
         : otherGroup ? `${name(otherGroup.part)}와의 순위에는 정비 대응 상태가 반영되었습니다.` : undefined;
       result.push({ event, rank, comparison, reasons: [
-        event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? "정기점검 연계" : "즉시 예방점검",
+        event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
         comparable ? `보수적 조치 시한 ${units(event.deadline!)}분` : "그룹 내 조치 시한 비교 근거 부족",
         `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,
         event.decision ?? "",
@@ -273,6 +292,7 @@ export function reopenMaintenanceRun(run: MaintenanceRun, at: number): Maintenan
 export function rewindMaintenanceRun(run: MaintenanceRun, at: number): MaintenanceRun {
   const fresh = createMaintenanceRun(run.id, run.seed, at, run.modelVersion, run.episodes);
   return { ...fresh, startedAt: run.startedAt, status: "PAUSED", manualPause: true, runningSince: undefined,
+    inspectionStockScenario: run.inspectionStockScenario ?? defaultStockScenario,
     referenceVersion: run.referenceVersion,
     datasetVersion: run.datasetVersion, policyVersion: run.policyVersion, baselineVersion: run.baselineVersion,
     timing: run.timing ?? fresh.timing, nextInspection: run.timing?.inspectionCycle ?? fresh.nextInspection };
@@ -324,7 +344,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     if (state === "observe" && previous !== "observe")
       events.push({ kind: "observe", part: item.id, cycle, at, message: `${item.name} 관찰 진입` });
     if (!isAlert(state) && !prior?.scheduled) continue;
-    const decision = maintenanceDecision(assessed === undefined ? undefined : reading, operatingMinutes(run.nextInspection - cycle), level);
+    const decision = maintenanceDecision(assessed === undefined ? undefined : reading, operatingMinutes(run.nextInspection - cycle), level, item.id);
     const deferred = prior?.deferred && level !== "risk";
     if (deferred) decision.scheduled = false;
     const episode = activeEpisode(run.episodes, item.id, cycle);
@@ -347,7 +367,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     }
     if (changed) events.push({ kind: level, part: item.id, cycle, at, source: row.id,
       message: `${item.name} ${level === "risk" ? "위험 경보" : "조기경보"} · ${decision.decision}` });
-    if (changed && decision.scheduled) events.push({ kind: "scheduled", part: item.id, cycle, at, message: `${item.name} 정기점검 연계` });
+    if (changed && decision.scheduled) events.push({ kind: "scheduled", part: item.id, cycle, at, message: `${item.name} ${scheduledInspectionLabel} · ${decision.safetyMarginReason}` });
     warning ||= changed;
     urgent ||= changed && level === "risk";
   }
@@ -448,7 +468,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
     if (!item.scheduled || item.resolvedAt) return item;
     const reading = after?.models[item.part];
     const level = reading?.predicted === "risk" || reading?.safetyStop ? "risk" : item.level;
-    const decision = maintenanceDecision(reading?.predicted === undefined ? undefined : reading, operatingMinutes(run.nextInspection - cycle), level);
+    const decision = maintenanceDecision(reading?.predicted === undefined ? undefined : reading, operatingMinutes(run.nextInspection - cycle), level, item.part);
     return { ...item, ...decision, level, ...(decision.scheduled ? {} : { escalatedAt: at, acknowledged: false }) };
   });
   const events: RunEvent[] = [...run.events, inspection, { kind: "recovery", part: event.part, cycle, at, message: `${name} 가상 정상 복구` }];
@@ -474,7 +494,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
     }
     const episode = activeEpisode(run.episodes, item.id, cycle);
     const episodeId = episode && !run.cleared.includes(episode.id) ? episode.id : undefined;
-    const decision = maintenanceDecision(reading, operatingMinutes(run.nextInspection - cycle), state);
+    const decision = maintenanceDecision(reading, operatingMinutes(run.nextInspection - cycle), state, item.id);
     alerts.push({ id: `${run.id}:${item.id}:recovery-${cycle}-${repairs.length}`, part: item.id, episode: episodeId,
       level: state, cycle, at, source: after.source, sustained: 1, origin: "model", ...decision });
     signal = { cycle, urgent: state === "risk" || signal?.urgent === true };
