@@ -2,6 +2,7 @@ import { isExperimentalLabelFeed, modelSource } from "./model-feed-service";
 import { useEffect, useId, useRef, useState } from "react";
 import { alertRigPath, alertSnapshot } from "./alert-rig-path";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
+import { PfEvidence } from "./PfEvidence";
 import { observationHealth } from "./simulation-model-feed";
 import { Link, useLocation } from "react-router";
 import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./monitoring";
@@ -104,6 +105,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
         <div className="maintenance-detail-body">
           <p className="sim-muted">{source} · 원본 Cycle {row ? row.id + 1 : "—"} · 가상 Cycle {snapshot.cycle}</p>
           <ModelEvidenceCharts reference={reference} />
+          <PfEvidence part={event.part} sourceCycle={snapshot.source + 1} reading={snapshot.frame?.models[event.part]} />
           <p className="sim-muted">정상 참고 범위는 전 구성품 정상·Stable Flag 0인 원본 표본의 센서별 최솟값과 최댓값입니다.</p>
           <div className="ops-table-wrap"><table className="ops-table maintenance-sensor-table">
             <thead><tr><th>센서</th><th>현재값</th><th>정상 평균</th><th>정상 범위</th><th>변화량</th><th>변화율</th><th>Z-score</th><th>표본 수</th></tr></thead>
@@ -118,9 +120,6 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
           </table></div>
           <h4>정비 의사결정</h4><p>{statusText[event.level]} · {action} · 다음 정기점검까지 {duration(operatingMinutes(remaining))}</p>
           {model?.health !== undefined && <p>모델 건강 지수 {number(model.health)}</p>}
-          {model?.rulValidated && model.rulUnit === "virtual-minutes" && model.rulLimit && model.rulLowerMinutes !== undefined && <p>
-            {model.rulMinutes !== undefined && `RUL 추정 ${number(model.rulMinutes)}분 · `}
-            검증된 하한 {number(model.rulLowerMinutes)}분 · {model.rulLimit === "risk-entry" ? "위험 진입" : "기능 고장"}</p>}
           {event.margin !== undefined && <p>보수적 정비 여유 {number(event.margin)}분</p>}
           {model?.evidence && <p>{model.evidence}</p>}
           {comparison && <><h4>우선순위 비교</h4><p>{comparison}</p></>}
@@ -142,7 +141,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
   })}
     <dialog ref={dialog} className="maintenance-defer-dialog" aria-labelledby={titleId}>
       <h3 id={titleId}>점검을 보류하시겠습니까?</h3>
-      <p>현재 이상 상태를 해소하지 않고 기본 배속으로 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생합니다.</p>
+      <p>현재 이상 상태를 해소하지 않고 선택한 배속으로 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생합니다.</p>
       <p>본 기능은 시뮬레이션 전용이며 실제 설비의 운전 안전성을 보장하지 않습니다.</p>
       <form method="dialog" className="sim-actions">
         <button className="sim-button" value="cancel" autoFocus>취소</button>
@@ -506,12 +505,13 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
       <section className="panel sim-panel">
         {controlHeader}
         <div className="sim-status"><strong>{cycle} / {maintenanceConfig.cycles} Cycle</strong>
-          <span role="status">{statusLabels[run?.status ?? "IDLE"]}</span>
+          <span role="status">{run?.status === "PAUSED" && run.riskPaused
+            ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}</span>
+          {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
           <progress aria-label="운전 진행률" max={maintenanceConfig.cycles} value={cycle} />
           <small>21일 압축 가상 운전 · 경과 {duration(operatingMinutes(cycle))} · 다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}{observation && ` · 원본 Cycle ${observation.source + 1}`}</small>
           {!previous && <small>남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
           {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
-          {!previous && controller.speedLimited && <small>점검 알림 활성 · 기본 1배속</small>}
         </div>
         {!previous && <div className="sim-actions v3-controls">
           {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
@@ -523,7 +523,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
           <button className="sim-button" disabled={current?.status !== "PAUSED" || controller.modelUnavailable} onClick={controller.step}>1 Cycle 진행</button>
           <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("현재 운전을 0 Cycle로 되돌리시겠습니까?")) controller.reset(); }}>초기화</button>
           <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("운전을 종료하고 실행 결과를 저장하시겠습니까?")) controller.stop(); }}>종료</button>
-          <label className="analysis-select">재생 배속 <select value={controller.rate} disabled={controller.speedLimited} onChange={event => controller.setRate(Number(event.target.value))}>
+          <label className="analysis-select">재생 배속 <select value={controller.rate} onChange={event => controller.setRate(Number(event.target.value))}>
             {maintenanceConfig.speeds.map(({ rate, label }) => <option key={rate} value={rate}>{label}</option>)}
           </select></label>
           <button className="sim-button" aria-pressed={controller.muted} onClick={controller.setMuted}>경보음 {controller.muted ? "음소거 해제" : "음소거"}</button>

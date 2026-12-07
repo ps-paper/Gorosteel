@@ -15,7 +15,7 @@ export type MaintenanceAlert = {
   origin?: "model" | "experiment" | "regular";
   initialRank?: number; initialReasons?: string[];
 };
-type EventKind = "regular" | "regular-complete" | "scheduled" | "deferred" | "start" | "observe" | "caution" | "risk" | "pause" | "inspection" | "recovery" | "retry" | "resume" | "end";
+type EventKind = "regular" | "regular-complete" | "scheduled" | "deferred" | "start" | "observe" | "caution" | "risk" | "pause" | "replay-pause" | "inspection" | "recovery" | "retry" | "resume" | "end";
 type RunEvent = { kind: EventKind; cycle: number; at: number; part?: ComponentId; source?: number; message: string };
 export type Repair = { alertId: string; before: Observation; after?: Observation; result: "confirmed" | "abnormal" | "unverified" | "unavailable"; at: number; note?: string; rank?: number; comparison?: string; decision?: string };
 export type AutomaticInspection = {
@@ -35,7 +35,7 @@ export type MaintenanceRun = {
   referenceVersion?: string;
   observations: Observation[]; repairs: Repair[]; alerts: MaintenanceAlert[]; events: RunEvent[];
   deferrals?: Deferral[];
-  cleared: string[]; manualPause: boolean; verifying?: string; verificationNote?: string; issue?: string; finishedAt?: number;
+  cleared: string[]; manualPause: boolean; riskPaused?: boolean; verifying?: string; verificationNote?: string; issue?: string; finishedAt?: number;
   timing?: { totalCycles: number; cyclesPerDay: number; minutesPerCycle: number; inspectionCycle?: number };
   stoppedFrom?: RunStatus;
   nextInspection: number; automaticInspection?: AutomaticInspection;
@@ -195,7 +195,7 @@ function resumeAfterInspection(run: MaintenanceRun, at: number): MaintenanceRun 
   return { ...next, status: run.manualPause ? "PAUSED" : "RUNNING", runningSince: run.manualPause ? undefined : at,
     events: [...run.events, { kind: "resume", cycle: cycleOf(run), at,
       message: activeMaintenanceAlerts(run).length
-        ? "점검 알림 유지 · 기본 1배속 운전 재개 가능" : "운전 재개 가능" }] };
+        ? "점검 알림 유지 · 운전 재개 가능" : "운전 재개 가능" }] };
 }
 
 export function retryAutomaticInspection(run: MaintenanceRun, at: number): MaintenanceRun {
@@ -276,14 +276,21 @@ export function rewindMaintenanceRun(run: MaintenanceRun, at: number): Maintenan
 
 export function setMaintenancePaused(run: MaintenanceRun, paused: boolean, at: number): MaintenanceRun {
   if (run.status === "MAINTENANCE_REQUIRED" && !run.issue) {
-    return resumeAfterInspection({ ...run, manualPause: paused }, at);
+    return resumeAfterInspection({ ...run, manualPause: paused, riskPaused: paused && run.riskPaused }, at);
   }
   if (terminal(run) || run.manualPause === paused) return run;
   const waiting = run.status === "MAINTENANCE_REQUIRED" || run.status === "MAINTENANCE_VERIFYING" || run.status === "AUTO_INSPECTING" || run.status === "INSPECTION_FAILED";
   return { ...run, status: waiting ? run.status : paused ? "PAUSED" : "RUNNING", manualPause: paused,
+    riskPaused: paused && run.riskPaused,
     pureMs: runtimeAt(run, at), runningSince: waiting || paused ? undefined : at,
     events: [...run.events, { kind: paused ? "pause" : "resume", cycle: cycleOf(run), at,
-      message: paused ? "사용자 일시정지" : waiting ? "점검 완료 후 자동 재개 예약" : "운전 재개" }] };
+      message: paused ? "사용자 일시정지" : waiting ? "점검 완료 후 자동 재개 예약" : run.riskPaused ? "시뮬레이터 재생 재개" : "운전 재개" }] };
+}
+
+function markRiskPause(run: MaintenanceRun, at: number) {
+  run.manualPause = true;
+  run.riskPaused = true;
+  run.events.push({ kind: "replay-pause", cycle: cycleOf(run), at, message: "위험 경보 · 시뮬레이터 자동 일시정지" });
 }
 
 function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step: boolean, observations: Observation[]): MaintenanceRun {
@@ -350,7 +357,11 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
       ? { ...entry, cautionCycles: entry.cautionCycles + 1 } : entry;
   });
   const next: MaintenanceRun = { ...run, observations, alerts, events, modelLookupMs, deferrals };
-  if (warning || regular) next.signal = regular && !urgent ? { cycle, urgent, routine: true } : { cycle, urgent };
+  if (warning || regular) next.signal = regular && !warning ? { cycle, urgent, routine: true } : { cycle, urgent };
+  if (urgent) {
+    next.status = "PAUSED";
+    markRiskPause(next, at);
+  }
   if (regular) {
     next.status = "AUTO_INSPECTING";
     next.automaticInspection = { cycle, startedAt: at, before: frame, restored: [], checked: [],
@@ -363,7 +374,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
       if (event.cycle === cycle) alerts[i] = { ...event, initialRank: rank, initialReasons: reasons };
     }
   }
-  if (cycle === maintenanceConfig.cycles) return finishMaintenanceRun(next, at, false);
+  if (cycle === maintenanceConfig.cycles && !urgent) return finishMaintenanceRun(next, at, false);
   return next;
 }
 
@@ -372,8 +383,8 @@ export function advanceMaintenanceBatch(run: MaintenanceRun, count: number, at: 
   const initial = run;
   const observations = [...run.observations];
   for (let index = 0; index < count && run.status === "RUNNING"; index++) {
-    if (accelerated && run.alerts.some(alert => alert.resolvedAt === undefined)) break;
     run = advanceCycle(run, at, lookup, false, observations);
+    if (accelerated && run.signal !== initial.signal) break;
   }
   return recordRuntime(initial, run, at);
 }
@@ -419,12 +430,14 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
     const escalation = diagnosis === "risk" && event.level === "caution";
     const events: RunEvent[] = [...run.events, inspection, { kind: "retry", part: event.part, cycle, at, message: `${name} · ${issue}` }];
     if (escalation) events.push({ kind: "risk", part: event.part, cycle, at, source: after?.source, message: `${name} 복구 검증 중 위험 감지 · 경보 승격` });
-    return { ...run, status: "MAINTENANCE_REQUIRED", verifying: undefined, verificationNote: undefined, issue, repairs, events,
+    const failed: MaintenanceRun = { ...run, status: "MAINTENANCE_REQUIRED", verifying: undefined, verificationNote: undefined, issue, repairs, events,
       deferrals: run.deferrals?.map(entry => entry.alertId === event.id && after
         ? { ...entry, repairedAt: at, riskAt: entry.riskAt ?? (escalation ? after : undefined) } : entry),
       signal: escalation ? { cycle, urgent: true } : run.signal,
       alerts: run.alerts.map(item => item.id === event.id
         ? { ...item, deferred: false, ...(escalation ? { level: "risk", escalatedAt: at, acknowledged: false } : {}) } : item) };
+    if (escalation) markRiskPause(failed, at);
+    return failed;
   }
   const alerts = run.alerts.map(item => {
     if (item.id === event.id) return { ...item, deferred: false, resolvedAt: at, acknowledged: true };
@@ -463,7 +476,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
     signal = { cycle, urgent: state === "risk" || signal?.urgent === true };
     events.push({ kind: state, part: item.id, cycle, at, message: `${item.name} 복구 후 재평가 · ${decision.decision}` });
   }
-  return resumeAfterInspection({ ...run, status: "MAINTENANCE_REQUIRED", verifying: undefined, issue: undefined,
+  const restored: MaintenanceRun = { ...run, status: "MAINTENANCE_REQUIRED", verifying: undefined, issue: undefined,
     deferrals: run.deferrals?.map(entry => {
       if (entry.recovery || !after) return entry;
       if (entry.alertId === event.id) return { ...entry, repairedAt: at, recovery: { kind: "manual", at, frame: after } };
@@ -471,5 +484,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
         ? { ...entry, riskAt: after } : entry;
     }),
     alerts, repairs, events, signal, verificationNote: undefined, cleared: event.episode ? [...run.cleared, event.episode] : run.cleared,
-  }, at);
+  };
+  if (events.slice(run.events.length).some(event => event.kind === "risk")) markRiskPause(restored, at);
+  return resumeAfterInspection(restored, at);
 }
