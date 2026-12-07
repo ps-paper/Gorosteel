@@ -1,0 +1,530 @@
+{
+  "source_commit": "b282fa88cabe2ae966bf0bf27a5fe3b60520281c",
+  "n_cycles": 2205,
+  "n_features": 415,
+  "baseline": [
+    {
+      "run": "D8_baseline",
+      "part": "cooler",
+      "feature_count": 415,
+      "R2": 0.98335,
+      "MAE": 0.03106,
+      "first_block": {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.0,
+        "MAE": 0.0595
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "cooler_conditions": [
+            3
+          ],
+          "n": 441,
+          "R2": 0.0,
+          "MAE": 0.0595
+        },
+        {
+          "fold": 2,
+          "cooler_conditions": [
+            3,
+            20
+          ],
+          "n": 441,
+          "R2": 0.76188,
+          "MAE": 0.03073
+        },
+        {
+          "fold": 3,
+          "cooler_conditions": [
+            20
+          ],
+          "n": 441,
+          "R2": -1.06464506753806e+30,
+          "MAE": 0.02275
+        },
+        {
+          "fold": 4,
+          "cooler_conditions": [
+            20,
+            100
+          ],
+          "n": 441,
+          "R2": 0.97088,
+          "MAE": 0.02135
+        },
+        {
+          "fold": 5,
+          "cooler_conditions": [
+            100
+          ],
+          "n": 441,
+          "R2": 0.0,
+          "MAE": 0.02095
+        }
+      ]
+    },
+    {
+      "run": "D8_baseline",
+      "part": "valve",
+      "feature_count": 415,
+      "R2": 0.99384,
+      "MAE": 0.00501,
+      "first_block": {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.9998,
+        "MAE": 0.00118
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "cooler_conditions": [
+            3
+          ],
+          "n": 441,
+          "R2": 0.9998,
+          "MAE": 0.00118
+        },
+        {
+          "fold": 2,
+          "cooler_conditions": [
+            3,
+            20
+          ],
+          "n": 441,
+          "R2": 0.96872,
+          "MAE": 0.02149
+        },
+        {
+          "fold": 3,
+          "cooler_conditions": [
+            20
+          ],
+          "n": 441,
+          "R2": 0.99996,
+          "MAE": 0.00047
+        },
+        {
+          "fold": 4,
+          "cooler_conditions": [
+            20,
+            100
+          ],
+          "n": 441,
+          "R2": 1.0,
+          "MAE": 0.0
+        },
+        {
+          "fold": 5,
+          "cooler_conditions": [
+            100
+          ],
+          "n": 441,
+          "R2": 0.99866,
+          "MAE": 0.00191
+        }
+      ]
+    },
+    {
+      "run": "D8_baseline",
+      "part": "pump",
+      "feature_count": 415,
+      "R2": 0.95648,
+      "MAE": 0.02551,
+      "first_block": {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.94901,
+        "MAE": 0.02116
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "cooler_conditions": [
+            3
+          ],
+          "n": 441,
+          "R2": 0.94901,
+          "MAE": 0.02116
+        },
+        {
+          "fold": 2,
+          "cooler_conditions": [
+            3,
+            20
+          ],
+          "n": 441,
+          "R2": 0.87806,
+          "MAE": 0.05654
+        },
+        {
+          "fold": 3,
+          "cooler_conditions": [
+            20
+          ],
+          "n": 441,
+          "R2": 0.9899,
+          "MAE": 0.00934
+        },
+        {
+          "fold": 4,
+          "cooler_conditions": [
+            20,
+            100
+          ],
+          "n": 441,
+          "R2": 0.95011,
+          "MAE": 0.03743
+        },
+        {
+          "fold": 5,
+          "cooler_conditions": [
+            100
+          ],
+          "n": 441,
+          "R2": 0.99936,
+          "MAE": 0.0031
+        }
+      ]
+    },
+    {
+      "run": "D8_baseline",
+      "part": "acc",
+      "feature_count": 415,
+      "R2": 0.6903,
+      "MAE": 0.15176,
+      "first_block": {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": -6.09447,
+        "MAE": 0.32605
+      },
+      "folds": [
+        {
+          "fold": 1,
+          "cooler_conditions": [
+            3
+          ],
+          "n": 441,
+          "R2": -6.09447,
+          "MAE": 0.32605
+        },
+        {
+          "fold": 2,
+          "cooler_conditions": [
+            3,
+            20
+          ],
+          "n": 441,
+          "R2": 0.54021,
+          "MAE": 0.0827
+        },
+        {
+          "fold": 3,
+          "cooler_conditions": [
+            20
+          ],
+          "n": 441,
+          "R2": 0.9276,
+          "MAE": 0.08052
+        },
+        {
+          "fold": 4,
+          "cooler_conditions": [
+            20,
+            100
+          ],
+          "n": 441,
+          "R2": 0.90627,
+          "MAE": 0.09178
+        },
+        {
+          "fold": 5,
+          "cooler_conditions": [
+            100
+          ],
+          "n": 441,
+          "R2": 0.60292,
+          "MAE": 0.17774
+        }
+      ]
+    }
+  ],
+  "acc_nested": {
+    "overall": {
+      "R2": 0.69585,
+      "MAE": 0.15116
+    },
+    "choices": [
+      {
+        "fold": 1,
+        "chosen": {
+          "candidate": "D8_delta_Ridge_10_standard",
+          "R2": -152.51213,
+          "MAE": 1.49292
+        },
+        "inner_candidates": [
+          {
+            "candidate": "D8_Ridge_1_standard",
+            "R2": -224.25227,
+            "MAE": 1.79229
+          },
+          {
+            "candidate": "D8_Ridge_10_standard",
+            "R2": -167.43792,
+            "MAE": 1.55908
+          },
+          {
+            "candidate": "D8_Ridge_1_minmax",
+            "R2": -189.99662,
+            "MAE": 1.6669
+          },
+          {
+            "candidate": "D8_delta_Ridge_1_standard",
+            "R2": -185.58857,
+            "MAE": 1.64022
+          },
+          {
+            "candidate": "D8_delta_Ridge_10_standard",
+            "R2": -152.51213,
+            "MAE": 1.49292
+          }
+        ],
+        "outer": {
+          "R2": -6.04906,
+          "MAE": 0.34605
+        },
+        "cooler_conditions": [
+          3
+        ]
+      },
+      {
+        "fold": 2,
+        "chosen": {
+          "candidate": "D8_delta_Ridge_10_standard",
+          "R2": -47.33768,
+          "MAE": 0.74117
+        },
+        "inner_candidates": [
+          {
+            "candidate": "D8_Ridge_1_standard",
+            "R2": -70.57796,
+            "MAE": 0.85855
+          },
+          {
+            "candidate": "D8_Ridge_10_standard",
+            "R2": -51.85414,
+            "MAE": 0.76345
+          },
+          {
+            "candidate": "D8_Ridge_1_minmax",
+            "R2": -58.35648,
+            "MAE": 0.79765
+          },
+          {
+            "candidate": "D8_delta_Ridge_1_standard",
+            "R2": -58.16229,
+            "MAE": 0.79622
+          },
+          {
+            "candidate": "D8_delta_Ridge_10_standard",
+            "R2": -47.33768,
+            "MAE": 0.74117
+          }
+        ],
+        "outer": {
+          "R2": 0.6991,
+          "MAE": 0.06411
+        },
+        "cooler_conditions": [
+          3,
+          20
+        ]
+      },
+      {
+        "fold": 3,
+        "chosen": {
+          "candidate": "D8_Ridge_10_standard",
+          "R2": -0.10283,
+          "MAE": 0.2709
+        },
+        "inner_candidates": [
+          {
+            "candidate": "D8_Ridge_1_standard",
+            "R2": -0.46038,
+            "MAE": 0.29842
+          },
+          {
+            "candidate": "D8_Ridge_10_standard",
+            "R2": -0.10283,
+            "MAE": 0.2709
+          },
+          {
+            "candidate": "D8_Ridge_1_minmax",
+            "R2": -0.379,
+            "MAE": 0.3055
+          },
+          {
+            "candidate": "D8_delta_Ridge_1_standard",
+            "R2": -0.50124,
+            "MAE": 0.30245
+          },
+          {
+            "candidate": "D8_delta_Ridge_10_standard",
+            "R2": -0.11748,
+            "MAE": 0.27345
+          }
+        ],
+        "outer": {
+          "R2": 0.93511,
+          "MAE": 0.07336
+        },
+        "cooler_conditions": [
+          20
+        ]
+      },
+      {
+        "fold": 4,
+        "chosen": {
+          "candidate": "D8_Ridge_10_standard",
+          "R2": 0.36656,
+          "MAE": 0.22648
+        },
+        "inner_candidates": [
+          {
+            "candidate": "D8_Ridge_1_standard",
+            "R2": 0.31471,
+            "MAE": 0.24145
+          },
+          {
+            "candidate": "D8_Ridge_10_standard",
+            "R2": 0.36656,
+            "MAE": 0.22648
+          },
+          {
+            "candidate": "D8_Ridge_1_minmax",
+            "R2": 0.24439,
+            "MAE": 0.24965
+          },
+          {
+            "candidate": "D8_delta_Ridge_1_standard",
+            "R2": 0.28769,
+            "MAE": 0.24656
+          },
+          {
+            "candidate": "D8_delta_Ridge_10_standard",
+            "R2": 0.36412,
+            "MAE": 0.22743
+          }
+        ],
+        "outer": {
+          "R2": 0.88919,
+          "MAE": 0.09705
+        },
+        "cooler_conditions": [
+          20,
+          100
+        ]
+      },
+      {
+        "fold": 5,
+        "chosen": {
+          "candidate": "D8_delta_Ridge_10_standard",
+          "R2": 0.46461,
+          "MAE": 0.21758
+        },
+        "inner_candidates": [
+          {
+            "candidate": "D8_Ridge_1_standard",
+            "R2": 0.4045,
+            "MAE": 0.22603
+          },
+          {
+            "candidate": "D8_Ridge_10_standard",
+            "R2": 0.46025,
+            "MAE": 0.21787
+          },
+          {
+            "candidate": "D8_Ridge_1_minmax",
+            "R2": 0.3263,
+            "MAE": 0.24472
+          },
+          {
+            "candidate": "D8_delta_Ridge_1_standard",
+            "R2": 0.39149,
+            "MAE": 0.22844
+          },
+          {
+            "candidate": "D8_delta_Ridge_10_standard",
+            "R2": 0.46461,
+            "MAE": 0.21758
+          }
+        ],
+        "outer": {
+          "R2": 0.61328,
+          "MAE": 0.17522
+        },
+        "cooler_conditions": [
+          100
+        ]
+      }
+    ],
+    "first_block": {
+      "R2": -6.04906,
+      "MAE": 0.34605
+    },
+    "by_cooler": [
+      {
+        "cooler_pct": 3,
+        "n": 732,
+        "baseline": {
+          "R2": 0.26331,
+          "MAE": 0.23473
+        },
+        "nested": {
+          "R2": 0.28165,
+          "MAE": 0.2394
+        }
+      },
+      {
+        "cooler_pct": 20,
+        "n": 732,
+        "baseline": {
+          "R2": 0.95235,
+          "MAE": 0.06963
+        },
+        "nested": {
+          "R2": 0.95969,
+          "MAE": 0.06147
+        }
+      },
+      {
+        "cooler_pct": 100,
+        "n": 741,
+        "baseline": {
+          "R2": 0.78417,
+          "MAE": 0.15093
+        },
+        "nested": {
+          "R2": 0.7761,
+          "MAE": 0.15259
+        }
+      }
+    ]
+  },
+  "caveat": "Contiguous held-out folds, not forward-only. Tested candidate set was designed here and must not be called final or independent test."
+}
