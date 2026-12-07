@@ -53,7 +53,7 @@ GET /api/rigs/HYD-01/model-feed
 }
 ```
 
-`sourceCycle`은 화면의 1~2205번이며 CSV의 `cycle` 값 0~2204에 1을 더한 것이다. `predicted`는 `normal`(정상), `observe`(관찰), `caution`(주의), `risk`(위험) 중 하나다. `version=uci-label-v0`와 `evidence`는 실험 라벨 기반임을 표시한다. 현재 응답에는 예측 확률, 건강 점수, RUL 값이 없다.
+`sourceCycle`은 화면의 1~2205번이며 CSV의 `cycle` 값 0~2204에 1을 더한 것이다. `predicted`는 `normal`(정상), `observe`(관찰), `caution`(주의), `risk`(위험) 중 하나다. `version=uci-label-v0`와 `evidence`는 실험 라벨 기반임을 표시한다. 현재 응답에는 예측 확률이 없다. `ml/models/uci-lda-health.json`이 있으면 건강 점수는 `reference.health`에, RUL은 구성품 바로 아래 `rulCycles`·`rulLowerCycles`·`rulMinutes`·`rulLowerMinutes`·`rulUnit`·`rulLimit`·`rulValidated`·`continuedOperationAllowed`에 들어간다(펌프·밸브만 `rulValidated: true`, 냉각기·축압기는 `false`이고 값 없음). 산출 방법은 `ml/experiments/round2/rul/README.md`.
 
 | 오류 | 조건 | 응답 |
 | --- | --- | --- |
@@ -155,4 +155,4 @@ Content-Type: application/json
 
 ## 아직 구현하지 않은 초안
 
-`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열), `GET /api/cycles/{cycle}/rul`(잔여 수명), `GET /api/cycles/{cycle}/pf`(P-F 시점), `GET /api/reports/fortnightly`(2주 리포트)는 현재 FastAPI에 없다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
+`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열), `GET /api/cycles/{cycle}/rul`(잔여 수명, 현재는 model-feed에 포함), `GET /api/cycles/{cycle}/pf`(P-F 시점, 현재는 정적 파일 `ml/experiments/round2/rul/results/pf_curves.json`), `GET /api/reports/fortnightly`(2주 리포트)는 현재 FastAPI에 없다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
