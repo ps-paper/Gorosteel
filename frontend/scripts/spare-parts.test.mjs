@@ -6,6 +6,12 @@ import test from "node:test";
 
 const data = JSON.parse(readFileSync(new URL("../src/spare-parts-virtual.json", import.meta.url), "utf8"));
 const parts = new Map(data.parts.map(part => [part.partId, part]));
+const scenarios = new Map(data.scenarios.map(scenario => [scenario.id, scenario]));
+const partIn = (partId, scenarioId) => {
+  const part = parts.get(partId);
+  const override = scenarios.get(scenarioId).overrides[partId] ?? {};
+  return { ...part, stock: { ...part.stock, ...override } };
+};
 const components = ["cooler", "valve", "pump", "accumulator"];
 const severities = ["normal", "observe", "caution", "risk"];
 
@@ -46,7 +52,7 @@ test("규칙의 부품·상태·후보가 모두 유효하다 (FR-35)", () => {
 test("손 계산 정답과 계산식 결과가 같다 (FR-33, FR-34)", () => {
   assert.ok(data.checks.length >= 7);
   for (const check of data.checks) {
-    const result = prepare(parts.get(check.partId), check.required, check.inspectionInDays);
+    const result = prepare(partIn(check.partId, check.scenario), check.required, check.inspectionInDays);
     for (const key of ["shortage", "orderSlackDays", "prepDeadlineInDays", "method", "estimatedCostKrw"])
       assert.equal(result[key], check[key], `${check.partId}.${key}`);
   }
@@ -56,4 +62,14 @@ test("손 계산 정답과 계산식 결과가 같다 (FR-33, FR-34)", () => {
 test("요구사항 대표 예시: 펌프, 점검 8일, 납기 5일, 재고 0 → 부족 1, 여유 3일, 발주", () => {
   const result = prepare(parts.get("pump-repair-kit"), 1, 8);
   assert.deepEqual([result.shortage, result.orderSlackDays, result.method], [1, 3, "order"]);
+});
+
+test("사전 확보 시나리오: 펌프·밸브 주요 예비품 1세트 → 즉시 예약", () => {
+  for (const [partId, override] of Object.entries(scenarios.get("prestock-1").overrides)) {
+    assert.equal(parts.get(partId).prestockRecommended, true, partId);
+    assert.equal(prepare(partIn(partId, "prestock-1"), 1, 8).method, "reserve", partId);
+    assert.ok(override.available >= 1);
+  }
+  for (const part of data.parts.filter(part => part.partId.startsWith("accumulator") || part.partId === "oil-cooler"))
+    assert.equal(part.prestockRecommended, false, "검증된 RUL이 없는 부품은 정기점검 기준");
 });
