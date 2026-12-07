@@ -4,6 +4,8 @@
 - 방법: MSTL(주기 41, 133사이클). 주기는 실험 설계에서 부품 상태를 바꾼 간격
   (펌프 41사이클, 축압기 133사이클)이며 주기도(periodogram) 상위 주기와도 일치한다.
 - 출력: results/ts_decompose.png, results/ts_decompose.json
+- 실행: 저장소 루트에서 `pip install -r ml/requirements.txt` (statsmodels 포함) 후
+  `python ml/experiments/round2/timeseries/ts_decompose.py` (data/raw 또는 soa/cache 필요, 약 1분)
 """
 import json
 import sys
