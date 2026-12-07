@@ -118,18 +118,21 @@ export function DashboardOverview({
         </div>
         <section className="ops-metrics ops-component-metrics" aria-labelledby="ops-component-title">
           <h2 id="ops-component-title">구성품별 상태 모니터링</h2>
-          {selectedRig ? selectedRig.components.map(item => (
-            <button type="button" key={item.id}
+          {selectedRig ? selectedRig.components.map(item => {
+            const reading = run ? currentObservation(run)?.models[item.id] : undefined;
+            return <button type="button" key={item.id}
               className={`ops-metric ops-component-metric ${item.severity}`}
               aria-pressed={item.id === trendComponent}
               disabled={showingHistory}
               onClick={() => onDetail(item.id)}>
               <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>
               <StatusBadge severity={item.severity} />
+              {reading?.held ? <small className="ops-metric-note">판정 보류 · 냉각기 먼저</small>
+                : reading?.lowConfidence ? <small className="ops-metric-note">신뢰도 낮음·참고</small> : null}
               <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
-              <span className="ops-metric-detail">{item.metric} · {item.description}</span>
-            </button>
-          )) : equipment.map(item => <div key={item.id} className="ops-metric">
+              <span className="ops-metric-detail">{reading?.labelSeverity ? "실험 정답 · " : ""}{item.metric} · {item.description}</span>
+            </button>;
+          }) : equipment.map(item => <div key={item.id} className="ops-metric">
             <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>
             <span className="ops-metric-detail">미평가</span>
           </div>)}

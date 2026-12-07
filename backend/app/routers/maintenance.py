@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from pydantic import ValidationError
 
 from app.db import maintenance_connection
+from app.services.diagnosis_store import store_run_diagnoses
 from app.schemas.maintenance import MaintenanceNote, NoteInput, RunColumns, RunSummary
 
 router = APIRouter(prefix="/maintenance-runs", tags=["maintenance"])
@@ -41,6 +42,7 @@ def create_run(payload: dict[str, Any]) -> RunColumns:
         )
         if cursor.rowcount == 0:
             raise HTTPException(status_code=409, detail="Maintenance run already exists")
+        store_run_diagnoses(connection, columns.id, payload, columns.updatedAt)
     return columns
 
 
@@ -93,6 +95,7 @@ def update_run(run_id: str, payload: dict[str, Any]) -> RunColumns:
         )
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Maintenance run not found")
+        store_run_diagnoses(connection, run_id, payload, columns.updatedAt)
     return columns
 
 

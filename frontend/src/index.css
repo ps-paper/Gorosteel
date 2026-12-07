@@ -2152,6 +2152,7 @@
 .ops-component-metric .ops-metric-label { font-size: 13px; }
 .ops-component-metric .ops-metric-value { margin-top: 0; }
 .ops-component-metric .ops-metric-detail { font-size: 11px; }
+.ops-metric-note { display: block; margin-top: 2px; font-size: 11px; color: #92400e; }
 .component-trend-tabs {
   display: flex;
   flex-wrap: wrap;

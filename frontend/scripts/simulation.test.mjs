@@ -172,7 +172,8 @@ test("seek uses the shared position and preserves recorded grades without emitti
     assert.equal(current.activeAlerts, 0);
     assert.equal(Boolean(frame.level === "risk"), expected.length > 0);
   }
-  assert.deepEqual([...levels].sort(), ["caution", "normal", "risk"]);
+  // Decision D15: four grades, so valve 90% and accumulator 115 bar replay as observe.
+  assert.deepEqual([...levels].sort(), ["caution", "normal", "observe", "risk"]);
   assert.ok(full.frames.some(frame => activeRiskIncidents(frame.cycle).length > 1));
   const events = visibleEvents(full);
   assert.deepEqual(events, []);

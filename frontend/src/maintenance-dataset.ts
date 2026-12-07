@@ -7,25 +7,30 @@ import type { ComponentId } from "./monitoring";
 import { replayCycles } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 
+// Time assumption (decision D13, 12/7): one virtual Cycle = one day, i.e. one representative 60-second
+// measurement per day. The original UCI cycle is still 60 seconds; screens label day values as virtual.
 export const maintenanceConfig = {
-  cycles: 2_520,
-  cyclesPerDay: 120,
-  minutesPerCycle: 12,
-  inspectionInterval: 1_680,
+  cycles: 90,
+  cyclesPerDay: 1,
+  minutesPerCycle: 1_440,
+  inspectionInterval: 14,
   safetyMargin: 2_880,
   speeds: [
     { rate: 1, label: "기본" },
-    { rate: 30, label: "2배속" },
-    { rate: 60, label: "3배속" },
+    { rate: 2, label: "2배속" },
+    { rate: 4, label: "4배속" },
   ],
   basePlaybackIntervalMs: 1000,
   observationCycles: 5,
   economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
-  policyVersion: "v7.0",
+  policyVersion: "v8.0",
   baselineVersion: "all-normal-stable-min-max-v1",
   weights: [0, 15, 35, 35, 15],
   simultaneousChance: 0.3,
   datasetVersion: "uci-447-replay-v1",
+  // Stage lengths of the UCI experiment, which are also the P-F intervals in the RUL results:
+  // pump leakage 1 lasts 41 cycles; valve 90% and 80% last 10 cycles each.
+  progression: { pumpCautionToRisk: 41, valveObserveToCaution: 10, valveCautionToRisk: 10 },
 } as const;
 
 export const operatingMinutes = (cycles: number) => cycles * maintenanceConfig.minutesPerCycle;
@@ -33,8 +38,7 @@ export const cycleIntervalMs = (speed: number) => maintenanceConfig.basePlayback
 
 export const normalLabels = equipment.map(item => item.baseline);
 export function maintenanceExperimentStatus(item: (typeof equipment)[number], label: number) {
-  return (item.id === "valve" || item.id === "accumulator") && label === item.caution
-    ? "observe" : classify(item, label);
+  return classify(item, label);
 }
 
 const groupKey = (labels: readonly number[]) => labels.slice(0, equipment.length).join("/");
@@ -172,13 +176,18 @@ export function buildMaintenancePlan(seed: number) {
     const shared = episodes.length > 0 && random() < maintenanceConfig.simultaneousChance;
     const observes = part === "valve" || part === "accumulator";
     const observationWindow = maintenanceConfig.observationCycles;
+    const { pumpCautionToRisk, valveObserveToCaution, valveCautionToRisk } = maintenanceConfig.progression;
     const caution = shared ? episodes[between(0, episodes.length - 1)].caution
-      : between(observationWindow * 2 + 1, maintenanceConfig.cycles - observationWindow);
+      : between(Math.max(observationWindow * 2, valveObserveToCaution) + 1, maintenanceConfig.cycles - observationWindow);
     const latestRisk = maintenanceConfig.cycles - 1;
-    const risk = caution + observationWindow <= latestRisk && random() < 0.35
-      ? between(caution + observationWindow, latestRisk) : undefined;
-    episodes.push({ id: `${part}-1`, part, caution, risk,
-      observation: observes ? between(Math.max(1, caution - observationWindow * 2), caution - observationWindow) : undefined });
+    // Pump and valve follow the experiment's stage lengths so the RUL countdown matches the run.
+    // Cooler and accumulator have no validated RUL and keep the earlier random progression.
+    const planned = part === "pump" ? caution + pumpCautionToRisk : part === "valve" ? caution + valveCautionToRisk
+      : caution + observationWindow <= latestRisk && random() < 0.35 ? between(caution + observationWindow, latestRisk) : undefined;
+    const risk = planned !== undefined && planned <= latestRisk ? planned : undefined;
+    const observation = part === "valve" ? caution - valveObserveToCaution
+      : observes ? between(Math.max(1, caution - observationWindow * 2), caution - observationWindow) : undefined;
+    episodes.push({ id: `${part}-1`, part, caution, risk, observation });
   }
   return episodes;
 }

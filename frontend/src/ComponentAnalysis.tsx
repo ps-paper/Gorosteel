@@ -10,7 +10,7 @@ import { getRigCycle } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 
 type Cohorts = ReturnType<typeof componentCohorts>;
-const severities = ["normal", "caution", "risk"] as const;
+const severities = ["normal", "observe", "caution", "risk"] as const;
 
 function SensorSelect({ ids, value, onChange, label }: {
   ids: Indicator[];
@@ -57,7 +57,8 @@ function StatusDistribution({ rows, cohorts, metric }: {
   metric: Indicator;
 }) {
   const { item, index } = cohorts;
-  const groups = severities.map(severity => ({
+  const levels = item.id === "valve" || item.id === "accumulator" ? severities : severities.filter(level => level !== "observe");
+  const groups = levels.map(severity => ({
     severity,
     stats: summarize(rows.filter(row => classify(item, row.labels[index]) === severity)
       .map(row => row.features[metric])),
@@ -70,7 +71,7 @@ function StatusDistribution({ rows, cohorts, metric }: {
     <section className="panel ops-panel" aria-label="상태별 센서 분포">
       <h3>상태별 센서 분포 · {metric}</h3>
       <p className="ops-panel-footnote">상자는 제1~제3사분위수, 내부 선은 중앙값, 점은 평균, 수염은 최솟값과 최댓값입니다.</p>
-      {bounds.length > 0 && <svg viewBox="0 0 550 136" className="analysis-plot" role="img" aria-label={`${metric} 정상·주의·위험 분포`}>
+      {bounds.length > 0 && <svg viewBox={`0 0 550 ${28 + 36 * groups.length}`} className="analysis-plot" role="img" aria-label={`${metric} 상태별 분포`}>
         {groups.map(({ severity, stats }, i) => {
           const y = 21 + 36 * i;
           const color = severityColors[severity];
@@ -85,8 +86,8 @@ function StatusDistribution({ rows, cohorts, metric }: {
             </> : <text x="86" y={y + 4}>표본 없음</text>}
           </g>;
         })}
-        <text x="86" y="131">{formatIndicator(metric, low)}</text>
-        {high !== low && <text x="518" y="131" textAnchor="end">{formatIndicator(metric, high)}</text>}
+        <text x="86" y={23 + 36 * groups.length}>{formatIndicator(metric, low)}</text>
+        {high !== low && <text x="518" y={23 + 36 * groups.length} textAnchor="end">{formatIndicator(metric, high)}</text>}
       </svg>}
       <div className="analysis-table-scroll" role="region" aria-label="상태별 분포 통계" tabIndex={0}>
         <table className="ops-table analysis-table">

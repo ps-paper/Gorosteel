@@ -329,8 +329,8 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
           <section className="model-evidence-panel"><h3>운전 유지 판단</h3>
             <p>{evidence.decision || "운전 판단 미확보"}</p>
             <p>검증된 위험 진입 하한 {evidence.frame?.models[alert.part]?.rulValidated === true &&
-              evidence.frame.models[alert.part]?.rulLimit === "risk-entry" ? number(evidence.frame.models[alert.part]?.rulLowerMinutes) + " 분" : "미확보"}</p>
-            <p>안전 여유 {number(maintenanceConfig.safetyMargin / 1440)}일 · 정비 여유 {evidence.margin === undefined ? "미확보" : number(evidence.margin) + " 분"}</p>
+              evidence.frame.models[alert.part]?.rulLimit === "risk-entry" ? number((evidence.frame.models[alert.part]?.rulLowerMinutes ?? 0) / 1440) + "일" : "미확보"}</p>
+            <p>안전 여유 {number(maintenanceConfig.safetyMargin / 1440)}일 · 정비 여유 {evidence.margin === undefined ? "미확보" : number(evidence.margin / 1440) + "일"}</p>
             {evidence.nextInspection !== undefined && <p>다음 정기점검 {evidence.nextInspection} Cycle</p>}
           </section>
           <section className="model-evidence-panel"><h3>조치 비용 요약</h3>

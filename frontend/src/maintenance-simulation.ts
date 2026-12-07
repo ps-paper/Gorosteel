@@ -47,6 +47,8 @@ export type MaintenanceRun = {
   operatorNotes?: { alertId: string; at: number; result: string }[];
   pureMs: number; runningSince?: number; waitingSince?: number; waitingMs: number; modelLookupMs: number;
   signal?: { cycle: number; urgent: boolean; routine?: boolean };
+  // Decision D14: first cycle each part's model judgment left normal, used for history-based RUL.
+  abnormalSince?: Partial<Record<ComponentId, number>>;
 };
 export type ModelLookup = (source: number) => ModelFrame | undefined;
 const noModel: ModelLookup = () => undefined;
@@ -63,6 +65,37 @@ function recordRuntime(previous: MaintenanceRun, next: MaintenanceRun, at: numbe
 }
 
 const isAlert = (status: Severity | undefined): status is AlertLevel => status === "caution" || status === "risk";
+const tenths = (value: number) => Math.round(value * 10) / 10;
+
+/** Decision D14: RUL counts down from the cycle the model first left normal instead of staying fixed per stage.
+ * point = P-F mean - elapsed cycles, lower = point - detection delay. Only parts with a validated P-F interval
+ * (rulPfCycles from the ML artifact: pump, valve) get it; a held judgment gets none. */
+export function historyRul(reading: ModelReading | undefined, elapsed: number | undefined): ModelReading | undefined {
+  const pf = reading?.rulPfCycles;
+  if (!reading || pf === undefined || !reading.predicted || reading.held) return reading;
+  const risk = reading.predicted === "risk";
+  const passed = elapsed ?? 0;
+  const point = risk ? 0 : Math.max(0, pf - passed);
+  const lower = risk ? 0 : Math.max(0, pf - (reading.rulDetectDelayCycles ?? 0) - passed);
+  const minutes = maintenanceConfig.minutesPerCycle;
+  const { rulCycles: _cycles, rulMinutes: _minutes, ...rest } = reading;
+  return { ...rest, rulUnit: "virtual-minutes", rulLimit: "risk-entry", rulValidated: true, continuedOperationAllowed: !risk,
+    rulLowerCycles: tenths(lower), rulLowerMinutes: Math.round(lower * minutes),
+    ...(reading.predicted === "normal" ? {} : { rulCycles: tenths(point), rulMinutes: Math.round(point * minutes) }) };
+}
+
+/** Track when each part left normal and attach history-based RUL to a new frame. */
+function trackAbnormal(since: MaintenanceRun["abnormalSince"], models: ModelFrame, cycle: number) {
+  const next = { ...since };
+  const frame: ModelFrame = {};
+  for (const { id } of equipment) {
+    const reading = models[id];
+    if (!reading?.predicted || reading.predicted === "normal") delete next[id];
+    else next[id] ??= cycle;
+    if (reading) frame[id] = historyRul(reading, next[id] === undefined ? undefined : cycle - next[id]!);
+  }
+  return { since: next, frame };
+}
 const units = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
 
 export function createMaintenanceRun(id: string, seed: number, at: number, modelVersion?: string,
@@ -148,15 +181,20 @@ export function maintenanceDecision(reading: ModelReading | undefined, remaining
 
 export function rankMaintenance(run: MaintenanceRun) {
   const active = activeMaintenanceAlerts(run);
+  const frame = currentObservation(run);
+  const riskScore = (event: MaintenanceAlert) => frame?.models[event.part]?.riskScore;
   const result: { event: MaintenanceAlert; rank: number; reasons: string[]; comparison?: string }[] = [];
   for (const peers of [active.filter(e => e.level === "risk"),
     active.filter(e => e.level === "caution" && requiresMaintenance(e)),
     active.filter(e => e.scheduled && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
     const comparable = peers.every(event => event.deadline !== undefined);
+    // Decision (12/7): within an urgency group, order by the FR-04 risk score, which already includes part importance.
+    const scored = peers.every(event => riskScore(event) !== undefined);
     const importance = (event: MaintenanceAlert) => maintenanceConfig.economicImportance[event.part];
     const criteria = [
-      { name: "보수적 조치 시한", value: (event: MaintenanceAlert) => event.deadline!, unit: "분", direction: 1, enabled: comparable },
-      { name: "임시 경제적 중요도", value: importance, unit: "점", direction: -1, enabled: true },
+      { name: "위험 점수", value: (event: MaintenanceAlert) => riskScore(event)!, unit: "점", direction: -1, enabled: scored },
+      { name: "보수적 조치 시한", value: (event: MaintenanceAlert) => event.deadline! / 1_440, unit: "일", direction: 1, enabled: comparable },
+      { name: "임시 경제적 중요도", value: importance, unit: "점", direction: -1, enabled: !scored },
       { name: "이상 지속 기간", value: (event: MaintenanceAlert) => event.sustained, unit: " Cycle", direction: -1, enabled: true },
       { name: "이상 발생 시점", value: (event: MaintenanceAlert) => event.cycle, unit: " Cycle", direction: 1, enabled: true },
     ];
@@ -181,8 +219,9 @@ export function rankMaintenance(run: MaintenanceRun) {
         : otherGroup ? `${name(otherGroup.part)}와의 순위에는 정비 대응 상태가 반영되었습니다.` : undefined;
       result.push({ event, rank, comparison, reasons: [
         event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? "정기점검 연계" : "즉시 예방점검",
-        comparable ? `보수적 조치 시한 ${units(event.deadline!)}분` : "그룹 내 조치 시한 비교 근거 부족",
-        `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,
+        scored ? `위험 점수 ${units(riskScore(event)!)}점 (부품 중요도 ${importance(event)} 반영)` : "",
+        comparable ? `보수적 조치 시한 ${units(event.deadline! / 1_440)}일` : "그룹 내 조치 시한 비교 근거 부족",
+        scored ? "" : `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,
         event.decision ?? "",
       ].filter(Boolean) });
     }
@@ -217,7 +256,8 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
   const row = selectNormal(normalLabels, run.seed ^ Math.imul(inspection.cycle + attempt, 0x27d4eb2d), undefined, false);
   const lookupAt = performance.now();
   const after = row?.labels[4] === 0 && normalLabels.every((value, index) => row.labels[index] === value)
-    ? { cycle: inspection.cycle, source: row.id, models: run.modelVersion ? lookup(row.id) ?? {} : {} } : undefined;
+    ? { cycle: inspection.cycle, source: row.id,
+      models: trackAbnormal({}, run.modelVersion ? lookup(row.id) ?? {} : {}, inspection.cycle).frame } : undefined;
   const lookupMs = run.modelVersion && after ? performance.now() - lookupAt : 0;
   const processingMs = (inspection.processingMs ?? 0) + Math.max(0, at - inspection.startedAt);
   const assessed = equipment.map((item, index) => !!after && experimentState(after, index) === "normal" &&
@@ -237,7 +277,7 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
   const cleared = run.episodes.filter(event => (event.observation ?? event.caution) <= inspection.cycle &&
     restored.includes(event.part)).map(event => event.id);
   return { ...run, status: run.manualPause ? "PAUSED" : "RUNNING", runningSince: run.manualPause ? undefined : at, issue: undefined,
-    cleared: [...new Set([...run.cleared, ...cleared])], modelLookupMs: run.modelLookupMs + lookupMs,
+    cleared: [...new Set([...run.cleared, ...cleared])], modelLookupMs: run.modelLookupMs + lookupMs, abnormalSince: {},
     alerts: run.alerts.map(alert => alert.resolvedAt === undefined ? { ...alert, deferred: false, acknowledged: true, resolvedAt: at } : alert),
     deferrals: run.deferrals?.map(entry => entry.recovery ? entry : {
       ...entry, recovery: { kind: "automatic", at, frame: after },
@@ -305,7 +345,8 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     run.seed ^ Math.imul(cycle, 0x45d9f3b), sourceRow(currentObservation(run)?.source));
   if (!row) return { ...run, status: "MAINTENANCE_REQUIRED", issue: "해당 상태 조합의 안정 표본이 부족해 운전을 멈췄습니다." };
   const lookupStart = run.modelVersion ? performance.now() : 0;
-  const frame: Observation = { cycle, source: row.id, models: run.modelVersion ? lookup(row.id) ?? {} : {} };
+  const tracked = trackAbnormal(run.abnormalSince, run.modelVersion ? lookup(row.id) ?? {} : {}, cycle);
+  const frame: Observation = { cycle, source: row.id, models: tracked.frame };
   const modelLookupMs = run.modelLookupMs + (run.modelVersion ? performance.now() - lookupStart : 0);
   const lastFrame = currentObservation(run);
   const regular = cycle === run.nextInspection;
@@ -360,7 +401,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     return observedStatus(run, frame, index) === "caution"
       ? { ...entry, cautionCycles: entry.cautionCycles + 1 } : entry;
   });
-  const next: MaintenanceRun = { ...run, observations, alerts, events, modelLookupMs, deferrals };
+  const next: MaintenanceRun = { ...run, observations, alerts, events, modelLookupMs, deferrals, abnormalSince: tracked.since };
   if (warning || regular) next.signal = regular && !warning ? { cycle, urgent, routine: true } : { cycle, urgent };
   if (urgent) {
     next.status = "PAUSED";
@@ -420,7 +461,10 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
   const labels = original.labels.slice(0, equipment.length);
   labels[index] = normalLabels[index];
   const row = selectStableRow(labels, run.seed ^ Math.imul(101 + cycle + run.repairs.length, 0x45d9f3b), original, false);
-  const after = row ? { cycle, source: row.id, models: run.modelVersion ? lookup(row.id) ?? {} : {} } : undefined;
+  const repairedSince = { ...run.abnormalSince };
+  delete repairedSince[event.part];
+  const tracked = row ? trackAbnormal(repairedSince, run.modelVersion ? lookup(row.id) ?? {} : {}, cycle) : undefined;
+  const after = row && tracked ? { cycle, source: row.id, models: tracked.frame } : undefined;
   const diagnosis = after?.models[event.part]?.safetyStop ? "risk" : after && observedStatus(run, after, index);
   const result = !after ? "unavailable" : diagnosis === "normal" ? "confirmed" : diagnosis ? "abnormal" : "unverified";
   const priority = rankMaintenance(run).find(entry => entry.event.id === event.id);
@@ -488,6 +532,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
         ? { ...entry, riskAt: after } : entry;
     }),
     alerts, repairs, events, signal, verificationNote: undefined, cleared: event.episode ? [...run.cleared, event.episode] : run.cleared,
+    abnormalSince: tracked?.since ?? run.abnormalSince,
   };
   if (events.slice(run.events.length).some(event => event.kind === "risk")) markRiskPause(restored, at);
   return resumeAfterInspection(restored, at);

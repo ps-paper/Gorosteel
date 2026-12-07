@@ -28,7 +28,9 @@ const repairText = { confirmed: "가상 정상 복구", abnormal: "추가 점검
 const clock = (at: number) => new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
 const component = (id: ComponentId) => equipment.find(item => item.id === id)!;
-const duration = (minutes: number) => `${Math.floor(minutes / 1440)}일 ${Math.floor(minutes % 1440 / 60)}시간 ${Math.floor(minutes % 60)}분`;
+const duration = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}일`
+  : `${Math.floor(minutes / 1440)}일 ${Math.floor(minutes % 1440 / 60)}시간 ${Math.floor(minutes % 60)}분`;
+const days = (minutes: number) => `${number(minutes / 1440)}일`;
 
 const sensorName = (metric: Indicator) => ({
   CE_mean: "평균 냉각 효율", CP_mean: "평균 냉각 능력", TS1_mean: "평균 온도 1", TS2_mean: "평균 온도 2",
@@ -86,9 +88,9 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
         <span className={`ops-status ${event.level}`}>{statusText[event.level]}</span>
       </header>
       <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : undefined}>{action}</strong><span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span></div>
-      {!limit && <p className="sim-muted">{rigId} · UCI {snapshot.source + 1} Cycle · 기록 RUL 하한 {observedRul === undefined ? "미확보" : `${number(observedRul)} 가상 분`} · {inspection ? inspectionStatus(run, inspection) : "미점검"}</p>}
+      {!limit && <p className="sim-muted">{rigId} · UCI {snapshot.source + 1} Cycle · 기록 RUL 하한 {observedRul === undefined ? "미확보" : days(observedRul)} · {inspection ? inspectionStatus(run, inspection) : "미점검"}</p>}
       {!limit && <ModelReference retrospective={!run.referenceVersion} reference={reference} />}
-      {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")} Cycle{event.scheduled && ` · ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>}
+      {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")}일{event.scheduled && ` · 운전 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일째`}</p>}
       {held && <p className="sim-muted">보류 시점 {held.before.cycle.toLocaleString("ko-KR")} Cycle · {clock(held.at)}</p>}
       {!limit && !event.scheduled && <div className="maintenance-metrics" aria-label="주요 상태 지표">
         {keyMetrics.map(({ metric, value, stats, change, outside }) => <div key={metric} className="maintenance-metric" data-outside={!!outside}>
@@ -123,7 +125,10 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
           </table></div>
           <h4>정비 의사결정</h4><p>{statusText[event.level]} · {action} · 다음 정기점검까지 {duration(operatingMinutes(remaining))}</p>
           {model?.health !== undefined && <p>모델 건강 지수 {number(model.health)}</p>}
-          {event.margin !== undefined && <p>보수적 정비 여유 {number(event.margin)}분</p>}
+          {event.margin !== undefined && <p>보수적 정비 여유 {days(event.margin)} (RUL 하한 − 안전 여유 2일 − 정기점검까지 남은 일수)</p>}
+          {model?.riskScore !== undefined && <p>위험 점수 {number(model.riskScore)}점{model.rank !== undefined && ` · 모델 순위 ${model.rank}위`}{model.inspectionRecommended && " · 점검 권고"}</p>}
+          {model?.held && <p>축압기 판정 보류 · 냉각기 위험 예측 사이클이라 냉각기를 먼저 점검합니다 (D12).</p>}
+          {model?.lowConfidence && !model.held && <p>축압기 판정은 목표(F1 0.85) 미달이라 신뢰도 낮음·참고로 표시합니다.</p>}
           {model?.evidence && <p>{model.evidence}</p>}
           {comparison && <><h4>우선순위 비교</h4><p>{comparison}</p></>}
           <p className="sim-muted">데이터 {run.datasetVersion} · 기준선 {run.baselineVersion ?? maintenanceConfig.baselineVersion} · 정책 {run.policyVersion ?? "이전 버전"} · 모델 {run.modelVersion ?? "미연동"}</p>
@@ -299,8 +304,8 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
 }) {
   const [view, setView] = useState<"primary" | "related" | "health" | "score" | "compare">("primary");
   const [selection, setSelection] = useState<Indicator>();
-  const ranges = [[5, 1, "최근 5 Cycle"], [120, 1, "최근 120 Cycle"], [840, 2, "최근 840 Cycle"],
-    [run.timing?.totalCycles ?? maintenanceConfig.cycles, 5, "전체 구간"]] as const;
+  const ranges = [[7, 1, "최근 7일"], [14, 1, "최근 14일"], [30, 1, "최근 30일"],
+    [run.timing?.totalCycles ?? maintenanceConfig.cycles, 1, "전체 구간"]] as const;
   const [range, setRange] = useState(1);
   const [history, setHistory] = useState<{ cycle: number; end: number }>();
   const detailCycle = history?.cycle;
@@ -526,7 +531,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
             ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}</span>
           {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
           <progress aria-label="운전 진행률" max={maintenanceConfig.cycles} value={cycle} />
-          <small>21일 압축 가상 운전 · 경과 {duration(operatingMinutes(cycle))} · 다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}{observation && ` · 원본 Cycle ${observation.source + 1}`}</small>
+          <small>{run?.timing?.totalCycles ?? maintenanceConfig.cycles}일 가상 운전 (1 Cycle = 하루 1회 측정) · 경과 {duration(operatingMinutes(cycle))} · 다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}{observation && ` · 원본 Cycle ${observation.source + 1}`}</small>
           {!previous && <small>남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
           {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
         </div>
@@ -551,7 +556,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
         {!previous && controller.feedError && <button className="sim-button" onClick={controller.retry}>판정 데이터 다시 불러오기</button>}
         <RoutineInspection run={run} compact retry={!previous && current ? () => controller.retryInspection(current.id) : undefined} />
         <p>즉시점검 {active.filter(requiresMaintenance).length}건 · 예정 점검 {active.filter(event => event.scheduled).length}건 · 작업자 보류 {active.filter(event => event.deferred).length}건</p>
-        <p className="sim-muted">정비 전후는 UCI 안정 실험 조건을 재구성한 가상 운전입니다. 원본 Cycle은 60초 측정 구간이며, 압축 가상 운전에서는 12분을 나타냅니다.</p>
+        <p className="sim-muted">정비 전후는 UCI 안정 실험 조건을 재구성한 가상 운전입니다. 원본 Cycle은 60초 측정 구간이며, 가상 운전에서는 하루 1회 측정한 대표 Cycle로 보아 1 Cycle = 1일입니다 (결정 D13).</p>
       </section>
       <section className="panel sim-panel">
         <div className="sim-head"><div><h2>구성품 상태</h2>

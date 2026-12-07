@@ -1,0 +1,38 @@
+{
+  "modelVersion": "lda-hi-v2-block5-rul-v2",
+  "runId": "20261207-200350-b5",
+  "deployedAt": "2026-12-07T20:13:59",
+  "files": [
+    "uci-lda-health.json",
+    "pf-curves.json"
+  ],
+  "features": 415,
+  "evaluation": "블록 5-fold (시간 순서 441 사이클씩), 학습에서 뺀 블록 예측",
+  "blockCvF1": {
+    "cooler": 0.9813,
+    "valve": 1.0,
+    "pump": 0.9954,
+    "accumulator": 0.7422
+  },
+  "lowConfidence": [
+    "accumulator"
+  ],
+  "data": {
+    "cycles": 2205,
+    "newBlock": 5,
+    "newCycles": [
+      1765,
+      2205
+    ],
+    "profileSha256": "867987ca884b2f0fd607ad3918329eba887d095af2befa21122cea518eaa584a"
+  },
+  "gate": {
+    "passed": true,
+    "deploy": true,
+    "reasons": [],
+    "notes": [
+      "accumulator: 새 블록 F1 0.579 · 목표 미달이라 화면은 신뢰도 낮음·참고 (D12), 게이트 제외"
+    ]
+  },
+  "timeAssumption": "1 Cycle = 가상 1일 (D13)"
+}

@@ -1,17 +1,19 @@
 # Gorosteel API 인터페이스 명세
 
-담당: 임재홍 · 기준: `develop`의 백엔드 및 프론트엔드 코드(2026-12-07)
+담당: 임재홍 · 기준: `develop`의 백엔드 및 프론트엔드 코드(2026-12-07) · 12/7 저녁 PM 결정 D11~D16 반영(박승종, 의사결정기록 v0.4)
 
-React가 발표 노트북의 FastAPI에 요청하는 주소와 JSON 형식을 정리한다. 시연 설비 ID는 `HYD-01`이다. Docker Compose에서는 브라우저가 `http://localhost:5173/api/...`로 요청하고 프론트 프록시가 내부 FastAPI `backend:8000`으로 전달한다. 정비 이력은 SQLite 파일 `backend/data/gorosteel.db`에 저장한다. **현재 모델 결과 조회는 학습 모델의 추론이 아니라 UCI 실험 라벨을 전달한다.**
+React가 발표 노트북의 FastAPI에 요청하는 주소와 JSON 형식을 정리한다. 시연 설비 ID는 `HYD-01`이다. Docker Compose에서는 브라우저가 `http://localhost:5173/api/...`로 요청하고 프론트 프록시가 내부 FastAPI `backend:8000`으로 전달한다. 정비 이력은 SQLite 파일 `backend/data/gorosteel.db`에 저장한다. **12/7 저녁부터 모델 결과 조회의 판정(`predicted`)은 모델 결과 파일(학습에서 뺀 블록 예측)이다(결정 D11). UCI 실험 라벨은 `label`·`labelSeverity`로 함께 준다.** 결과 파일이 없으면 예전처럼 라벨로 판정한다(`version=uci-label-v0`).
 
 ## 구현 상태
 
 | 메서드와 경로 | 용도 | 상태 |
 | --- | --- | --- |
-| `GET /api/health` | 서버 연결 확인 | 구현됨 |
+| `GET /api/health` | 서버 연결 확인, 현재 모델 결과 버전 | 구현됨 (12/7 `modelVersion` 추가) |
 | `GET /api/components` | 네 부품의 등급 설명 | 구현됨 |
 | `GET /api/cycles/{cycle}/diagnosis` | 1500번 사이클 진단 | 고정 예시만 구현됨 |
-| `GET /api/rigs/{rig_id}/model-feed` | 2205개 UCI 사이클의 부품 상태 | 구현됨: 실험 라벨 기반 |
+| `GET /api/rigs/{rig_id}/model-feed` | 2205개 UCI 사이클의 부품 판정·확률·위험 점수·순위·점검 권고·보류·RUL | 구현됨: 모델 결과 기반 (12/7, D11) |
+| `GET /api/rigs/{rig_id}/pf-curves` | 부품별 P-F 곡선 (부품 상세 그래프) | 구현됨 (12/7) |
+| `GET /api/diagnoses` | 진단 결과 이력 (FR-07) | 구현됨 (12/7): 정비 실행 저장 시 채워짐 |
 | `POST /api/maintenance-runs` | 정비 실행 기록 생성 | 구현됨 |
 | `GET /api/maintenance-runs` | 정비 실행 기록 요약 목록 | 구현됨 |
 | `GET /api/maintenance-runs/{id}` | 정비 실행 기록 상세와 메모 | 구현됨 |
@@ -23,7 +25,7 @@ Compose에서는 `VITE_API_BASE_URL=/api`, `VITE_SIMULATION_MODEL_ARTIFACT_URL=/
 
 ## 공통 조회
 
-- `GET /api/health` → `200`, `{"status":"ok"}`
+- `GET /api/health` → `200`, `{"status":"ok","modelVersion":"lda-hi-v2-block5-rul-v2"}`. 결과 파일이 없으면 `modelVersion`은 `null`. 결과 파일을 바꾸면(재학습 파이프라인 배포) 다음 요청부터 새 버전이 보인다.
 - `GET /api/components` → `200`, 네 부품의 배열. 각 항목은 `key`, `name`, `label_column`, `unit`, `grades`를 가진다. `grades`의 각 항목은 `value`, `meaning`을 가진다. 예를 들어 `cooler`의 등급값은 `100`, `20`, `3`이다.
 
 ## 모델 결과 조회
@@ -32,28 +34,48 @@ Compose에서는 `VITE_API_BASE_URL=/api`, `VITE_SIMULATION_MODEL_ARTIFACT_URL=/
 GET /api/rigs/HYD-01/model-feed
 ```
 
-`200 OK` 응답 구조다. 아래 `cycles` 배열에는 실제 2205개 중 첫 사이클만 발췌했다.
+`200 OK` 응답 구조다. 아래 `cycles` 배열에는 실제 2205개 중 1601번 사이클만 발췌했고, `evidence`·`reference`는 생략했다.
 
 ```json
 {
   "rigId": "HYD-01",
-  "version": "uci-label-v0",
+  "version": "model-lda-hi-v2-block5-rul-v2",
+  "judgment": "model",
+  "referenceVersion": "lda-hi-v2-block5-rul-v2",
   "scoreDirection": "higher-is-more-anomalous",
   "cycles": [
     {
-      "sourceCycle": 1,
+      "sourceCycle": 1601,
       "components": {
-        "cooler": {"predicted": "risk", "evidence": "UCI 실험 라벨 cooler_pct=3"},
-        "valve": {"predicted": "normal", "evidence": "UCI 실험 라벨 valve_pct=100"},
-        "pump": {"predicted": "normal", "evidence": "UCI 실험 라벨 pump_leak=0"},
-        "accumulator": {"predicted": "normal", "evidence": "UCI 실험 라벨 accumulator_bar=130"}
+        "pump": {"label": 0, "labelSeverity": "normal", "predicted": "normal", "health": 1.0,
+                 "probabilities": {"normal": 1.0, "caution": 0.0, "risk": 0.0},
+                 "rulLowerCycles": 35.0, "rulLowerMinutes": 50400, "rulPfCycles": 41.0, "rulDetectDelayCycles": 6.0,
+                 "rulValidated": true, "continuedOperationAllowed": true, "rulUnit": "virtual-minutes", "rulLimit": "risk-entry",
+                 "riskProbability": 0.0, "riskScore": 0.0, "rank": 3, "inspectionRecommended": false},
+        "accumulator": {"label": 90, "labelSeverity": "risk", "predicted": "risk", "health": 0.0001,
+                        "probabilities": {"normal": 0.0, "observe": 0.0, "caution": 0.0, "risk": 1.0},
+                        "lowConfidence": true, "riskProbability": 1.0, "riskScore": 1.9999, "rank": 1,
+                        "inspectionRecommended": true, "rulValidated": false}
       }
     }
   ]
 }
 ```
 
-`sourceCycle`은 화면의 1~2205번이며 CSV의 `cycle` 값 0~2204에 1을 더한 것이다. `predicted`는 `normal`(정상), `observe`(관찰), `caution`(주의), `risk`(위험) 중 하나다. `version=uci-label-v0`와 `evidence`는 실험 라벨 기반임을 표시한다. 현재 응답에는 예측 확률이 없다. `ml/models/uci-lda-health.json`이 있으면 건강 점수는 `reference.health`에, RUL은 구성품 바로 아래 `rulCycles`·`rulLowerCycles`·`rulMinutes`·`rulLowerMinutes`·`rulUnit`·`rulLimit`·`rulValidated`·`continuedOperationAllowed`에 들어간다(펌프·밸브만 `rulValidated: true`, 냉각기·축압기는 `false`이고 값 없음). 산출 방법은 `ml/experiments/round2/rul/README.md`.
+| 필드 | 뜻 |
+| --- | --- |
+| `predicted` | 화면 판정 `normal`·`observe`·`caution`·`risk` (4단계, D15). 모델 결과 |
+| `label`, `labelSeverity` | UCI 실험 라벨 값과 그 등급 ("실험 정답", 비교용) |
+| `probabilities` | 등급별 확률, 합계 1 (FR-02). 냉각기·펌프에는 `observe`가 없다 |
+| `health` | 건강 지수 0~1 (1 = 정상) |
+| `riskScore`, `riskProbability` | 위험 점수 = 부품 중요도 × (0.6 × (1 − health) + 0.4 × P(risk)) (FR-04). 중요도: 냉각기 1, 밸브 3, 펌프 4, 축압기 2 (`backend/app/config.py`) |
+| `rank` | 사이클 안 네 부품의 순위: 긴급도(위험 > 주의 > 관찰 > 정상) 먼저, 같은 긴급도는 위험 점수 순 (D14) |
+| `inspectionRecommended` | `predicted=risk`이거나 P(risk) ≥ 0.5이고 보류가 아니면 `true` (FR-05) |
+| `held` | 냉각기가 위험으로 예측된 사이클의 축압기 판정 보류 (D12). 이때 `predicted`는 경보가 나지 않는 `observe`, `riskScore`는 0, RUL 없음 |
+| `lowConfidence` | 축압기 항상 `true` ("신뢰도 낮음·참고", D12) |
+| `rul*` | 결과 파일의 정적 RUL(1 Cycle = 1,440분, D13). 펌프·밸브만 `rulValidated: true`. 가상 운전 화면은 `rulPfCycles`(평균 P-F)와 `rulDetectDelayCycles`(탐지 지연)로 이력 기반 RUL을 직접 계산한다 (D14) |
+
+결과 파일이 없거나 형식이 틀리면 `version=uci-label-v0`, `judgment=uci-label`이고 `predicted`가 라벨 등급이며 `probabilities`·`riskScore` 등은 없다.
 
 | 오류 | 조건 | 응답 |
 | --- | --- | --- |
@@ -153,9 +175,25 @@ Content-Type: application/json
 
 다른 양의 정수는 `404` (`{"detail":"Cycle not found"}`), 정수가 아니거나 1 미만이면 `422`다. 이 예시의 `severity`는 세 단계이며, 모델 결과 조회의 네 단계 `predicted`와 필드 구조도 다르다.
 
+## P-F 곡선 조회 (12/7 구현)
+
+```http
+GET /api/rigs/HYD-01/pf-curves
+```
+
+`ml/models/pf-curves.json`을 그대로 준다. `components`의 `pump`·`valve`·`accumulator`마다 `validated`, `pThreshold`, `fThreshold`, `pfMean`, `pseudoTrajectory`, `trajectories`(궤적별 `sourceCycles`, `healthTrue`, `healthPred`, `P`, `F`, `detected`, `rulTrue`, `rulPred`)가 있다. 화면 `PfEvidence`가 이 주소를 쓴다. 설비 ID가 틀리면 `404`, 파일이 없으면 `503 {"detail":"P-F curves unavailable"}`.
+
+## 진단 결과 이력 (FR-07, 12/7 구현)
+
+```http
+GET /api/diagnoses?component=pump&run_id=...&since=...&until=...&from_cycle=1&to_cycle=90&limit=500
+```
+
+프론트가 가상 운전을 저장할 때(`POST`·`PUT /api/maintenance-runs`) 서버가 `observations`를 사이클 × 부품 한 행으로 펼쳐 SQLite `diagnoses` 테이블에 저장한다. 모든 조건은 선택이며 `limit`은 1~5000(기본 500), 최근 저장 순이다. 응답 항목: `runId`, `cycle`(가상 일), `component`, `sourceCycle`, `modelVersion`, `predicted`, `label`, `probabilities`, `health`, `riskScore`, `rank`, `rulCycles`, `rulLowerCycles`, `held`, `recordedAt`. 되감기로 사이클이 줄면 그 뒤 행은 지워지고, 정비 실행을 지우면 함께 지워진다.
+
 ## 아직 구현하지 않은 초안
 
-`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열), `GET /api/cycles/{cycle}/rul`(잔여 수명, 현재는 model-feed에 포함), `GET /api/cycles/{cycle}/pf`(P-F 시점, 현재는 정적 파일 `ml/experiments/round2/rul/results/pf_curves.json`), `GET /api/reports/fortnightly`(2주 리포트)는 현재 FastAPI에 없다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
+`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열), `GET /api/reports/fortnightly`(2주 리포트)는 현재 FastAPI에 없다. 잔여 수명과 P-F는 위 `model-feed`·`pf-curves`로 제공한다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
 
 ## D8 다음 작업: 진단·우선순위·이력 API 합의 초안 (2026-12-07)
 
@@ -223,7 +261,7 @@ GET /api/rigs/HYD-01/priorities/1
 
 ### 3. 이력: 이미 있는 API와 추가 범위
 
-현재 서버가 저장하는 것은 **시뮬레이션 정비 실행 이력**이다. 예를 들어 `GET /api/maintenance-runs`는 실행 요약 배열을, `GET /api/maintenance-runs/demo-run-1`은 저장된 실행 전체와 `notes`를 준다. 위의 「정비 실행 기록」 절에 요청·응답과 오류가 적혀 있다. `GET /api/rigs/{rig_id}/diagnoses/{source_cycle}`는 한 사이클을 조회하는 제안으로, **진단 실행 이력을 저장·조회하는 기능은 아니다.** 실제 모델 추론 시각별 이력까지 요구한다면 실행 ID, 모델 버전, 저장 시점과 새 저장소·경로를 별도로 정해야 한다.
+(12/7 저녁 갱신) 진단 결과 이력은 위 `GET /api/diagnoses`로 구현했다. 아래는 그 전의 검토 메모다. 현재 서버가 저장하는 것은 **시뮬레이션 정비 실행 이력**이다. 예를 들어 `GET /api/maintenance-runs`는 실행 요약 배열을, `GET /api/maintenance-runs/demo-run-1`은 저장된 실행 전체와 `notes`를 준다. 위의 「정비 실행 기록」 절에 요청·응답과 오류가 적혀 있다. `GET /api/rigs/{rig_id}/diagnoses/{source_cycle}`는 한 사이클을 조회하는 제안으로, **진단 실행 이력을 저장·조회하는 기능은 아니다.** 실제 모델 추론 시각별 이력까지 요구한다면 실행 ID, 모델 버전, 저장 시점과 새 저장소·경로를 별도로 정해야 한다.
 
 ### 합의해야 확정할 항목
 

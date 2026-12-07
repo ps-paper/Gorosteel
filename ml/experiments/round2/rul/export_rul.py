@@ -15,11 +15,15 @@
    - 하한(rulLowerCycles) = 점추정 - 검증 궤적 오차의 90% 분위수 (0 미만은 0)
    - 건강 지수는 화면에 이미 표시되는 값(uci-lda-health.json의 health)을 그대로 쓴다.
    - 검증된 부품만 rulValidated=true: 펌프·밸브. 축압기(오차 큼)·냉각기(궤적 1개)는 false, RUL 값 없음.
-   - 화면의 가상 시간 환산: 1사이클 = 12분 (frontend/src/maintenance-dataset.ts minutesPerCycle). 가정이며 프론트와 확인 필요.
+   - 화면의 가상 시간 환산: 1사이클 = 가상 1일 (하루 1회 대표 사이클 측정, PM 결정 12/7). 분 필드는 1사이클 = 1,440분으로 쓴다.
+   - 화면은 이 정적 값 대신 이력 기반 RUL(평균 P-F - 주의 진입 후 경과)을 계산한다. 그 계산에 쓰는 평균 P-F와
+     탐지 지연을 부품마다 rulPfCycles·rulDetectDelayCycles로 함께 내보낸다.
    - 출력: ml/models/uci-lda-health.json (기존 필드 유지, RUL 필드 추가, version 변경), results/rul_static_validation.json
 
 실행: 저장소 루트에서  python ml/experiments/round2/rul/export_rul.py   (약 5분, data/raw 또는 soa/cache 필요)
+      재학습 파이프라인(ml/pipeline)은 --feed staging/uci-lda-health.json --curves staging/pf-curves.json 으로 부른다.
 """
+import argparse
 import importlib.util
 import json
 import sys
@@ -38,11 +42,16 @@ rp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rp)          # 데이터 로드 + 함수 정의만 (본 실행은 __main__ 안)
 
 ROOT = rp.OUT.parents[3]
-FEED = ROOT / "ml" / "models" / "uci-lda-health.json"
+_args = argparse.ArgumentParser(description="P-F 곡선과 사이클별 RUL 내보내기")
+_args.add_argument("--feed", type=Path, default=ROOT / "ml" / "models" / "uci-lda-health.json",
+                   help="RUL을 붙일 결과 파일 (재학습 파이프라인은 staging 파일을 넘긴다)")
+_args.add_argument("--curves", type=Path, help="화면용 P-F 곡선 파일 (기본: 결과 파일 옆 pf-curves.json)")
+ARGS = _args.parse_args()
+FEED = ARGS.feed
 OUT = HERE / "results"
 OUT.mkdir(exist_ok=True)
-MIN_PER_CYCLE = 12
-VERSION = "lda-hi-v2-block5-rul-v1"
+MIN_PER_CYCLE = 1440                 # 1사이클 = 가상 1일
+VERSION = "lda-hi-v2-block5-rul-v2"
 NAMES = {"pump": "펌프", "valve": "밸브", "acc": "축압기"}
 VALIDATED = {"pump": True, "valve": True, "acc": False}
 FEED_KEY = {"pump": "pump", "valve": "valve", "acc": "accumulator"}
@@ -198,6 +207,8 @@ for i, row in enumerate(feed["cycles"]):
         comp["rulLowerMinutes"] = round(lower * MIN_PER_CYCLE)
         comp["rulValidated"] = True
         comp["continuedOperationAllowed"] = comp["predicted"] != "risk"
+        comp["rulPfCycles"] = round(v["pfMean"], 1)
+        comp["rulDetectDelayCycles"] = round(v["detectDelay"], 1)
     row["components"]["cooler"].update({"rulUnit": "virtual-minutes", "rulLimit": "risk-entry", "rulValidated": False})
 
 feed["version"] = VERSION
@@ -205,13 +216,16 @@ feed["rul"] = {
     "method": "정적 RUL: 건강 지수가 P~F 경계 사이를 직선으로 내려간다고 보고 평균 P-F 간격에 비례 배분. "
               "P 경계 이상은 하한만(평균 P-F - 탐지 지연). 하한 = 점추정 - 검증 오차 90% 분위수.",
     "limit": "risk-entry = 건강 지수가 F 경계(마지막 주의와 위험 등급의 중간) 아래로 내려가는 시점",
-    "minutesPerCycle": MIN_PER_CYCLE, "validated": {FEED_KEY[c]: VALIDATED[c] for c in NAMES} | {"cooler": False},
+    "minutesPerCycle": MIN_PER_CYCLE, "timeAssumption": "1사이클 = 가상 1일 (하루 1회 대표 사이클 측정)",
+    "screenRul": "화면은 이력 기반 RUL = rulPfCycles - (주의 진입 후 경과 사이클), 하한 = 여기서 rulDetectDelayCycles를 더 뺀 값",
+    "validated": {FEED_KEY[c]: VALIDATED[c] for c in NAMES} | {"cooler": False},
     "validation": {FEED_KEY[c]: v for c, v in validation.items()},
     "script": "ml/experiments/round2/rul/export_rul.py",
 }
 tmp = FEED.with_suffix(".tmp")
 tmp.write_text(json.dumps(feed, separators=(",", ":"), allow_nan=False), encoding="utf-8")
 tmp.replace(FEED)
+(ARGS.curves or FEED.parent / "pf-curves.json").write_text((OUT / "pf_curves.json").read_text(encoding="utf-8"), encoding="utf-8")
 (OUT / "rul_static_validation.json").write_text(
     json.dumps({"summary_history_rul": summary, "static_rul": validation}, ensure_ascii=False, indent=2), encoding="utf-8")
 print("done:", FEED, OUT)

@@ -11,9 +11,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import CORS_ORIGINS
 from app.db import initialize_maintenance_db
-from app.routers import components, cycles, maintenance, rigs
+from app.routers import components, cycles, diagnoses, maintenance, rigs
 from app.services.cycle_store import FeatureImportError, import_d8_features
-from app.services.model_feed import ModelFeedUnavailable, model_feed_json
+from app.services.model_feed import ModelFeedUnavailable, model_feed_json, model_version
 
 logger = logging.getLogger(__name__)
 
@@ -44,10 +44,15 @@ app.add_middleware(
 
 app.include_router(components.router, prefix="/api")
 app.include_router(cycles.router, prefix="/api")
+app.include_router(diagnoses.router, prefix="/api")
 app.include_router(maintenance.router, prefix="/api")
 app.include_router(rigs.router, prefix="/api")
 
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok"}
+    try:
+        version = model_version()
+    except ModelFeedUnavailable:
+        version = None
+    return {"status": "ok", "modelVersion": version}

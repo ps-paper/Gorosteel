@@ -16,3 +16,9 @@ CORS_ORIGINS = [
     "http://localhost:8443",
     "http://127.0.0.1:8443",
 ]
+
+# 화면 판정(D11)·점검 순위(FR-04)·점검 권고(FR-05) 설정. 값은 요구사항 정의서 FR-04·TBD-01의 가정값이며 여기서 바꾼다.
+RISK_WEIGHTS = {"health": 0.6, "risk_probability": 0.4}
+COMPONENT_IMPORTANCE = {"cooler": 1, "valve": 3, "pump": 4, "accumulator": 2}
+INSPECTION_RISK_PROBABILITY = 0.5
+PF_CURVES_FILE = MODEL_DIR / "pf-curves.json"
