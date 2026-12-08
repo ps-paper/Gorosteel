@@ -170,8 +170,10 @@ def render_mail(report: dict) -> tuple[str, str, str]:
                   f"   판단 근거: {evidence}" + (f" · {item['link']}" if item["link"].startswith("http") else "")]
         name = html.escape(item["name"])
         link = html.escape(item["link"])
+        # Python 3.10(Docker·배포판)은 f-string 식 안에 역슬래시를 허용하지 않으므로 링크를 먼저 만든다.
+        cell = '<a href="' + link + '">' + name + "</a>" if item["link"].startswith("http") else name
         rows.append(
-            f"<tr><td>{item['reportRank']}</td><td>{f'<a href=\"{link}\">{name}</a>' if item['link'].startswith('http') else name}</td>"
+            f"<tr><td>{item['reportRank']}</td><td>{cell}</td>"
             f"<td>{html.escape(item['stateText'] + label)}</td><td>{health}</td><td>{html.escape(item['rulText'])}</td>"
             f"<td>{html.escape(' / '.join(badges)) or '—'}</td><td>{html.escape(evidence)}</td></tr>")
     lines += ["", report["dayNote"], report["disclaimer"]]
