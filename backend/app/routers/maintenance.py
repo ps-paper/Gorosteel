@@ -1,4 +1,5 @@
 import json
+import logging
 from time import time_ns
 from typing import Any
 
@@ -7,9 +8,11 @@ from pydantic import ValidationError
 
 from app.db import maintenance_connection
 from app.services.diagnosis_store import store_run_diagnoses
+from app.services.report import maybe_auto_send
 from app.schemas.maintenance import MaintenanceNote, NoteInput, RunColumns, RunSummary
 
 router = APIRouter(prefix="/maintenance-runs", tags=["maintenance"])
+logger = logging.getLogger(__name__)
 
 
 def _stored_run(payload: dict[str, Any]) -> tuple[RunColumns, str]:
@@ -24,6 +27,14 @@ def _stored_run(payload: dict[str, Any]) -> tuple[RunColumns, str]:
         return columns, json.dumps(payload, ensure_ascii=False, allow_nan=False)
     except ValueError as error:
         raise HTTPException(status_code=422, detail="Maintenance run must contain valid JSON") from error
+
+
+def _auto_report(run_id: str, payload: dict[str, Any]) -> None:
+    """FR-28 자동 발송(설정 시에만). 리포트 문제로 정비 기록 저장이 실패하면 안 되므로 오류는 로그만 남긴다."""
+    try:
+        maybe_auto_send(run_id, payload)
+    except Exception:
+        logger.warning("2주 리포트 자동 발송 준비 실패", exc_info=True)
 
 
 @router.post("", response_model=RunSummary, status_code=status.HTTP_201_CREATED)
@@ -43,6 +54,7 @@ def create_run(payload: dict[str, Any]) -> RunColumns:
         if cursor.rowcount == 0:
             raise HTTPException(status_code=409, detail="Maintenance run already exists")
         store_run_diagnoses(connection, columns.id, payload, columns.updatedAt)
+    _auto_report(columns.id, payload)
     return columns
 
 
@@ -96,6 +108,7 @@ def update_run(run_id: str, payload: dict[str, Any]) -> RunColumns:
         if cursor.rowcount == 0:
             raise HTTPException(status_code=404, detail="Maintenance run not found")
         store_run_diagnoses(connection, run_id, payload, columns.updatedAt)
+    _auto_report(run_id, payload)
     return columns
 
 

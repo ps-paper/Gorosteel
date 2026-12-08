@@ -44,6 +44,20 @@ CREATE TABLE IF NOT EXISTS diagnoses (
     PRIMARY KEY (run_id, cycle, component)
 );
 CREATE INDEX IF NOT EXISTS diagnoses_component_time ON diagnoses(component, recorded_at);
+-- FR-28·30, DR-10: 2주 점검 리포트 발송 이력. 정비 실행을 지워도 발송 기록은 남긴다(외래 키 없음). 수신자는 가린 주소.
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    run_id TEXT NOT NULL,
+    cycle INTEGER NOT NULL,
+    next_inspection INTEGER NOT NULL,
+    trigger TEXT NOT NULL CHECK(trigger IN ('manual', 'auto')),
+    recipients TEXT NOT NULL,
+    success INTEGER,
+    detail TEXT NOT NULL,
+    report_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_run_inspection ON reports(run_id, next_inspection, trigger);
 """
 
 

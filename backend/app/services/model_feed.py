@@ -215,6 +215,22 @@ def _signature():
     return (stat.st_mtime_ns, stat.st_size)
 
 
+@lru_cache(maxsize=1)
+def _cached_reference(file_signature):
+    return _reference_rows(file_signature)
+
+
+def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
+    """FR-26 판단 근거 상위 3개: 그 사이클 LDA 판정에 가장 크게 기여한 센서 (화면 근거와 같은 결과 파일 값)."""
+    _, rows = _cached_reference(_signature())
+    explanation = rows.get(source_cycle, {}).get(part, {}).get("explanation")
+    if not explanation:
+        return []
+    items = [item for item in explanation["lda"]["contributions"] if item["sensor"] != "other"]
+    items.sort(key=lambda item: -abs(item["value"]))
+    return [{"sensor": item["sensor"], "value": round(item["value"], 2)} for item in items[:count]]
+
+
 def model_feed_json() -> bytes:
     return _model_feed_json(_signature())
 
