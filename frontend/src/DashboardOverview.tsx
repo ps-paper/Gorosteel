@@ -164,7 +164,7 @@ export function DashboardOverview({
           </div>
           <MaintenanceQueue controller={maintenance} run={run} limit={3} readOnly />
           {run && <ul className="operation-events">
-            {run.events.filter(event => ["observe", "caution", "risk", "regular-complete", "deferred", "recovery", "end"].includes(event.kind)).slice(-3).reverse()
+            {run.events.filter(event => ["observe", "caution", "risk", "regular-complete", "parts-wait", "parts-arrival", "deferred", "recovery", "end"].includes(event.kind)).slice(-3).reverse()
               .map((event, index) => <li key={index}><small>Cycle {event.cycle}</small> {event.message}</li>)}
           </ul>}
         </section>

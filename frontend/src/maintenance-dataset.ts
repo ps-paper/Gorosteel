@@ -27,7 +27,7 @@ export const maintenanceConfig = {
   // 1 day); the RUL lower bound already subtracts the detection delay, so a 5~10 day margin double-counted.
   safetyMarginCycles: 1,
   economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
-  policyVersion: "v8.0",
+  policyVersion: "v9.0",
   baselineVersion: "all-normal-stable-min-max-v1",
   weights: [0, 15, 35, 35, 15],
   simultaneousChance: 0.3,
@@ -157,6 +157,7 @@ export const conditionGraph = new Map([...groups].map(([key, rows]) => {
   });
   return [key, { sources: rows.map(row => row.id), counts: conditionCounts[key], deterioration, recovery }];
 }));
+export const hasStableCondition = (labels: readonly number[]) => conditionGraph.has(groupKey(labels));
 export const recoveryOptions = (labels: readonly number[]) => conditionGraph.get(groupKey(labels))?.recovery ?? [];
 
 export function supportsDeferredPath(episodes: readonly Episode[], cycle: number, cleared: readonly string[]) {

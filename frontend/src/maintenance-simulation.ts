@@ -1,10 +1,10 @@
 import { equipment } from "./monitoring";
 import type { ComponentId, Severity } from "./monitoring";
-import { activeEpisode, buildMaintenancePlan, conditionAt, maintenanceConfig, maintenanceExperimentStatus, normalLabels, operatingMinutes, selectStableRow, sourceRow, supportsDeferredPath } from "./maintenance-dataset";
+import { activeEpisode, buildMaintenancePlan, conditionAt, hasStableCondition, maintenanceConfig, maintenanceExperimentStatus, normalLabels, operatingMinutes, selectStableRow, sourceRow, supportsDeferredPath } from "./maintenance-dataset";
 import type { Episode } from "./maintenance-dataset";
 import type { ModelFrame, ModelReading } from "./simulation-model-feed";
 import type { InspectionReport } from "./inspection-report";
-import { defaultStockScenario, emptyStockScenario, type StockScenario } from "./spare-parts";
+import { defaultStockScenario, emptyStockScenario, partInScenario, sparePart, spareParts, type PartOrder, type PartRequirement, type SparePart, type StockScenario } from "./spare-parts";
 import { detailSpecs } from "./component-detail";
 
 export type RunStatus = "IDLE" | "RUNNING" | "PAUSED" | "MAINTENANCE_REQUIRED" | "MAINTENANCE_VERIFYING" | "AUTO_INSPECTING" | "INSPECTION_FAILED" | "COMPLETED" | "STOPPED";
@@ -16,17 +16,24 @@ export type MaintenanceAlert = {
   scheduled?: boolean; deadline?: number; margin?: number; decision?: string;
   safetyMarginMinutes?: number; safetyMarginReason?: string; decisionRulLowerMinutes?: number;
   deferred?: boolean;
+  // Regular inspection found the part but the spare parts were not on hand: ordered, waiting for arrival.
+  waitingParts?: { partIds: string[]; arrivalCycle: number };
   origin?: "model" | "experiment" | "regular";
   initialRank?: number; initialReasons?: string[];
 };
-type EventKind = "regular" | "regular-complete" | "scheduled" | "deferred" | "start" | "observe" | "caution" | "risk" | "pause" | "replay-pause" | "inspection" | "recovery" | "retry" | "resume" | "end";
+type EventKind = "regular" | "regular-complete" | "scheduled" | "deferred" | "start" | "observe" | "caution" | "risk" | "pause" | "replay-pause" | "inspection" | "recovery" | "retry" | "resume" | "end" | "parts-wait" | "parts-arrival";
 type RunEvent = { kind: EventKind; cycle: number; at: number; part?: ComponentId; source?: number; message: string };
 export type Repair = { alertId: string; before: Observation; after?: Observation; result: "confirmed" | "abnormal" | "unverified" | "unavailable"; at: number; note?: string; rank?: number; comparison?: string; decision?: string };
 export type AutomaticInspection = {
   cycle: number; startedAt: number; before: Observation; after?: Observation;
   attemptedSource?: number; attempts?: number; completedAt?: number; processingMs?: number;
   restored: ComponentId[]; checked: ComponentId[]; ranks: { part: ComponentId; rank: number; reasons: string[] }[];
+  // Observe-stage parts left as they are, and parts left waiting for spare parts.
+  kept?: ComponentId[]; waiting?: ComponentId[];
 };
+type PartUse = { cycle: number; part: ComponentId; partId: string; qty: number };
+export type PartWait = { alertId: string; part: ComponentId; partIds: string[]; from: number; arrivalCycle: number;
+  arrivedAt?: number; riskAt?: number; resolvedAt?: number };
 type Deferral = {
   runId: string; alertId: string; part: ComponentId; episode?: string; detectedCycle: number;
   at: number; before: Observation; status: "caution"; decision?: string;
@@ -51,6 +58,8 @@ export type MaintenanceRun = {
   signal?: { cycle: number; urgent: boolean; routine?: boolean };
   // Decision D14: first cycle each part's model judgment left normal, used for history-based RUL.
   abnormalSince?: Partial<Record<ComponentId, number>>;
+  // Spare parts used and ordered by regular inspections (manual ones live in inspectionReports), and waits for parts.
+  regularPartUses?: PartUse[]; regularOrders?: PartOrder[]; partWaits?: PartWait[];
 };
 export type ModelLookup = (source: number) => ModelFrame | undefined;
 const noModel: ModelLookup = () => undefined;
@@ -142,7 +151,7 @@ export function canDeferMaintenance(run: MaintenanceRun, alert: MaintenanceAlert
   const frame = currentObservation(run);
   const index = equipment.findIndex(item => item.id === alert.part);
   return ["RUNNING", "PAUSED", "MAINTENANCE_REQUIRED"].includes(run.status) && !run.issue && alert.level === "caution" &&
-    requiresMaintenance(alert) && !!frame &&
+    requiresMaintenance(alert) && !alert.waitingParts && !!frame &&
     observedStatus(run, frame, index) === "caution" &&
     !frame.models[alert.part]?.safetyStop &&
     !run.repairs.some(repair => repair.alertId === alert.id && repair.result !== "confirmed") &&
@@ -237,7 +246,7 @@ export function rankMaintenance(run: MaintenanceRun) {
         : `${name(peer.part)}와 비교 기준이 같아 공동 순위입니다.`
         : otherGroup ? `${name(otherGroup.part)}와의 순위에는 정비 대응 상태가 반영되었습니다.` : undefined;
       result.push({ event, rank, comparison, reasons: [
-        event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
+        event.waitingParts ? (event.level === "risk" ? "긴급점검 · 부품 대기" : "부품 대기") : event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
         scored ? `위험 점수 ${units(riskScore(event)!)}점 (부품 중요도 ${importance(event)} 반영)` : "",
         comparable ? `보수적 조치 시한 ${units(event.deadline! / 1_440)}일` : "그룹 내 조치 시한 비교 근거 부족",
         scored ? "" : `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,
@@ -266,46 +275,235 @@ export function retryAutomaticInspection(run: MaintenanceRun, at: number): Maint
     automaticInspection: { ...run.automaticInspection, startedAt: at } };
 }
 
+const severityRank = { normal: 0, observe: 1, caution: 2, risk: 3 } as const;
+
+/** Whether the model accepts a repaired part. Normal is accepted; "observe" raises no alert anywhere in the engine, so
+ * it is accepted with a note; a held judgment (D12: accumulator while the cooler is predicted at risk) gives no
+ * verdict, so the physical repair stands. Without this, faults left in other parts could block a repair forever. */
+function repairAccepted(reading: ModelReading | undefined, diagnosis: Severity | undefined) {
+  if (reading?.safetyStop) return { accepted: false };
+  if (reading?.held) return { accepted: true, note: "모델 판정 보류(D12) · 실험 상태 기준 복구" };
+  if (diagnosis === "normal") return { accepted: true };
+  if (diagnosis === "observe") return { accepted: true, note: "모델 관찰 판정 · 추적 관찰" };
+  return { accepted: false };
+}
+
+/** Spare parts the D10 rule needs for this component at this severity (spare-parts-virtual.json). */
+export function requiredParts(part: ComponentId, level: AlertLevel): PartRequirement[] {
+  return (spareParts.rules as { component: string; severity: string; candidates?: PartRequirement[] }[])
+    .find(rule => rule.component === part && rule.severity === level)?.candidates ?? [];
+}
+
+/** One spare part's stock in a run: scenario stock - parts used (manual reports and regular inspections)
+ * + arrived orders. Pending orders are returned as inbound. */
+export function partStock(run: MaintenanceRun, partId: string, scenario: StockScenario = run.inspectionStockScenario ?? defaultStockScenario,
+  cycle = cycleOf(run)) {
+  const input = sparePart(partId) as SparePart | undefined;
+  if (!input || !Number.isFinite(input.stock?.available) || !Number.isFinite(input.stock?.reserved) ||
+    !Number.isFinite(input.leadTimeDays) || !Array.isArray(input.inbound) ||
+    input.inbound.some(item => !Number.isFinite(item.arrivalInDays) || !Number.isFinite(item.qty))) return undefined;
+  const reports = run.inspectionReports ?? [];
+  const used = reports.flatMap(report => report.submissions).flatMap(submission => submission.parts)
+    .filter(entry => entry.part.partId === partId).reduce((count, entry) => count + entry.qty, 0) +
+    (run.regularPartUses ?? []).filter(entry => entry.partId === partId).reduce((count, entry) => count + entry.qty, 0);
+  const orders = [...reports.flatMap(report => report.orders ?? []), ...run.regularOrders ?? []]
+    .filter(order => order.partId === partId);
+  const received = orders.filter(order => order.arrivalCycle <= cycle).reduce((total, order) => total + order.qty, 0);
+  const pending = orders.filter(order => order.arrivalCycle > cycle);
+  const cyclesPerDay = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
+  const stocked = partInScenario(input, scenario, used, received);
+  return { part: { ...stocked, inbound: [...stocked.inbound, ...pending.map(order =>
+    ({ qty: order.qty, arrivalInDays: (order.arrivalCycle - cycle) / cyclesPerDay }))] },
+    usable: stocked.stock.available - stocked.stock.reserved, pending };
+}
+
+/** Close the wait records whose alert has been resolved (repaired manually or at a regular inspection). */
+function closeWaits(waits: PartWait[] | undefined, alerts: MaintenanceAlert[], cycle: number) {
+  return (waits ?? []).map(entry => entry.resolvedAt === undefined &&
+    alerts.find(alert => alert.id === entry.alertId)?.resolvedAt !== undefined ? { ...entry, resolvedAt: cycle } : entry);
+}
+
+/** Parts-waiting summary for the run: waits, days waited, waits that reached risk and days spent at risk waiting. */
+export function partsWaitSummary(run: MaintenanceRun) {
+  const now = cycleOf(run);
+  const waits = run.partWaits ?? [];
+  const end = (entry: PartWait) => Math.min(now, entry.arrivedAt ?? entry.resolvedAt ?? now);
+  return { count: waits.length, days: waits.reduce((total, entry) => total + Math.max(0, end(entry) - entry.from), 0),
+    risk: waits.filter(entry => entry.riskAt !== undefined).length,
+    riskDays: waits.reduce((total, entry) => total + (entry.riskAt === undefined ? 0 : Math.max(0, end(entry) - entry.riskAt)), 0) };
+}
+
+const waitingText = (level: AlertLevel, arrivalCycle: number, cycle: number) =>
+  `${level === "risk" ? "위험 · " : ""}부품 대기 · ${Math.max(0, arrivalCycle - cycle)}일 후 입고 예정`;
+
+/** What a regular inspection does to each part (12/8 decisions ① and ②).
+ * The physical (experiment) state decides the work, as an inspector would see it:
+ * - caution/risk: repair with the rule's spare parts if they are on hand; otherwise order them and leave the part
+ *   waiting (it keeps degrading and its D14 RUL clock keeps running);
+ * - observe: left as it is (watch only) unless an alert or model judgment asks for work, which needs no parts;
+ * - normal: nothing to repair; any alert or model judgment on it is cleared as a false alarm. */
+function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: number, at: number) {
+  const labels = sourceRow(before.source)?.labels.slice(0, equipment.length);
+  const restored: ComponentId[] = [], kept: ComponentId[] = [];
+  const waiting: { part: ComponentId; level: AlertLevel; partIds: string[]; arrivalCycle: number }[] = [];
+  const uses: PartUse[] = [], orders: PartOrder[] = [];
+  const reserved = new Map<string, number>();
+  const cyclesPerDay = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
+  for (const [index, item] of equipment.entries()) {
+    const physical = experimentState(before, index) ?? "normal";
+    const diagnosis = observedStatus(run, before, index);
+    const flagged = run.alerts.some(alert => alert.part === item.id && alert.resolvedAt === undefined) ||
+      (diagnosis !== undefined && severityRank[diagnosis] >= severityRank.caution) || !!before.models[item.id]?.safetyStop;
+    if (physical !== "caution" && physical !== "risk") {
+      if (physical === "observe" && !flagged) kept.push(item.id);
+      else if (physical !== "normal" || flagged || (diagnosis !== undefined && diagnosis !== "normal")) restored.push(item.id);
+      continue;
+    }
+    const needs = requiredParts(item.id, physical).map(need => ({ need, stock: partStock(run, need.partId, undefined, cycle) }));
+    const short = needs.filter(({ need, stock }) => stock && stock.usable - (reserved.get(need.partId) ?? 0) < need.qty);
+    if (!short.length) {
+      restored.push(item.id);
+      for (const { need, stock } of needs) {
+        if (!stock) continue;
+        reserved.set(need.partId, (reserved.get(need.partId) ?? 0) + need.qty);
+        uses.push({ cycle, part: item.id, partId: need.partId, qty: need.qty });
+      }
+      continue;
+    }
+    let arrivalCycle = cycle;
+    for (const { need, stock } of short) {
+      const pending = [...stock!.pending, ...orders.filter(order => order.partId === need.partId)];
+      const left = stock!.usable - (reserved.get(need.partId) ?? 0);
+      // Same replenishment as a manual order: what this repair needs plus one spare, minus what is already coming.
+      const qty = Math.max(0, need.qty + 1 - left - pending.reduce((total, order) => total + order.qty, 0));
+      if (qty > 0) {
+        const part = stock!.part;
+        pending.push({ id: `${run.id}:regular-${cycle}:${need.partId}`, partId: need.partId, name: part.name, unit: part.unit, qty,
+          costKrw: Number.isFinite(part.unitPriceKrw) ? qty * part.unitPriceKrw : undefined, at,
+          arrivalCycle: cycle + Math.ceil(part.leadTimeDays * cyclesPerDay) });
+        orders.push(pending.at(-1)!);
+      }
+      arrivalCycle = Math.max(arrivalCycle, Math.min(...pending.map(order => order.arrivalCycle)));
+    }
+    waiting.push({ part: item.id, level: physical, partIds: short.map(({ need }) => need.partId), arrivalCycle });
+  }
+  const target = (fix: readonly ComponentId[]) => labels?.map((label, index) => fix.includes(equipment[index].id) ? normalLabels[index] : label);
+  // Every planned stage combination is validated up front (buildMaintenancePlan), so these fallbacks should not
+  // trigger; they keep a run from getting stuck if a combination were missing.
+  const choices = [restored, [...restored, ...kept], equipment.map(item => item.id)];
+  const fix = choices.find(choice => { const candidate = target(choice); return !!candidate && hasStableCondition(candidate); }) ?? choices[2];
+  const fallback = fix !== restored;
+  return { labels: target(fix), fallback,
+    restored: equipment.filter(item => fix.includes(item.id) && (restored.includes(item.id) || kept.includes(item.id) || waiting.some(entry => entry.part === item.id))).map(item => item.id),
+    kept: kept.filter(part => !fix.includes(part)),
+    waiting: waiting.filter(entry => !fix.includes(entry.part)),
+    // Restoring everything (last fallback) repairs the waiting parts too, so nothing is ordered for them.
+    uses, orders: fallback && fix === choices[2] ? [] : orders };
+}
+
 export function completeAutomaticInspection(run: MaintenanceRun, at: number, lookup = noModel,
   selectNormal = selectStableRow): MaintenanceRun {
   const inspection = run.automaticInspection;
   if (run.status !== "AUTO_INSPECTING" || !inspection) return run;
   const before = inspection.before;
   const attempt = (inspection.attempts ?? 0) + 1;
-  const row = selectNormal(normalLabels, run.seed ^ Math.imul(inspection.cycle + attempt, 0x27d4eb2d), undefined, false);
+  const plan = regularInspectionPlan(run, before, inspection.cycle, at);
   const lookupAt = performance.now();
-  const after = row?.labels[4] === 0 && normalLabels.every((value, index) => row.labels[index] === value)
-    ? { cycle: inspection.cycle, source: row.id,
-      models: trackAbnormal({}, run.modelVersion ? lookup(row.id) ?? {} : {}, inspection.cycle).frame } : undefined;
+  const untouched = equipment.map(item => item.id).filter(part => !plan.restored.includes(part));
+  const since = Object.fromEntries(Object.entries(run.abnormalSince ?? {})
+    .filter(([part]) => untouched.includes(part as ComponentId))) as MaintenanceRun["abnormalSince"];
+  const candidate = (k: number) => {
+    const row = plan.labels && selectNormal(plan.labels, run.seed ^ Math.imul(inspection.cycle + attempt + 131 * k, 0x27d4eb2d), undefined, false);
+    if (!row || row.labels[4] !== 0 || !plan.labels!.every((value, index) => row.labels[index] === value)) return undefined;
+    const tracked = trackAbnormal(since, run.modelVersion ? lookup(row.id) ?? {} : {}, inspection.cycle);
+    const after: Observation = { cycle: inspection.cycle, source: row.id, models: tracked.frame };
+    // Every part needs a judgment (a failed model lookup blocks the run as before) and repaired parts must be normal
+    // in the experiment. Whether the model also calls them normal can depend on the faults left in place (sensor
+    // cross-talk), so it is preferred, not required: otherwise the inspection could retry forever.
+    const judged = equipment.map((item, index) => observedStatus(run, after, index) !== undefined &&
+      (!plan.restored.includes(item.id) || experimentState(after, index) === "normal"));
+    const unconfirmed = plan.restored.filter(part => {
+      const index = equipment.findIndex(item => item.id === part);
+      return !repairAccepted(after.models[part], observedStatus(run, after, index)).accepted;
+    });
+    return { row, tracked, after, judged, unconfirmed };
+  };
+  let chosen = candidate(0);
+  for (let k = 1; k < 8 && chosen && chosen.judged.every(Boolean) && chosen.unconfirmed.length; k++) {
+    const next = candidate(k);
+    if (next && next.judged.every(Boolean) && next.unconfirmed.length < chosen.unconfirmed.length) chosen = next;
+  }
+  const after = chosen?.after;
+  const tracked = chosen?.tracked;
+  const assessed = equipment.map((_, index) => !!chosen && chosen.judged[index]);
   const lookupMs = run.modelVersion && after ? performance.now() - lookupAt : 0;
   const processingMs = (inspection.processingMs ?? 0) + Math.max(0, at - inspection.startedAt);
-  const assessed = equipment.map((item, index) => !!after && experimentState(after, index) === "normal" &&
-    observedStatus(run, after, index) === "normal" && !after.models[item.id]?.safetyStop);
   if (!after || !assessed.every(Boolean)) {
-    const issue = after ? "전체 구성품의 모델 정상 복구를 확인할 수 없습니다." : "전체 정상 조건의 안정 원본 표본을 찾을 수 없습니다.";
+    const issue = after ? "구성품의 모델 판정을 확인할 수 없습니다." : "정기점검 후 상태 조합의 안정 원본 표본을 찾을 수 없습니다.";
     return { ...run, status: "INSPECTION_FAILED", issue, modelLookupMs: run.modelLookupMs + lookupMs,
       automaticInspection: { ...inspection, attempts: attempt, attemptedSource: after?.source, processingMs,
         checked: equipment.filter((_, index) => assessed[index]).map(item => item.id) },
       events: [...run.events, { kind: "retry", cycle: inspection.cycle, at, message: issue }] };
   }
-  const restored = equipment.filter((item, index) => {
-    const diagnosis = observedStatus(run, before, index);
-    return experimentState(before, index) !== "normal" || (diagnosis !== undefined && diagnosis !== "normal") ||
-      before.models[item.id]?.safetyStop || run.alerts.some(alert => alert.part === item.id && alert.resolvedAt === undefined);
-  }).map(item => item.id);
-  const cleared = run.episodes.filter(event => (event.observation ?? event.caution) <= inspection.cycle &&
+  const { restored, kept, waiting } = plan;
+  const cycle = inspection.cycle;
+  const cleared = run.episodes.filter(event => (event.observation ?? event.caution) <= cycle &&
     restored.includes(event.part)).map(event => event.id);
-  return { ...run, status: run.manualPause ? "PAUSED" : "RUNNING", runningSince: run.manualPause ? undefined : at, issue: undefined,
-    cleared: [...new Set([...run.cleared, ...cleared])], modelLookupMs: run.modelLookupMs + lookupMs, abnormalSince: {},
-    alerts: run.alerts.map(alert => alert.resolvedAt === undefined ? { ...alert, deferred: false, acknowledged: true, resolvedAt: at } : alert),
-    deferrals: run.deferrals?.map(entry => entry.recovery ? entry : {
+  const name = (part: ComponentId) => equipment.find(item => item.id === part)!.name;
+  const partName = (id: string) => sparePart(id)?.name ?? id;
+  const alerts = run.alerts.map(alert => {
+    if (alert.resolvedAt !== undefined) return alert;
+    const wait = waiting.find(entry => entry.part === alert.part);
+    if (!wait) return { ...alert, deferred: false, waitingParts: undefined, acknowledged: true, resolvedAt: at };
+    const level = severityRank[wait.level] > severityRank[alert.level] ? wait.level : alert.level;
+    return { ...alert, level, scheduled: false, deferred: false, acknowledged: false, escalatedAt: at,
+      waitingParts: { partIds: wait.partIds, arrivalCycle: wait.arrivalCycle }, decision: waitingText(level, wait.arrivalCycle, cycle) };
+  });
+  // A part found at inspection without any alert (the model missed it) still gets one, so the wait is visible.
+  for (const wait of waiting) {
+    if (alerts.some(alert => alert.part === wait.part && alert.resolvedAt === undefined)) continue;
+    const episode = activeEpisode(run.episodes, wait.part, cycle);
+    alerts.push({ id: `${run.id}:${wait.part}:regular-${cycle}`, part: wait.part,
+      episode: episode && !run.cleared.includes(episode.id) ? episode.id : undefined, level: wait.level, cycle, at,
+      source: before.source, sustained: 1, origin: "regular", scheduled: false, acknowledged: false,
+      waitingParts: { partIds: wait.partIds, arrivalCycle: wait.arrivalCycle }, decision: waitingText(wait.level, wait.arrivalCycle, cycle) });
+  }
+  let partWaits = closeWaits(run.partWaits, alerts, cycle);
+  for (const wait of waiting) {
+    const alert = alerts.find(item => item.part === wait.part && item.resolvedAt === undefined)!;
+    const open = partWaits.find(entry => entry.alertId === alert.id && entry.resolvedAt === undefined && entry.arrivedAt === undefined);
+    partWaits = open ? partWaits.map(entry => entry === open ? { ...entry, partIds: wait.partIds, arrivalCycle: wait.arrivalCycle } : entry)
+      : [...partWaits, { alertId: alert.id, part: wait.part, partIds: wait.partIds, from: cycle, arrivalCycle: wait.arrivalCycle,
+        ...(alert.level === "risk" ? { riskAt: cycle } : {}) }];
+  }
+  const summary = [`정상 복구 ${restored.length}개`, kept.length ? `관찰 유지 ${kept.length}개` : "",
+    waiting.length ? `부품 대기 ${waiting.length}개` : "", plan.fallback ? "표본 조합 부족으로 범위 확대" : "",
+    chosen!.unconfirmed.length ? `모델 재확인 필요 ${chosen!.unconfirmed.length}개` : ""].filter(Boolean).join(" · ");
+  const events: RunEvent[] = [...run.events, { kind: "regular-complete", cycle, at, message: restored.length || kept.length || waiting.length
+    ? `정기점검 완료 · ${summary}` : "정기점검 완료 · 전체 구성품 정상 · 추가 가상 정비 없음" },
+    ...waiting.map(wait => ({ kind: "parts-wait" as const, part: wait.part, cycle, at,
+      message: `${name(wait.part)} 부품 대기 · ${wait.partIds.map(partName).join(", ")} 재고 없음 → 발주 등록, ${Math.max(0, wait.arrivalCycle - cycle)}일 후 입고 예정` }))];
+  // The inspection found a part at risk that no alert had at risk yet: raise it like any other risk entry.
+  const escalated = waiting.filter(wait => wait.level === "risk" &&
+    !run.alerts.some(alert => alert.part === wait.part && alert.resolvedAt === undefined && alert.level === "risk"));
+  for (const wait of escalated)
+    events.push({ kind: "risk", part: wait.part, cycle, at, source: before.source, message: `${name(wait.part)} 정기점검에서 위험 확인 · 부품 대기` });
+  const paused = run.manualPause || escalated.length > 0;
+  if (escalated.length) events.push({ kind: "replay-pause", cycle, at, message: "위험 경보 · 시뮬레이터 자동 일시정지" });
+  return { ...run, status: paused ? "PAUSED" : "RUNNING", runningSince: paused ? undefined : at, issue: undefined,
+    manualPause: paused, riskPaused: run.riskPaused || escalated.length > 0,
+    signal: escalated.length ? { cycle, urgent: true } : run.signal,
+    cleared: [...new Set([...run.cleared, ...cleared])], modelLookupMs: run.modelLookupMs + lookupMs, abnormalSince: tracked!.since,
+    alerts, partWaits,
+    regularPartUses: [...run.regularPartUses ?? [], ...plan.uses.filter(use => restored.includes(use.part))],
+    regularOrders: [...run.regularOrders ?? [], ...plan.orders],
+    deferrals: run.deferrals?.map(entry => entry.recovery || !restored.includes(entry.part) ? entry : {
       ...entry, recovery: { kind: "automatic", at, frame: after },
     }),
-    nextInspection: inspection.cycle + maintenanceConfig.inspectionInterval,
+    nextInspection: cycle + maintenanceConfig.inspectionInterval,
     automaticInspection: { ...inspection, after, attempts: attempt, attemptedSource: after.source, processingMs, completedAt: at,
-      restored, checked: equipment.map(item => item.id) },
-    events: [...run.events, { kind: "regular-complete", cycle: inspection.cycle, at, message: restored.length
-      ? `정기점검 완료 · ${restored.length}개 구성품 자동 정상 복구` : "정기점검 완료 · 전체 구성품 정상 · 추가 가상 정비 없음" }] };
+      restored, kept, waiting: waiting.map(wait => wait.part), checked: equipment.map(item => item.id) },
+    events };
 }
 
 export function finishMaintenanceRun(run: MaintenanceRun, at: number, stopped: boolean): MaintenanceRun {
@@ -372,8 +570,18 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
   const regular = cycle === run.nextInspection;
   const events = [...run.events];
   const alerts = [...run.alerts];
+  let partWaits = run.partWaits;
   let warning = false;
   let urgent = false;
+  // Ordered spare parts arrive: the part can now be repaired manually or at the next regular inspection.
+  for (const [i, alert] of alerts.entries()) {
+    if (alert.resolvedAt !== undefined || !alert.waitingParts || cycle < alert.waitingParts.arrivalCycle) continue;
+    alerts[i] = { ...alert, waitingParts: undefined, acknowledged: false, escalatedAt: at };
+    partWaits = partWaits?.map(entry => entry.alertId === alert.id && entry.arrivedAt === undefined ? { ...entry, arrivedAt: cycle } : entry);
+    const name = equipment.find(item => item.id === alert.part)!.name;
+    events.push({ kind: "parts-arrival", part: alert.part, cycle, at, message: `${name} 부품 입고 · 정비 가능` });
+    warning = true;
+  }
   for (const [index, item] of equipment.entries()) {
     const reading = frame.models[item.id];
     const assessed = observedStatus(run, frame, index);
@@ -388,6 +596,12 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     const decision = maintenanceDecision(assessed === undefined ? undefined : reading, operatingMinutes(run.nextInspection - cycle), level, item.id);
     const deferred = prior?.deferred && level !== "risk";
     if (deferred) decision.scheduled = false;
+    if (prior?.waitingParts) {
+      decision.scheduled = false;
+      decision.decision = waitingText(level, prior.waitingParts.arrivalCycle, cycle);
+      if (level === "risk") partWaits = partWaits?.map(entry => entry.alertId === prior.id && entry.riskAt === undefined &&
+        entry.arrivedAt === undefined ? { ...entry, riskAt: cycle } : entry);
+    }
     const episode = activeEpisode(run.episodes, item.id, cycle);
     const episodeId = episode && !run.cleared.includes(episode.id) ? episode.id : undefined;
     const changed = !prior || prior.level !== level || prior.scheduled !== decision.scheduled;
@@ -421,7 +635,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
     return observedStatus(run, frame, index) === "caution"
       ? { ...entry, cautionCycles: entry.cautionCycles + 1 } : entry;
   });
-  const next: MaintenanceRun = { ...run, observations, alerts, events, modelLookupMs, deferrals, abnormalSince: tracked.since };
+  const next: MaintenanceRun = { ...run, observations, alerts, events, modelLookupMs, deferrals, abnormalSince: tracked.since, partWaits };
   if (warning || regular) next.signal = regular && !warning ? { cycle, urgent, routine: true } : { cycle, urgent };
   if (urgent) {
     next.status = "PAUSED";
@@ -459,7 +673,7 @@ export function advanceMaintenance(run: MaintenanceRun, at: number, lookup = noM
 }
 
 export function canRequestRepair(run: MaintenanceRun, alert: MaintenanceAlert) {
-  return alert.resolvedAt === undefined && (requiresMaintenance(alert) || !!alert.deferred) &&
+  return alert.resolvedAt === undefined && (requiresMaintenance(alert) || !!alert.deferred) && !alert.waitingParts &&
     ["MAINTENANCE_REQUIRED", "RUNNING", "PAUSED"].includes(run.status);
 }
 
@@ -480,15 +694,29 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
   const index = equipment.findIndex(item => item.id === event.part);
   const labels = original.labels.slice(0, equipment.length);
   labels[index] = normalLabels[index];
-  const row = selectStableRow(labels, run.seed ^ Math.imul(101 + cycle + run.repairs.length, 0x45d9f3b), original, false);
   const repairedSince = { ...run.abnormalSince };
   delete repairedSince[event.part];
-  const tracked = row ? trackAbnormal(repairedSince, run.modelVersion ? lookup(row.id) ?? {} : {}, cycle) : undefined;
-  const after = row && tracked ? { cycle, source: row.id, models: tracked.frame } : undefined;
-  const diagnosis = after?.models[event.part]?.safetyStop ? "risk" : after && observedStatus(run, after, index);
-  const result = !after ? "unavailable" : diagnosis === "normal" ? "confirmed" : diagnosis ? "abnormal" : "unverified";
+  // Faults left in other parts can sway the model's judgment of the repaired part (sensor cross-talk), so a few rows
+  // of the repaired condition are tried and the one the model confirms as normal is preferred.
+  const attempt = (k: number) => {
+    const row = selectStableRow(labels, run.seed ^ Math.imul(101 + cycle + run.repairs.length + 131 * k, 0x45d9f3b), original, false);
+    const tracked = row ? trackAbnormal(repairedSince, run.modelVersion ? lookup(row.id) ?? {} : {}, cycle) : undefined;
+    const after = row && tracked ? { cycle, source: row.id, models: tracked.frame } : undefined;
+    const diagnosis = after?.models[event.part]?.safetyStop ? "risk" : after && observedStatus(run, after, index);
+    return { tracked, after, diagnosis };
+  };
+  const verdict = (entry: ReturnType<typeof attempt>) => repairAccepted(entry.after?.models[event.part], entry.diagnosis);
+  let best = attempt(0);
+  for (let k = 1; k < 8 && best.after && best.diagnosis !== undefined && best.diagnosis !== "normal"; k++) {
+    const next = attempt(k);
+    if (next.diagnosis === "normal" || (verdict(next).accepted && !verdict(best).accepted)) best = next;
+  }
+  const { tracked, after, diagnosis } = best;
+  const acceptance = verdict(best);
+  const result = !after ? "unavailable" : diagnosis === undefined ? "unverified" : acceptance.accepted ? "confirmed" : "abnormal";
   const priority = rankMaintenance(run).find(entry => entry.event.id === event.id);
-  const repairs = [...run.repairs, { alertId: event.id, before, after, result, at, note: run.verificationNote,
+  const repairs = [...run.repairs, { alertId: event.id, before, after, result, at,
+    note: [run.verificationNote, result === "confirmed" ? acceptance.note : undefined].filter(Boolean).join(" · ") || undefined,
     rank: priority?.rank, comparison: priority?.comparison, decision: event.decision } satisfies Repair];
   const name = equipment[index].name;
   const inspection: RunEvent = { kind: "inspection", part: event.part, cycle, at, message: `${name} 점검 완료 요청` };
@@ -552,6 +780,7 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
         ? { ...entry, riskAt: after } : entry;
     }),
     alerts, repairs, events, signal, verificationNote: undefined, cleared: event.episode ? [...run.cleared, event.episode] : run.cleared,
+    partWaits: run.partWaits && closeWaits(run.partWaits, alerts, cycle),
     abnormalSince: tracked?.since ?? run.abnormalSince,
   };
   if (events.slice(run.events.length).some(event => event.kind === "risk")) markRiskPause(restored, at);
