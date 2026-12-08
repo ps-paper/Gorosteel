@@ -1,13 +1,13 @@
 ﻿import { alertSnapshot } from "./alert-rig-path";
 import { detailSpecs } from "./component-detail";
-import { maintenanceConfig, recoveryOptions, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { maintenanceConfig, partSensorBaselines, recoveryOptions, sourceRow } from "./maintenance-dataset";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
-import { canRequestRepair, currentObservation, requestRepair, scheduledInspectionLabel } from "./maintenance-simulation";
+import { canRequestRepair, currentObservation, partStock, requestRepair, scheduledInspectionLabel } from "./maintenance-simulation";
 import type { MaintenanceAlert, MaintenanceRun, Observation } from "./maintenance-simulation";
 import type { ComponentId } from "./monitoring";
 import { equipment, statusText } from "./monitoring";
-import { defaultStockScenario, formatKrw, partInScenario, preparePart, sparePart, spareParts } from "./spare-parts";
-import type { PartRequirement, SparePart, StockScenario } from "./spare-parts";
+import { defaultStockScenario, formatKrw, preparePart, sparePart, spareParts } from "./spare-parts";
+import type { PartOrder, PartRequirement, SparePart, StockScenario } from "./spare-parts";
 import { virtualFieldScenario } from "./virtual-field-scenarios";
 
 const checksByPart: Record<string, string> = {
@@ -42,8 +42,7 @@ export type InspectionEvidence = {
   scheduled?: boolean; safetyMarginMinutes?: number; safetyMarginReason?: string; decisionRulLowerMinutes?: number;
 };
 type PreparedPart = ReturnType<typeof preparePart> & { part: SparePart; qty: number; orderQty: number };
-type InspectionOrder = { id: string; partId: string; name: string; qty: number; unit: string;
-  costKrw?: number; at: number; arrivalCycle: number };
+type InspectionOrder = PartOrder;
 type InspectionAction = {
   id: string; name: string; work: string; condition: string; requiredChecks: string[];
   parts: PartRequirement[];
@@ -126,7 +125,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
   }));
   for (const metric of componentIndicators[alert.part].primary) {
     const measured = row?.features[metric];
-    const baseline = sensorBaselines[metric];
+    const baseline = partSensorBaselines[alert.part][metric];
     const id = `sensor-${metric}`;
     if (measured === undefined || !Number.isFinite(measured) || !baseline) {
       checks[id] = { result: "unknown", note: "센서값 또는 정상 참고 범위 미확보" };
@@ -134,7 +133,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     }
     const outside = measured < baseline.min || measured > baseline.max;
     checks[id] = { result: outside ? "abnormal" : "normal",
-      note: `${formatIndicator(metric, measured)} · 정상 참고 범위 ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
+      note: `${formatIndicator(metric, measured)} · 정상 참고 범위(정상 표본 5~95%) ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
   }
   const measured = componentIndicators[alert.part].primary.filter(metric => checks[`sensor-${metric}`]?.result !== "unknown");
   const deviations = measured.filter(metric => checks[`sensor-${metric}`].result === "abnormal");
@@ -144,7 +143,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     `시뮬레이션 ${cycle}사이클에서 ${statusText[alert.level]} 경보가 발생했습니다(UCI 원본 ${source + 1}사이클). 기록된 진단은 ‘${assessment}’입니다.`,
     health === undefined ? undefined : `건강지수는 ${health.toFixed(2)}입니다.`,
     reading?.rulUnit === "virtual-minutes" && reading.rulLimit === "risk-entry" && reading.rulLowerMinutes !== undefined
-      ? `기록된 위험 진입 RUL 하한은 ${reading.rulLowerMinutes}분입니다.` : undefined,
+      ? `기록된 위험 진입 RUL 하한은 ${Math.round(reading.rulLowerMinutes / maintenanceConfig.minutesPerCycle * 10) / 10}일입니다.` : undefined,
     !measured.length ? "비교할 센서값 또는 정상 참고 범위가 확보되지 않았습니다."
       : deviations.length ? `${deviations.map(metric => `${indicators[metric].name}(${formatIndicator(metric, row?.features[metric])})`).join(", ")} 측정값이 정상 참고 범위를 벗어났습니다.`
       : "확인 가능한 주요 센서값은 정상 참고 범위 안에 있었습니다.",
@@ -173,24 +172,11 @@ function sum(parts: PreparedPart[], key: "estimatedCostKrw" | "estimatedOrderKrw
 
 export function estimateAction(run: MaintenanceRun, action: InspectionAction, scenario: StockScenario) {
   const days = inspectionDays(run);
-  const cycle = run.observations.length;
-  const cyclesPerDay = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
-  const orders = (run.inspectionReports ?? []).flatMap(report => report.orders ?? []);
   const parts = action.parts.flatMap(({ partId, qty }) => {
-    const input = sparePart(partId);
-    if (!input || !Number.isFinite(input.stock?.available) || !Number.isFinite(input.stock?.reserved) ||
-      !Number.isFinite(input.leadTimeDays) || !Array.isArray(input.inbound) ||
-      input.inbound.some(item => !Number.isFinite(item.arrivalInDays) || !Number.isFinite(item.qty))) return [];
-    const used = (run.inspectionReports ?? []).flatMap(report => report.submissions)
-      .flatMap(submission => submission.parts)
-      .filter(entry => entry.part.partId === partId)
-      .reduce((count, entry) => count + entry.qty, 0);
-    const relevant = orders.filter(order => order.partId === partId);
-    const received = relevant.filter(order => order.arrivalCycle <= cycle).reduce((total, order) => total + order.qty, 0);
-    const pending = relevant.filter(order => order.arrivalCycle > cycle);
-    const stocked = partInScenario(input, scenario, used, received);
-    const part = { ...stocked, inbound: [...stocked.inbound, ...pending.map(order =>
-      ({ qty: order.qty, arrivalInDays: (order.arrivalCycle - cycle) / cyclesPerDay }))] };
+    // Shared ledger: scenario stock, parts used by manual reports and regular inspections, all orders.
+    const stock = partStock(run, partId, scenario);
+    if (!stock) return [];
+    const { part, pending } = stock;
     const prepared = preparePart(part, qty, days.days);
     const usable = part.stock.available - part.stock.reserved;
     const orderQty = Math.max(0, qty + 1 - usable - pending.reduce((total, order) => total + order.qty, 0));
@@ -238,6 +224,8 @@ export function inspectionBlock(run: MaintenanceRun, alert: MaintenanceAlert, re
   const { draft } = report;
   const options = inspectionOptions(run, alert);
   const action = options.actions.find(item => item.id === draft.actionId);
+  if (alert.waitingParts && alert.resolvedAt === undefined)
+    return `정기점검에서 발주한 부품을 기다리는 중입니다 · ${Math.max(0, alert.waitingParts.arrivalCycle - run.observations.length)}일 후 입고 예정`;
   if (!canRequestRepair(run, alert)) return "현재 운전 상태에서는 복구 확인을 실행할 수 없습니다.";
   const evidence = reportEvidence(run, alert);
   if (draft.reviewedCycle !== evidence.cycle || draft.reviewedLevel !== evidence.level) return "진단 근거 단계에서 현재 경보의 근거를 다시 확인하세요.";

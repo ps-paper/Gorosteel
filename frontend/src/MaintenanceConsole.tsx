@@ -1,21 +1,20 @@
 import { isExperimentalLabelFeed, modelSource } from "./model-feed-service";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { alertRigPath, alertSnapshot } from "./alert-rig-path";
-import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
-import { PfEvidence } from "./PfEvidence";
+import { ModelReference } from "./ModelReference";
 import { observationHealth } from "./simulation-model-feed";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { InspectionHistory, MaintenanceReport } from "./MaintenanceReport";
-import { inspectionStatus } from "./inspection-report";
-import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./monitoring";
-import type { ComponentId, Severity } from "./monitoring";
+import { Icon } from "./Icons";
+import { classify, equipment, statusText } from "./monitoring";
+import type { ComponentId } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
-import { cycleIntervalMs, maintenanceConfig, sensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
+import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, partsWaitSummary, partsWaitingNow, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { sparePart } from "./spare-parts";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
-import { rigId } from "./uci-mapping";
 
 const statusLabels: Record<RunStatus, string> = {
   IDLE: "운전 대기", RUNNING: "운전 중", PAUSED: "수동 일시정지",
@@ -23,12 +22,12 @@ const statusLabels: Record<RunStatus, string> = {
   AUTO_INSPECTING: "자동 정기점검 중", INSPECTION_FAILED: "오류 · 추가 확인 필요",
   COMPLETED: "운전 완료", STOPPED: "사용자 종료",
 };
-const levels: Severity[] = ["normal", "observe", "caution", "risk"];
 const repairText = { confirmed: "가상 정상 복구", abnormal: "추가 점검 필요", unverified: "복구 검증 보류", unavailable: "일치 표본 부족" };
 const clock = (at: number) => new Date(at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 const number = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
 const component = (id: ComponentId) => equipment.find(item => item.id === id)!;
-const duration = (minutes: number) => `${Math.floor(minutes / 1440)}일 ${Math.floor(minutes % 1440 / 60)}시간 ${Math.floor(minutes % 60)}분`;
+const duration = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}일`
+  : `${Math.floor(minutes / 1440)}일 ${Math.floor(minutes % 1440 / 60)}시간 ${Math.floor(minutes % 60)}분`;
 
 const sensorName = (metric: Indicator) => ({
   CE_mean: "평균 냉각 효율", CP_mean: "평균 냉각 능력", TS1_mean: "평균 온도 1", TS2_mean: "평균 온도 2",
@@ -36,59 +35,69 @@ const sensorName = (metric: Indicator) => ({
 const percent = (value: number | undefined) => value === undefined ? "—" : `${value > 0 ? "+" : ""}${number(value)}%`;
 const alertTarget = (id: string) => `/alerts#${id}`;
 
-function sensorComparison(metric: Indicator, value: number | undefined) {
-  const stats = sensorBaselines[metric];
+function sensorComparison(part: ComponentId, metric: Indicator, value: number | undefined) {
+  const stats = partSensorBaselines[part][metric];
   const delta = stats && value !== undefined && Number.isFinite(value) ? value - stats.mean : undefined;
-  return { metric, value, stats, delta,
+  return { metric, value, stats,
     change: stats && delta !== undefined && Math.abs(stats.mean) > 1e-9 ? 100 * delta / stats.mean : undefined,
-    z: stats && delta !== undefined && stats.count >= 2 && stats.std > 1e-9 ? delta / stats.std : undefined,
     outside: stats && value !== undefined && Number.isFinite(value) && (value < stats.min || value > stats.max) };
 }
 
-export function MaintenanceQueue({ controller, run = controller.current, limit, part, showAlertLink, showRigLink, scheduled, readOnly = false }: {
+function MaintenanceQueue({ controller, heading, intro, run = controller.current, limit, part, showAlertLink, showRigLink, scheduled, readOnly = false }: {
   controller: MaintenanceController; run?: MaintenanceRun; limit?: number; part?: ComponentId;
   showAlertLink?: boolean; showRigLink?: boolean; readOnly?: boolean; scheduled?: boolean;
+  heading: string; intro?: ReactNode;
 }) {
   const ranked = run ? rankMaintenance(run).filter(({ event }) =>
     (!part || part === event.part) && (scheduled === undefined || requiresMaintenance(event) !== scheduled)).slice(0, limit) : [];
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [target, setTarget] = useState<string>();
-  if (!run || !ranked.length) return <p className="sim-muted">활성 점검 대상이 없습니다.</p>;
-  const current = currentObservation(run);
-  return <div className="v3-queue">{ranked.map(({ event, rank, comparison }) => {
+  const first = ranked[0];
+  const header = <>
+    <div className="sim-head">
+      <div className="maintenance-section-title">
+        {first && <span className="maintenance-section-component">
+          {component(first.event.part).name} <small>{first.rank}순위</small>
+        </span>}
+        <h2>{heading}</h2>
+      </div>
+      {first && <span className={`ops-status ${first.event.level}`}>{statusText[first.event.level]}</span>}
+    </div>
+    {intro}
+  </>;
+  if (!run || !first) return <>{header}<p className="sim-muted">활성 점검 대상이 없습니다.</p></>;
+  return <>{header}<div className="v3-queue">{ranked.map(({ event, rank }, index) => {
     const item = component(event.part);
-    const model = current?.models[event.part];
     const snapshot = alertSnapshot(run, event);
     const reference = controller.referenceFor(run, snapshot.source, event.part, snapshot.frame?.models[event.part]?.reference);
     const row = sourceRow(snapshot.source);
-    const primary = componentIndicators[event.part].primary;
-    const metrics = [...new Set([...primary, ...componentIndicators[event.part].related])].map(metric => sensorComparison(metric, row?.features[metric]));
-    const keyMetrics = metrics.slice(0, primary.length);
+    const keyMetrics = componentIndicators[event.part].primary.map(metric => sensorComparison(event.part, metric, row?.features[metric]));
     const outside = keyMetrics.find(metric => metric.outside);
     const verifying = run.verifying === event.id && run.status === "MAINTENANCE_VERIFYING";
     const inspection = run.inspectionReports?.find(item => item.alertId === event.id);
-    const observedRul = snapshot.frame?.models[event.part]?.rulLowerMinutes;
     const failed = run.repairs.filter(repair => repair.alertId === event.id).at(-1);
     const risk = event.level === "risk";
-    const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
+    const waiting = event.waitingParts;
+    const waitDays = waiting ? Math.max(0, waiting.arrivalCycle - run.observations.length) : 0;
+    const action = waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
     const remaining = Math.max(0, run.nextInspection - run.observations.length);
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
-    const reason = risk ? "위험 상태가 확인되어 긴급점검이 필요합니다."
+    const reason = waiting ? `정기점검에서 ${waiting.partIds.map(id => sparePart(id)?.name ?? id).join(", ")} 재고가 없어 발주했습니다. ${waitDays}일 후 입고되면 정비할 수 있습니다.${risk ? " 입고 전까지 위험 상태로 대기합니다." : ""}`
+      : risk ? "위험 상태가 확인되어 긴급점검이 필요합니다."
       : event.deferred ? run.status === "RUNNING" ? "미정비 상태로 가상 운전 중입니다." : `이상 지속 · ${statusLabels[run.status]}`
       : event.scheduled ? "검증된 잔여 수명과 정비 여유가 운전 유지 조건을 충족합니다."
       : event.margin === undefined ? "검증된 잔여 수명 예측값이 없어 조기점검이 필요합니다."
       : event.margin <= 0 ? "다음 정기점검까지 정비 여유가 부족합니다." : "운전 유지 조건을 충족하지 않아 조기점검이 필요합니다.";
-    return <article tabIndex={-1} id={event.id} key={event.id} className={`v3-queue-item v3-${event.level} maintenance-card`}>
-      <header className="maintenance-card-head">
+    return <article tabIndex={-1} id={event.id} key={event.id} className="maintenance-card" aria-label={item.name}>
+      {index > 0 && <header className="maintenance-card-head">
         <h3>{item.name} <small>{rank}순위</small></h3>
         <span className={`ops-status ${event.level}`}>{statusText[event.level]}</span>
-      </header>
+      </header>}
       <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : undefined}>{action}</strong><span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span></div>
-      {!limit && <p className="sim-muted">{rigId} · UCI {snapshot.source + 1} Cycle · 기록 RUL 하한 {observedRul === undefined ? "미확보" : `${number(observedRul)} 가상 분`} · {inspection ? inspectionStatus(run, inspection) : "미점검"}</p>}
-      {!limit && <ModelReference retrospective={!run.referenceVersion} reference={reference} />}
-      {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")} Cycle{event.scheduled && ` · ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>}
+      {!limit && <ModelReference reference={reference} showSource={false} />}
+      {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")}일{event.scheduled && ` · 운전 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일째`}</p>}
       {held && <p className="sim-muted">보류 시점 {held.before.cycle.toLocaleString("ko-KR")} Cycle · {clock(held.at)}</p>}
       {!limit && !event.scheduled && <div className="maintenance-metrics" aria-label="주요 상태 지표">
         {keyMetrics.map(({ metric, value, stats, change, outside }) => <div key={metric} className="maintenance-metric" data-outside={!!outside}>
@@ -104,43 +113,15 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
           : `${source}에서 ${item.name} ${statusText[event.level]} 상태가 확인되었습니다.`}</p>}
         <p>{reason}</p>
       </div>
-      {!limit && <details className="maintenance-details"><summary>상세 근거 보기</summary>
-        <div className="maintenance-detail-body">
-          <p className="sim-muted">{source} · 원본 Cycle {row ? row.id + 1 : "—"} · 가상 Cycle {snapshot.cycle}</p>
-          <ModelEvidenceCharts reference={reference} />
-          <PfEvidence part={event.part} sourceCycle={snapshot.source + 1} reading={snapshot.frame?.models[event.part]} />
-          <p className="sim-muted">정상 참고 범위는 전 구성품 정상·Stable Flag 0인 원본 표본의 센서별 최솟값과 최댓값입니다.</p>
-          <div className="ops-table-wrap"><table className="ops-table maintenance-sensor-table">
-            <thead><tr><th>센서</th><th>현재값</th><th>정상 평균</th><th>정상 범위</th><th>변화량</th><th>변화율</th><th>Z-score</th><th>표본 수</th></tr></thead>
-            <tbody>{metrics.map(({ metric, value, stats, delta, change, z, outside }) => <tr key={metric}>
-              <th scope="row">{sensorName(metric)}<small>{metric} · {indicators[metric].unit}</small></th>
-              <td>{formatIndicator(metric, value)}{outside && <small>참고 범위 이탈</small>}</td>
-              <td>{formatIndicator(metric, stats?.mean)}</td>
-              <td>{stats ? `${stats.min.toFixed(indicators[metric].decimals)}–${stats.max.toFixed(indicators[metric].decimals)} ${indicators[metric].unit}` : "—"}</td>
-              <td>{delta === undefined ? "—" : formatIndicator(metric, delta)}</td><td>{percent(change)}</td>
-              <td>{z === undefined ? "—" : number(z)}</td><td>{stats?.count ?? "—"}</td>
-            </tr>)}</tbody>
-          </table></div>
-          <h4>정비 의사결정</h4><p>{statusText[event.level]} · {action} · 다음 정기점검까지 {duration(operatingMinutes(remaining))}</p>
-          {model?.health !== undefined && <p>모델 건강 지수 {number(model.health)}</p>}
-          {event.margin !== undefined && <p>보수적 정비 여유 {number(event.margin)}분</p>}
-          {event.safetyMarginReason && <p>안전 여유 · {event.safetyMarginReason}</p>}
-          {model?.evidence && <p>{model.evidence}</p>}
-          {comparison && <><h4>우선순위 비교</h4><p>{comparison}</p></>}
-          <p className="sim-muted">데이터 {run.datasetVersion} · 기준선 {run.baselineVersion ?? maintenanceConfig.baselineVersion} · 정책 {run.policyVersion ?? "이전 버전"} · 모델 {run.modelVersion ?? "미연동"}</p>
-        </div>
-      </details>}
       {(showAlertLink || limit) && <Link className="sim-button maintenance-link" to={alertTarget(event.id)}>알림 열기</Link>}
       {!readOnly && !limit && <div className="sim-actions maintenance-actions">
         {showRigLink && <Link className="sim-button maintenance-link" to={alertRigPath(run, event)}>3D 모니터링</Link>}
-        {!event.scheduled && !event.deferred && !risk && <button className="sim-button" disabled={!canDeferMaintenance(run, event)}
+        {event.scheduled && canDeferMaintenance(run, event) && <button className="sim-button"
           onClick={() => { setTarget(event.id); dialog.current?.showModal(); }}>점검 보류</button>}
         <Link className="sim-button sim-primary maintenance-link" to={`/alerts?inspection=${encodeURIComponent(event.id)}`}
           onClick={() => controller.openInspection(run.id, event.id, rank)}>
           {verifying ? "복구 검증 보기" : failed ? "재점검 실행" : inspection ? "점검 계속하기" : "점검 실행"}
         </Link>
-        {!event.scheduled && !event.deferred && !risk && run.status === "MAINTENANCE_REQUIRED" && !canDeferMaintenance(run, event) &&
-          <p className="sim-muted">{failed || run.issue ? "복구 확인이 필요해 점검을 보류할 수 없습니다." : "현재 조건에서 미정비 운전 경로를 확인할 수 없습니다."}</p>}
       </div>}
     </article>;
   })}
@@ -153,7 +134,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
         <button className="sim-button sim-primary" value="defer" onClick={() => { if (target) controller.defer(run.id, target); }}>보류 후 가상 운전</button>
       </form>
     </dialog>
-  </div>;
+  </div></>;
 }
 
 function RepairHistory({ run, showRigLink }: { run?: MaintenanceRun; showRigLink?: boolean }) {
@@ -190,7 +171,7 @@ function RepairHistory({ run, showRigLink }: { run?: MaintenanceRun; showRigLink
   </table></div></details>}</>;
 }
 
-function RoutineInspection({ run, retry, compact = false }: { run?: MaintenanceRun; retry?: () => void; compact?: boolean }) {
+function RoutineInspection({ run, retry }: { run?: MaintenanceRun; retry?: () => void }) {
   const inspection = run?.automaticInspection;
   if (!run || !inspection) return null;
   const { before, after, checked, restored } = inspection;
@@ -203,7 +184,7 @@ function RoutineInspection({ run, retry, compact = false }: { run?: MaintenanceR
     <p>{inspection.cycle.toLocaleString("ko-KR")} Cycle · {checked.length} / 4개 확인{after && ` · 다음 점검 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>
     <progress aria-label="자동 정기점검 확인 구성품" max={equipment.length} value={checked.length} />
     {run.status === "INSPECTION_FAILED" && <><p>{run.issue}</p>{retry && <button className="sim-button" onClick={retry}>자동 복구 다시 검증</button>}</>}
-    {!compact && <details className="maintenance-details"><summary>정기점검 전후 데이터</summary><div className="ops-table-wrap"><table className="ops-table">
+    <details className="maintenance-details"><summary>정기점검 전후 데이터</summary><div className="ops-table-wrap"><table className="ops-table">
       <thead><tr><th>구성품</th><th>실험 상태</th><th>대표 센서 · 원본 Cycle</th><th>점검 결과</th></tr></thead>
       <tbody>{equipment.map((item, index) => {
         const metric = componentIndicators[item.id].primary[0];
@@ -214,7 +195,7 @@ function RoutineInspection({ run, retry, compact = false }: { run?: MaintenanceR
             <small>{before.source + 1} → {after ? after.source + 1 : "—"}</small></td>
           <td>{after ? restored.includes(item.id) ? "자동 정상 복구" : "정상 유지" : "최종 복구 미확정"}</td></tr>;
       })}</tbody>
-    </table></div></details>}
+    </table></div></details>
   </div>;
 }
 
@@ -242,19 +223,20 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
     run={reportRun} alert={reportAlert} report={report} controller={controller}
     historical={reportRun.id !== current?.id} />;
   return <div className="page-content alerts-page sim-console">
-    <section className="panel sim-panel" ref={firstTask} tabIndex={-1}><div className="sim-head"><div><h2>즉시점검</h2>
-      <p>필수 점검 {required.length}건 · 작업자 보류 {active.filter(alert => alert.deferred).length}건</p></div><Link className="sim-button maintenance-link" to="/simulation">운전 화면</Link></div>
-      {current?.issue && <p className="sim-cycle-error" role="alert">{current.issue}</p>}
-      {current?.status === "MAINTENANCE_VERIFYING" && <p role="status">가상 복구 검증 중</p>}
-      <MaintenanceQueue controller={controller} scheduled={false} showRigLink />
+    <section className="panel sim-panel" ref={firstTask} tabIndex={-1}>
+      <MaintenanceQueue controller={controller} heading="즉시점검" scheduled={false} showRigLink
+        intro={<>
+          {current?.issue && <p className="sim-cycle-error" role="alert">{current.issue}</p>}
+          {current?.status === "MAINTENANCE_VERIFYING" && <p role="status">가상 복구 검증 중</p>}
+        </>} />
       {latest && (current?.status === "MAINTENANCE_REQUIRED" || current?.status === "MAINTENANCE_VERIFYING") && required.length > 0 &&
         <div className="maintenance-progress"><span>예방점검 {worked} / {worked + required.length} 완료</span>
           <progress aria-label="예방점검 진행률" max={worked + required.length} value={worked} /></div>}
       {!current?.automaticInspection?.after && <RoutineInspection run={current} retry={current ? () => controller.retryInspection(current.id) : undefined} />}
     </section>
-    <section className="panel sim-panel"><h2>예정 점검 및 보류</h2>
-      <p>다음 정기점검 · 가상 운전 {(current?.nextInspection ?? maintenanceConfig.inspectionInterval) / maintenanceConfig.cyclesPerDay}일 경과 시점</p>
-      <MaintenanceQueue controller={controller} scheduled showRigLink />
+    <section className="panel sim-panel">
+      <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink
+        intro={current && <PartsWaitStatus run={current} />} />
     </section>
     <section className="panel sim-panel"><h2>완료 이력</h2>{current?.automaticInspection?.after && <RoutineInspection run={current} />}<RepairHistory run={current} showRigLink />
       {current?.inspectionReports?.filter(item => current.alerts.some(alert => alert.id === item.alertId && alert.resolvedAt !== undefined))
@@ -268,6 +250,22 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
         <li key={`${current.id}:${index}`}>{event.cycle > 0 && `가상 Cycle ${event.cycle} · `}{event.message}</li>)}</ol>
     </details>}
   </div>;
+}
+
+// D10: parts waits from regular inspections. Compare a prestocked run (stock-1) with one starting from zero stock.
+const stockScenarioText = (run: MaintenanceRun) => run.inspectionStockScenario === "stock-empty" ? "초기 재고 0" : "사전 확보 1세트";
+
+function PartsWaitLine({ run }: { run: MaintenanceRun }) {
+  const summary = partsWaitSummary(run);
+  return <p>예비품 {stockScenarioText(run)} · 부품 대기 {summary.count}건 · 누적 {summary.days}일 · 대기 중 위험 {summary.risk}건 ({summary.riskDays}일)</p>;
+}
+
+// Shown while the run is going: which stock condition this run has and what is waiting for parts now.
+function PartsWaitStatus({ run }: { run: MaintenanceRun }) {
+  const now = partsWaitingNow(run);
+  const summary = partsWaitSummary(run);
+  return <p className="sim-muted">예비품 {stockScenarioText(run)} · 부품 대기 중 {now.length ? `${now.length}건 (${now.map(item =>
+    `${component(item.part).name} ${item.daysLeft}일 후 입고`).join(", ")})` : "없음"} · 누적 대기 {summary.count}건 {summary.days}일</p>;
 }
 
 function DeferralReport({ run }: { run: MaintenanceRun }) {
@@ -300,8 +298,8 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
 }) {
   const [view, setView] = useState<"primary" | "related" | "health" | "score" | "compare">("primary");
   const [selection, setSelection] = useState<Indicator>();
-  const ranges = [[5, 1, "최근 5 Cycle"], [120, 1, "최근 120 Cycle"], [840, 2, "최근 840 Cycle"],
-    [run.timing?.totalCycles ?? maintenanceConfig.cycles, 5, "전체 구간"]] as const;
+  const ranges = [[7, 1, "최근 7일"], [14, 1, "최근 14일"], [30, 1, "최근 30일"],
+    [run.timing?.totalCycles ?? maintenanceConfig.cycles, 1, "전체 구간"]] as const;
   const [range, setRange] = useState(1);
   const [history, setHistory] = useState<{ cycle: number; end: number }>();
   const detailCycle = history?.cycle;
@@ -319,16 +317,12 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
   const hasComparison = equipment.filter(item =>
     run.observations.some(frame => healthFor(frame, item.id) !== undefined)).length > 1;
   const tabs = [["primary", "주요 센서", true], ["related", "연관 센서", true], ["health", "건강 지수", hasHealth],
-    ["score", "이상 점수", hasScore], ["compare", "구성품 비교", hasComparison]] as const;
+    ["score", "이상 점수", hasScore], ["compare", "구성품별 건강지수", hasComparison]] as const;
   const tab = tabs.some(([key, , available]) => key === view && available) ? view : "primary";
   const options: readonly Indicator[] = componentIndicators[part][tab === "related" ? "related" : "primary"];
   const metric = selection && options.includes(selection) ? selection : options[0];
   const sensor = tab === "primary" || tab === "related";
   const sourceDetail = detailCycle === undefined ? live : run.observations[detailCycle - 1];
-  const seconds = sourceDetail && sampleSeries(sourceDetail.source);
-  const matchingSeries = seconds && seconds[metric.split("_")[0] as keyof typeof seconds];
-  const seriesLow = matchingSeries?.length ? Math.min(...matchingSeries) : 0;
-  const seriesHigh = matchingSeries?.length ? Math.max(...matchingSeries) : 0;
   const markers = run.events.filter(event => event.cycle >= start && event.cycle <= end && event.kind !== "retry" && (!event.part || event.part === part));
   const eventCycles = new Set(markers.map(event => event.cycle));
   const valueAt = (frame: Frame) => sensor ? sourceRow(frame.source)?.features[metric]
@@ -358,7 +352,7 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
   })) : [{ name: sensor ? metric : tab === "health" ? "모델 건강 지수" : "모델 이상 점수", color: "var(--blue-text)",
     values: frames.map(valueAt) }];
   const threshold = tab === "score" ? frames.map(frame => frame.models[part]?.threshold) : [];
-  const baseline = sensor ? sensorBaselines[metric] : undefined;
+  const baseline = sensor ? partSensorBaselines[part][metric] : undefined;
   const repaired = tab === "compare" ? [] : run.repairs.filter(repair =>
     repair.before.cycle >= start && repair.before.cycle <= end &&
     run.alerts.some(alert => alert.id === repair.alertId && alert.part === part) && repair.after)
@@ -428,17 +422,8 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
       {detailCycle !== undefined && <button className="sim-button" onClick={() => setHistory(undefined)}>현재 위치</button>}
       {sourceDetail && <small>{duration(sourceDetail.cycle * minutesPerCycle)} 경과</small>}
     </div>}
-    {sensor && end > 0 && <details className="sim-rules"><summary>선택 Cycle의 원본 60초 파형</summary>
-      {matchingSeries?.length ? <svg viewBox="0 0 610 125" className="replay-trend" role="img" aria-label="원본 60초 센서 추이">
-        <path d={linePath(matchingSeries, i => 24 + i * 560 / 59, v => 98 - (v - seriesLow) * 80 / (seriesHigh - seriesLow || 1))}
-          stroke="var(--blue-text)" fill="none" /><text x="24" y="120">0초</text><text x="584" y="120" textAnchor="end">60초</text>
-      </svg> : <p>이 원본 Cycle과 센서의 60초 상세 파형은 현재 재생 자료에 없습니다.</p>}
-    </details>}
     {!raw.length && <p className="sim-muted">이 지표의 관측값이 없습니다.</p>}
     <p className="sim-muted">{series.map(item => item.name).join(" · ")}{sensor && " · 녹색 띠는 안정 정상 표본 범위 · 점선은 정상 평균"}</p>
-    {markers.length > 0 && <details className="sim-rules"><summary>이 구간의 운전 이벤트 ({markers.length})</summary>
-      <ul className="operation-events">{markers.map((event, index) => <li key={index}>Cycle {event.cycle} · {event.message}</li>)}</ul>
-    </details>}
     {(run.repairs.length > 0 || run.automaticInspection?.after) && <details className="sim-rules">
       <summary>정비 전후 비교</summary>
       <RepairHistory run={run} />
@@ -447,195 +432,146 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
   </section>;
 }
 
-export default function MaintenanceConsole({ controller, onAlerts }: {
-  controller: MaintenanceController;
-  onAlerts: () => void;
-}) {
-  const { current, records, selected } = controller;
-  const { remote } = controller;
-  const { setActive } = remote;
-  useEffect(() => { setActive(true); return () => setActive(false); }, [setActive]);
-  const localRecord = records.find(record => record.id === selected);
-  const local = localRecord ?? (current?.id === selected ? current : undefined);
-  const previous = local && remote.detail?.operatorNotes?.length ? { ...local, operatorNotes: [...new Map(
-    [...(local.operatorNotes ?? []), ...remote.detail.operatorNotes].map(note => [JSON.stringify([note.alertId, note.at, note.result]), note]),
-  ).values()] } : local ?? remote.detail;
+export function MaintenanceTimeline({ run }: { run?: MaintenanceRun }) {
+  const events = run?.events ?? [];
+  const timeline = events.filter(event => event.kind !== "inspection" || !events.some(result =>
+    (result.kind === "recovery" || result.kind === "retry") && result.cycle === event.cycle &&
+    result.part === event.part && result.at === event.at));
+  return <details key={run?.id} className="panel sim-panel sim-events">
+    <summary>운전 및 정비 타임라인</summary>
+    {timeline.length ? <ol>{timeline.map((event, i) =>
+      <li key={i}><span>{event.cycle} Cycle</span><span>{clock(event.at)}</span><strong>{event.message}</strong></li>)}
+    </ol> : <p className="sim-muted">기록된 운전 이벤트가 없습니다.</p>}
+  </details>;
+}
+
+export function MaintenanceRecordPicker({ controller }: { controller: MaintenanceController }) {
+  const { current, records, selected, remote } = controller;
   const remoteOnly = remote.summaries.filter(summary =>
     summary.id !== current?.id && !records.some(record => record.id === summary.id));
-  const oldMaintenance = previous && previous.policyVersion !== maintenanceConfig.policyVersion ? previous : undefined;
-  const canResumeRecord = previous && !oldMaintenance && previous.status !== "COMPLETED";
-  const run = selected ? previous : current;
+  const options = [
+    ...remoteOnly.map(record => ({ ...record, label: `서버 · ${record.status}` })),
+    ...records.filter(record => record.id !== current?.id)
+      .map(record => ({ ...record, label: `${record.observations.length} Cycle` })),
+  ].sort((a, b) => b.startedAt - a.startedAt);
+  return <label className="icon-button execution-history-picker" data-selected={Boolean(selected)} title="저장된 실행 기록">
+    <Icon name="clock" size={20} />
+    <select aria-label="저장된 실행 기록" value={selected} onChange={event => controller.select(event.target.value)}>
+      <option value="">현재 운전{current ? ` · ${current.observations.length} Cycle` : ""}</option>
+      {options.map(record =>
+        <option key={record.id} value={record.id}>{clock(record.startedAt)} · {record.label}</option>)}
+    </select>
+  </label>;
+}
+
+export function MaintenancePlayback({ controller, run, readOnly = false }: {
+  controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean;
+}) {
+  const cycleHelpId = useId();
+  const { current } = controller;
   const cycle = run?.observations.length ?? 0;
-  const observation = run && currentObservation(run);
-  const active = activeMaintenanceAlerts(run);
-  const order = run ? rankMaintenance(run) : [];
-  const [part, setPart] = useState<ComponentId>("cooler");
-  const states = equipment.map((_, i) => run ? maintenanceStatus(run, i) : undefined);
+  const totalCycles = run?.timing?.totalCycles ?? maintenanceConfig.cycles;
   const canOperate = current && current.status !== "COMPLETED" && current.status !== "STOPPED";
-  const connectionText = { local: "로컬 모드", connecting: "연결 중", online: "연결 정상", offline: "연결 끊김", error: "응답 오류" };
-  const storageText = controller.storageError ? "브라우저 저장 실패" : remote.saving === "saving" ? "저장 중"
-    : remote.saving === "pending" ? "동기화 대기 · 로컬 기록 유지" : remote.saving === "saved" ? "서버 저장 완료" : remote.saving === "error" ? "서버 저장 실패 · 로컬 기록 유지" : "로컬 저장 완료";
-  if (controller.restoring) return <div className="page-content"><p role="status">저장된 실행 불러오는 중</p></div>;
-  const controlHeader = <>
-    <div className="sim-head simulation-control-head">
-      <div>
-        <h2>{oldMaintenance ? "이전 버전 실행 기록" : selected ? "저장된 실행 보기" : "운전 제어"}</h2>
-        <p>{rigId} · {modelSource(run?.modelVersion ?? (!run ? controller.feedVersion : undefined))} ·{" "}
-          <a href={sourceUrl} target="_blank" rel="noreferrer">UCI 데이터 출처</a></p>
-      </div>
-      <div className="sim-actions simulation-record-controls">
-        <label className="analysis-select">저장된 실행 기록 <select value={selected} onChange={event => controller.select(event.target.value)}>
-          <option value="">현재 운전{current ? ` · ${current.observations.length} Cycle` : ""}</option>
-          {[...remoteOnly.map(record => ({ ...record, label: `서버 · ${record.status}` })),
-            ...records.filter(record => record.id !== current?.id)
-              .map(record => ({ ...record, label: `${record.observations.length} Cycle` }))]
-            .sort((a, b) => b.startedAt - a.startedAt).map(record =>
-              <option key={record.id} value={record.id}>{clock(record.startedAt)} · {record.label}</option>)}
-        </select></label>
-        <small role="status" className="simulation-record-status">백엔드 {connectionText[remote.connection]} · 기록 {storageText}</small>
-        {canResumeRecord && <button className="sim-button sim-primary" disabled={remote.removing}
-          onClick={() => controller.activateRecord(previous)}>이어서 실행</button>}
-        {selected && <button className="sim-button" disabled={remote.removing || Boolean(current?.id === selected && canOperate)} onClick={() => {
-          if (window.confirm("선택한 실행 기록을 삭제하시겠습니까?")) void controller.removeRecord(selected);
-        }}>선택 기록 삭제</button>}
-      </div>
-    </div>
-    {remote.error && <p role="status" className="sim-cycle-error">{{
-      list: "서버 기록 목록을 불러오지 못했습니다.",
-      detail: "서버 기록 상세를 불러오지 못했습니다.",
-      missing: local ? "브라우저에만 남은 기록입니다. 선택 기록 삭제로 제거할 수 있습니다." : "서버에 해당 기록이 없습니다.",
-      remove: "서버에서 삭제를 확인하지 못했습니다. 기록을 유지합니다.",
-    }[remote.error]}</p>}
-    {controller.storageError && <p className="sim-cycle-error" role="status">브라우저 저장소에 기록하지 못했습니다. 이 화면을 닫기 전까지 조회할 수 있습니다.</p>}
-    {previous?.operatorNotes?.length ? <section><h3>정비원 메모</h3><ul>
-      {previous.operatorNotes.map(note => <li key={JSON.stringify([note.alertId, note.at, note.result])}>{clock(note.at)} · {note.result}</li>)}
-    </ul></section> : null}
-  </>;
-  return <div className="page-content simulation-page"><div className="sim-console replay-console">
-    {selected && !previous ? <section className="panel sim-panel">{controlHeader}
-      <p role="status">{remote.loading ? "서버 실행 기록 불러오는 중" : "표시할 실행 상세가 없습니다."}</p>
-    </section> : oldMaintenance ? <section className="panel sim-panel">{controlHeader}
-      <p>{oldMaintenance.policyVersion ?? "V3"} · {oldMaintenance.observations.length} / {oldMaintenance.timing?.totalCycles} Cycle · Cycle당 가상 {oldMaintenance.timing?.minutesPerCycle}분</p>
-      <p>가상 운전 {duration(oldMaintenance.observations.length * (oldMaintenance.timing?.minutesPerCycle ?? 1))} · Seed {oldMaintenance.seed}</p>
-      <ol>{oldMaintenance.events.map((event, i) => <li key={i}>{event.cycle} Cycle · {event.message}</li>)}</ol>
-      <RepairHistory run={oldMaintenance} />
-    </section> : <>
-      <section className="panel sim-panel">
-        {controlHeader}
-        <div className="sim-status">
-          <div className="sim-status-progress">
-            <strong>{cycle} / {maintenanceConfig.cycles} Cycle</strong>
-            <span role="status">{run?.status === "PAUSED" && run.riskPaused
-              ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}</span>
-            <progress aria-label="운전 진행률" max={maintenanceConfig.cycles} value={cycle} />
-          </div>
-          <div className="sim-status-details">
-            <small>21일 압축 가상 운전</small>
-            <small>경과 {duration(operatingMinutes(cycle))}</small>
-            <small>다음 정기점검 D−{Math.ceil(((run?.nextInspection ?? maintenanceConfig.inspectionInterval) - cycle) / maintenanceConfig.cyclesPerDay)}</small>
-            <small>원본 Cycle {observation ? observation.source + 1 : "—"}</small>
-          </div>
-          {!previous && <small className="sim-status-remaining">남은 순수 재생 약 {Math.ceil((maintenanceConfig.cycles - cycle) * cycleIntervalMs(controller.rate) / 1000)}초 · 점검 시간 제외</small>}
-          {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
-          {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
+  const routine = run?.automaticInspection;
+  const routineFailed = run?.status === "INSPECTION_FAILED";
+  const routineStatus = routine?.after ? "정기점검 완료" : routineFailed ? "정기점검 실패" : "정기점검 중";
+  const speeds = maintenanceConfig.speeds;
+  const speedIndex = speeds.findIndex(speed => speed.rate === controller.rate);
+  const currentSpeed = speeds[speedIndex];
+  const nextSpeed = speeds[(speedIndex + 1) % speeds.length];
+  const routineInProgress = current?.status === "AUTO_INSPECTING" || current?.status === "INSPECTION_FAILED";
+  const showPlayback = routineInProgress || current?.status === "RUNNING" || current?.status === "PAUSED" ||
+    (current?.status === "MAINTENANCE_REQUIRED" && !current.issue);
+  const pausePlayback = current?.status === "RUNNING" || (routineInProgress && !current?.manualPause);
+  const playbackLabel = routineInProgress
+    ? pausePlayback ? "정기점검 후 일시정지" : "정기점검 후 자동 재개"
+    : pausePlayback ? "일시정지" : "재개";
+  return <>
+    <div className="sim-status">
+      <div className="sim-status-progress">
+        <div className="sim-hover-help" tabIndex={0} aria-describedby={cycleHelpId}>
+          <strong>{cycle} / {totalCycles} Cycle</strong>
+          <span id={cycleHelpId} className="sim-help-popover" role="tooltip">
+            정비 전후는 UCI 안정 실험 조건을 재구성한 가상 운전입니다. 원본 Cycle은 60초 측정 구간이며, 가상 운전에서는
+            하루 1회 측정한 대표 Cycle로 보아 1 Cycle = 1일입니다 (결정 D13).
+          </span>
         </div>
-        {!previous && <div className="sim-actions v3-controls">
-          {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
-          {current?.status === "RUNNING" && <button className="sim-button sim-primary" onClick={() => controller.pause(true)}>일시정지</button>}
-          {(current?.status === "PAUSED" || (current?.status === "MAINTENANCE_REQUIRED" && !current.issue)) && <button className="sim-button sim-primary" disabled={controller.modelUnavailable} onClick={() => controller.pause(false)}>재개</button>}
-          {canOperate && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
-            <input type="checkbox" checked={current.manualPause} onChange={event => controller.pause(event.target.checked)} /> 점검 후 수동 일시정지 유지
-          </label>}
-          <button className="sim-button" disabled={current?.status !== "PAUSED" || controller.modelUnavailable} onClick={controller.step}>1 Cycle 진행</button>
-          <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("현재 운전을 0 Cycle로 되돌리시겠습니까?")) controller.reset(); }}>초기화</button>
-          <button className="sim-button" disabled={!current} onClick={() => { if (window.confirm("운전을 종료하고 실행 결과를 저장하시겠습니까?")) controller.stop(); }}>종료</button>
-          <label className="analysis-select">재생 배속 <select value={controller.rate} onChange={event => controller.setRate(Number(event.target.value))}>
-            {maintenanceConfig.speeds.map(({ rate, label }) => <option key={rate} value={rate}>{label}</option>)}
-          </select></label>
-          <button className="sim-button" aria-pressed={controller.muted} onClick={controller.setMuted}>경보음 {controller.muted ? "음소거 해제" : "음소거"}</button>
-        </div>}
-        {(controller.startError || run?.issue || (!previous && (controller.feedError || (controller.modelUnavailable && !controller.loading)))) && <p role="status" className="sim-cycle-error">
-          {controller.startError ?? run?.issue ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 판정 데이터 버전을 불러와야 재개할 수 있습니다." : "판정 데이터 파일을 불러오지 못했습니다.")}</p>}
-        {!previous && controller.loading && <p role="status">판정 데이터 불러오는 중</p>}
-        {!previous && controller.feedError && <button className="sim-button" onClick={controller.retry}>판정 데이터 다시 불러오기</button>}
-        <RoutineInspection run={run} compact retry={!previous && current ? () => controller.retryInspection(current.id) : undefined} />
-        <p>즉시점검 {active.filter(requiresMaintenance).length}건 · 예정 점검 {active.filter(event => event.scheduled).length}건 · 작업자 보류 {active.filter(event => event.deferred).length}건</p>
-        <p className="sim-muted">정비 전후는 UCI 안정 실험 조건을 재구성한 가상 운전입니다. 원본 Cycle은 60초 측정 구간이며, 압축 가상 운전에서는 12분을 나타냅니다.</p>
-      </section>
-      <section className="panel sim-panel">
-        <div className="sim-head"><div><h2>구성품 상태</h2>
-          <p>{levels.map(level => `${statusText[level]} ${states.filter(state => state === level).length}개`).join(" · ")} · 점검 필요 {active.length}개</p></div></div>
-        <div className="replay-component-grid">{equipment.map((item, i) => {
-          const state = states[i];
-          const ranked = order.find(entry => entry.event.part === item.id);
-          const repaired = [...(run?.alerts ?? [])].reverse().find(event => event.part === item.id && event.resolvedAt !== undefined);
-          const manualCycle = repaired && run?.repairs.find(repair => repair.alertId === repaired.id && repair.result === "confirmed")?.before.cycle;
-          const routineCycle = run?.automaticInspection?.restored.includes(item.id) ? run.automaticInspection.cycle : undefined;
-          const repairCycle = Math.max(manualCycle ?? 0, routineCycle ?? 0);
-          const metric = componentIndicators[item.id].primary[0];
-          return <button key={item.id} className={`replay-part v3-${state ?? "idle"}`} aria-pressed={part === item.id} onClick={() => {
-            setPart(item.id);
-            document.getElementById("maintenance-sensor-trend")?.focus();
-          }}>
-            <strong>{item.name}</strong>
-            <span>{state ? state === "normal" && repairCycle ? "정상 복구" : statusText[state] : observation ? "판정 대기" : "운전 대기"}</span>
-            {observation && <span>{sensorName(metric)} · {formatIndicator(metric, sourceRow(observation.source)?.features[metric])}</span>}
-            {ranked && <span>{ranked.event.cycle} Cycle 발생 · {ranked.rank}순위 · {ranked.event.deferred ? "작업자 점검 보류" : ranked.event.scheduled ? scheduledInspectionLabel : "즉시점검"}</span>}
-            {state === "normal" && repairCycle && <span>최근 점검 완료 {repairCycle} Cycle</span>}
-          </button>;
-        })}</div>
-      </section>
-      {run && <><div className="replay-body">
-        <MaintenanceTrend key={run.id} run={run} part={part} referenceFor={controller.referenceFor} />
-        <section className="panel sim-panel" aria-labelledby="simulation-condition-alerts">
-          <div className="sim-head">
-            <h2 id="simulation-condition-alerts">설비 이상 알림</h2>
-            <button className={active.length && !previous ? "sim-button sim-primary" : "sim-button"}
-              onClick={onAlerts}>알림 센터로 이동</button>
-          </div>
-          {active.length > 0 ? <ul className="simulation-condition-list">
-            {active.map(alert => <li key={alert.id}>
-              <strong>{component(alert.part).name}</strong>
-              <span className={`ops-status ${alert.level}`}><i aria-hidden="true" />{statusText[alert.level]}</span>
-            </li>)}
-          </ul> : <p className="sim-muted">현재 활성 알림이 없습니다.</p>}
-        </section>
+        <progress aria-label={`운전 진행률 · ${run?.status === "PAUSED" && run.riskPaused
+          ? "위험 경보 · 시뮬레이터 자동 일시정지" : statusLabels[run?.status ?? "IDLE"]}`}
+          max={totalCycles} value={cycle} />
+        <div className="sim-routine-status" data-state={routine?.after ? "done" : routineFailed ? "failed" : undefined}>
+          <span role="status">{routine && `${routine.cycle} Cycle · ${routineStatus}`}</span>
+          {routineFailed && !readOnly && current && <button type="button" className="sim-button"
+            onClick={() => controller.retryInspection(current.id)}>재시도</button>}
+        </div>
       </div>
-      <section className="panel sim-panel sim-events"><h2>운전 및 정비 타임라인</h2>
-        <ol>{run.events.filter(event => event.kind !== "inspection" || !run.events.some(result =>
-          (result.kind === "recovery" || result.kind === "retry") && result.cycle === event.cycle &&
-          result.part === event.part && result.at === event.at)).map((event, i) =>
-          <li key={i}><span>{event.cycle} Cycle</span><span>{clock(event.at)}</span><strong>{event.message}</strong></li>)}</ol>
-      </section>
-      {(previous || run.status === "COMPLETED" || run.status === "STOPPED") && <details className="panel sim-panel">
-        <summary>실행 재현 정보와 경보 이력</summary>
-        <p>Seed {run.seed} · 데이터 {run.datasetVersion} · 지원 원본 조합 {Object.keys(stableConditionCounts).length}개</p>
-        <p>운전 {duration(operatingMinutes(cycle))} · 순수 재생 {number(run.pureMs / 1000)}초 · 점검 대기 {number(run.waitingMs / 1000)}초</p>
-        <p>열화 {run.episodes.filter(event => (event.observation ?? event.caution) <= cycle).length}건 · 경보 {run.alerts.length}건 · 승격 {run.alerts.filter(event => event.escalatedAt !== undefined).length}건</p>
-        <p>정기점검 시작 {run.events.filter(event => event.kind === "regular").length}회 · 자동 점검 완료 {run.automaticInspection?.after ? 4 : 0}개 · 자동 처리 {number((run.automaticInspection?.processingMs ?? 0) / 1000)}초 · 복구 {run.repairs.filter(repair => repair.result === "confirmed").length}건</p>
-        <p>정기점검 연계 {run.events.filter(event => event.kind === "scheduled").length}건 · 즉시 예방점검 {run.alerts.filter(event => event.level === "caution" && event.scheduled === false && event.origin !== "regular").length}건</p>
-        <p>다음 정기점검 · {run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점 · 모델 {run.modelVersion ?? "미연동"} · 정책 {run.policyVersion ?? "이전 버전"}</p>
-        {run.modelVersion && <p>실험상 주의에 도달했으나 해당 열화의 모델 경보 기록이 없는 구성품 · {
-          run.episodes.filter(episode => episode.caution <= cycle && !run.alerts.some(alert => alert.episode === episode.id &&
-            alert.origin === "model") && run.observations.some(frame => frame.cycle >= episode.caution &&
-              sourceRow(frame.source)?.labels[equipment.indexOf(component(episode.part))] !== component(episode.part).baseline))
-            .map(episode => component(episode.part).name).join(", ") || "없음"
-        }</p>}
-        <RoutineInspection run={run} />
-        <DeferralReport run={run} />
-        <button className="sim-button" onClick={() => {
-          const url = URL.createObjectURL(new Blob([JSON.stringify(run)], { type: "application/json" }));
-          const link = document.createElement("a");
-          link.href = url;
-          link.download = `${run.id}.json`;
-          link.click();
-          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-        }}>원본 추출 순서 및 운전·정비 기록 다운로드</button>
-        <ul>{run.alerts.map(event => <li key={event.id}>{component(event.part).name} · {event.cycle} Cycle ·
-          {event.cycle < maintenanceConfig.inspectionInterval ? "첫 정기점검 전" : event.cycle === maintenanceConfig.inspectionInterval ? "첫 정기점검 당일" : "첫 정기점검 후"} ·
-          {statusText[event.level]} · {event.resolvedAt !== undefined ? "복구 확인" : event.deferred ? "종료 시 미정비 · 작업자 보류" : event.scheduled
-            ? `${run.nextInspection / maintenanceConfig.cyclesPerDay}일 정기점검 예정` : "미완료 필수 작업"}</li>)}</ul>
-      </details>}</>}
-    </>}
-  </div></div>;
+      {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
+      {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
+    </div>
+    {!readOnly && <div className="sim-actions v3-controls">
+      {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
+      {showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
+        aria-label={playbackLabel} title={playbackLabel} disabled={!pausePlayback && controller.modelUnavailable}
+        onClick={() => controller.pause(pausePlayback)}>
+        <Icon name={pausePlayback ? "pause" : "play"} size={18} />
+      </button>}
+      <button type="button" className="sim-button sim-transport-button" aria-label="현재 운전을 0 Cycle로 되돌리기" title="현재 운전을 0 Cycle로 되돌리기"
+        disabled={!current} onClick={controller.reset}>
+        <Icon name="restart" size={16} />
+      </button>
+      <button type="button" className="sim-button sim-transport-button" aria-label="운전을 종료하고 실행 기록 저장" title="운전을 종료하고 실행 기록 저장"
+        disabled={!current} onClick={controller.stop}>
+        <Icon name="save" size={16} />
+      </button>
+      <button type="button" className="sim-button sim-speed-button"
+        aria-label={`재생 배속 ${currentSpeed.label}, ${nextSpeed.label}로 변경`}
+        title={`재생 배속 ${currentSpeed.label} · 클릭하면 ${nextSpeed.label}`}
+        onClick={() => controller.setRate(nextSpeed.rate)}>{currentSpeed.label}</button>
+      {canOperate && !routineInProgress && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
+        <input type="checkbox" checked={current.manualPause} onChange={event => controller.pause(event.target.checked)} /> 점검 후 수동 일시정지 유지
+      </label>}
+    </div>}
+    {(controller.startError || run?.issue || (!readOnly && (controller.feedError || (controller.modelUnavailable && !controller.loading)))) && <p role="status" className="sim-cycle-error">
+      {controller.startError ?? run?.issue ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 판정 데이터 버전을 불러와야 재개할 수 있습니다." : "판정 데이터 파일을 불러오지 못했습니다.")}</p>}
+    {!readOnly && controller.loading && <p role="status">판정 데이터 불러오는 중</p>}
+    {!readOnly && controller.feedError && <button className="sim-button" onClick={controller.retry}>판정 데이터 다시 불러오기</button>}
+  </>;
+}
+
+export function MaintenanceRunResult({ run, actions }: { run: MaintenanceRun; actions?: ReactNode }) {
+  const cycle = run.observations.length;
+  return <details className="panel sim-panel">
+    <summary>실행 재현 정보와 경보 이력</summary>
+    <p>Seed {run.seed} · 데이터 {run.datasetVersion} · 지원 원본 조합 {Object.keys(stableConditionCounts).length}개</p>
+    <p>운전 {duration(operatingMinutes(cycle))} · 순수 재생 {number(run.pureMs / 1000)}초 · 점검 대기 {number(run.waitingMs / 1000)}초</p>
+    <p>열화 {run.episodes.filter(event => (event.observation ?? event.caution) <= cycle).length}건 · 경보 {run.alerts.length}건 · 승격 {run.alerts.filter(event => event.escalatedAt !== undefined).length}건</p>
+    <p>정기점검 시작 {run.events.filter(event => event.kind === "regular").length}회 · 자동 점검 완료 {run.automaticInspection?.after ? 4 : 0}개 · 자동 처리 {number((run.automaticInspection?.processingMs ?? 0) / 1000)}초 · 복구 {run.repairs.filter(repair => repair.result === "confirmed").length}건</p>
+    <PartsWaitLine run={run} />
+    <p>정기점검 연계 {run.events.filter(event => event.kind === "scheduled").length}건 · 즉시 예방점검 {run.alerts.filter(event => event.level === "caution" && event.scheduled === false && event.origin !== "regular").length}건</p>
+    <p>다음 정기점검 · {run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점 · 모델 {run.modelVersion ?? "미연동"} · 정책 {run.policyVersion ?? "이전 버전"}</p>
+    {run.modelVersion && <p>실험상 주의에 도달했으나 해당 열화의 모델 경보 기록이 없는 구성품 · {
+      run.episodes.filter(episode => episode.caution <= cycle && !run.alerts.some(alert => alert.episode === episode.id &&
+        alert.origin === "model") && run.observations.some(frame => frame.cycle >= episode.caution &&
+          sourceRow(frame.source)?.labels[equipment.indexOf(component(episode.part))] !== component(episode.part).baseline))
+        .map(episode => component(episode.part).name).join(", ") || "없음"
+    }</p>}
+    <RoutineInspection run={run} />
+    <DeferralReport run={run} />
+    {run.operatorNotes?.length ? <section><h3>정비원 메모</h3><ul>
+      {run.operatorNotes.map(note => <li key={JSON.stringify([note.alertId, note.at, note.result])}>{clock(note.at)} · {note.result}</li>)}
+    </ul></section> : null}
+    <button className="sim-button" onClick={() => {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(run)], { type: "application/json" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${run.id}.json`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }}>원본 추출 순서 및 운전·정비 기록 다운로드</button>
+    <ul>{run.alerts.map(event => <li key={event.id}>{component(event.part).name} · {event.cycle} Cycle ·
+      {event.cycle < maintenanceConfig.inspectionInterval ? "첫 정기점검 전" : event.cycle === maintenanceConfig.inspectionInterval ? "첫 정기점검 당일" : "첫 정기점검 후"} ·
+      {statusText[event.level]} · {event.resolvedAt !== undefined ? "복구 확인" : event.deferred ? "종료 시 미정비 · 작업자 보류" : event.scheduled
+        ? `${run.nextInspection / maintenanceConfig.cyclesPerDay}일 정기점검 예정` : "미완료 필수 작업"}</li>)}</ul>
+    {actions}
+  </details>;
 }

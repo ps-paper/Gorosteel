@@ -13,7 +13,7 @@ const assets = {
   plus: "721df.svg",
   arrow: "092c0.svg",
   check: "90c5b.svg",
-  avatar: "bfe71.png",
+  avatar: "chiikawa-avatar.png",
   circle: "93ce4.svg",
   tooltip: "8f602.svg",
 } as const;
@@ -97,6 +97,11 @@ const glyphs: Record<string, ReactNode> = {
     <path d="M20 7v5h-5M4 17v-5h5m-4.8-1a8 8 0 0 1 13.2-4.6L20 9M4 15l2.4 2.6A8 8 0 0 0 19.8 13" />
   ),
   pause: <path d="M9 5v14m6-14v14" />,
+  volume: <path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12" />,
+  volumeMuted: <path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5" />,
+  play: <path d="m8 5 12 7-12 7Z" fill="currentColor" stroke="none" />,
+  restart: <path d="M5 5v14m13-14L8 12l10 7Z" />,
+  save: <path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v6h10V3M7 21v-8h10v8" />,
   expand: <path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" />,
   shrink: <path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5" />,
   zoomIn: (

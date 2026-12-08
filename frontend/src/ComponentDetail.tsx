@@ -26,8 +26,7 @@ function EvidencePanel({ item, rig }: { item: ComponentState; rig: RigData }) {
       <h2>판단 근거</h2>
       <p>{detailSpecs[item.id].evidenceNote}</p>
       <p className="ops-panel-footnote">주요 모니터링 지표 · 모델 기여도 미산출. 정상 기준은 안정 상태이며 네 구성품이 모두 정상인 표본의 평균입니다.</p>
-      <div className="analysis-table-scroll" role="region" tabIndex={0} aria-label="모니터링 지표와 정상 기준">
-        <table className="ops-table analysis-table">
+      <table className="ops-table analysis-table component-evidence-table" aria-label="모니터링 지표와 정상 기준">
           <thead><tr><th scope="col">지표</th><th scope="col">현재 측정값</th><th scope="col">정상 기준</th><th scope="col">정상 대비</th></tr></thead>
           <tbody>{evidence.map(({ id, name, unit, decimals, current, baseline, minimum, maximum, count, unavailable }) => {
             const format = (value: number | undefined, fallback: string) =>
@@ -39,8 +38,7 @@ function EvidencePanel({ item, rig }: { item: ComponentState; rig: RigData }) {
               <td>{delta === undefined ? "미산출" : delta === 0 ? "동일" : `${delta > 0 ? "증가 +" : "감소 −"}${format(Math.abs(delta), "")}`}</td>
             </tr>;
           })}</tbody>
-        </table>
-      </div>
+      </table>
       {item.id === "valve" && <p className="ops-panel-footnote">전환 구간 평균은 5초 이상 10초 미만의 기존 1초 평균 표본이 확보된 Cycle에서만 계산합니다.</p>}
       {item.id === "accumulator" && <p className="ops-panel-footnote">온도 보정 압력은 미검증입니다. 측정 압력과 유온을 각각 표시합니다.</p>}
     </section>
@@ -53,7 +51,6 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
   run: MaintenanceRun;
   onSensors: () => void;
 }) {
-  const spec = detailSpecs[item.id];
   const event = activeMaintenanceAlerts(run).find(alert => alert.part === item.id);
   const reading = currentObservation(run)?.models[item.id];
   const hasModel = Boolean(run.modelVersion && !isExperimentalLabelFeed(run.modelVersion));
@@ -63,7 +60,7 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
     <div className="page-content component-detail-page">
       <header className="detail-page-heading">
         <div>
-          <Link className="text-link" to="/equipment"><Icon name="back" size={16} />전체 회로 돌아가기</Link>
+          <Link className="text-link" to="/"><Icon name="back" size={16} />대시보드 돌아가기</Link>
           <h2>{item.name} <small>{item.english}</small></h2>
         </div>
         <button className="ops-text-link" onClick={onSensors}>센서 시계열 <Icon name="forward" size={15} /></button>
@@ -84,21 +81,24 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
           </dl>
           <p className="ops-panel-footnote">{modelSource(run.modelVersion)}</p>
           {hasModel && <dl className="detail-stat-grid">
-            <div><dt>모델 판정</dt><dd>{reading?.predicted ? statusText[reading.predicted] : "미제공"}</dd></div>
+            <div><dt>모델 판정</dt><dd>{reading?.held ? "판정 보류" : reading?.predicted ? statusText[reading.predicted] : "미제공"}
+              {reading?.lowConfidence && <small> · 신뢰도 낮음·참고</small>}</dd></div>
+            {reading?.labelSeverity && <div><dt>실험 정답</dt><dd>{statusText[reading.labelSeverity]}
+              {reading.label !== undefined && <small> · {stageText(reading.label, item.unit)}</small>}</dd></div>}
             {reading?.score !== undefined && <div><dt>이상 점수</dt><dd>{reading.score}</dd></div>}
             {reading?.health !== undefined && <div><dt>건강 지수</dt><dd>{reading.health}</dd></div>}
-            {reading?.rulCycles !== undefined && <div><dt>모델 잔여 Cycle</dt><dd>{reading.rulCycles}</dd></div>}
+            {reading?.riskScore !== undefined && <div><dt>위험 점수</dt><dd>{reading.riskScore}{reading.rank !== undefined && <small> · {reading.rank}위</small>}</dd></div>}
+            {reading?.inspectionRecommended !== undefined && <div><dt>점검 권고</dt><dd>{reading.inspectionRecommended ? "권고" : "없음"}</dd></div>}
+            {reading?.rulCycles !== undefined && <div><dt>잔여 수명 (점추정)</dt><dd>{reading.rulCycles}일</dd></div>}
+            {reading?.rulLowerCycles !== undefined && <div><dt>잔여 수명 하한</dt><dd>{reading.rulLowerCycles}일</dd></div>}
           </dl>}
+          {hasModel && reading?.held && <p className="ops-panel-footnote">냉각기가 위험으로 예측된 사이클이라 축압기 판정을 보류합니다. 냉각기를 먼저 점검합니다 (D12).</p>}
         </section>
         <EvidencePanel item={item} rig={rig} />
-        <section className="panel ops-panel component-detail-panel detail-checklist">
-          <h2>가설검증과 점검 근거</h2>
-          <p>{hypothesis[item.id]}</p>
-          {item.severity !== "normal" && <details className="sim-rules">
-            <summary>점검 체크리스트</summary>
-            <p>{spec.reason}</p><ol>{spec.checks.map(check => <li key={check}>{check}</li>)}</ol>
-          </details>}
-        </section>
+        <p className="detail-hypothesis-note">
+          <strong>가설검증과 점검 근거</strong>
+          <span>{hypothesis[item.id]}</span>
+        </p>
       </div>
     </div>
   );

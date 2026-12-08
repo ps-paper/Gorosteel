@@ -1,11 +1,13 @@
 import { statusText } from "./monitoring";
 import type { ModelContributions, ReferenceReading } from "./simulation-model-feed";
 
-export function ModelReference({ reference, retrospective }: { reference?: ReferenceReading; retrospective?: boolean }) {
+export function ModelReference({ reference, retrospective, showSource = true }: {
+  reference?: ReferenceReading; retrospective?: boolean; showSource?: boolean;
+}) {
   if (!reference) return <p className="ops-panel-footnote">LDA 판정·건강지수 미확보</p>;
   return <div className="model-reference">
     <p><strong>LDA 판정 {statusText[reference.predicted]}</strong> · 건강지수 {reference.health.toFixed(2)} / 1.00</p>
-    <p className="ops-panel-footnote">{retrospective ? "원본 센서값으로 사후 산출" : "참고 근거"} · 모델 {reference.version}</p>
+    {showSource && <p className="ops-panel-footnote">{retrospective ? "원본 센서값으로 사후 산출" : "참고 근거"} · 모델 {reference.version}</p>}
     {reference.evidence && !reference.explanation && <p>{reference.evidence}</p>}
   </div>;
 }

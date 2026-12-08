@@ -1,10 +1,10 @@
-﻿import { useEffect, useRef } from "react";
+﻿﻿﻿import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
 import { PfEvidence } from "./PfEvidence";
-import { operatingMinutes, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { operatingMinutes, partSensorBaselines, sourceRow } from "./maintenance-dataset";
 import { equipment, statusText } from "./monitoring";
 import { observationHealth } from "./simulation-model-feed";
 import { automaticInspection, estimateAction, inspectionBlock, inspectionOptions, inspectionStatus, inspectionStockScenario, inspectionWorkSummary, reportEvidence } from "./inspection-report";
@@ -57,7 +57,7 @@ function DiagnosticEvidence({ report, evidence, run, controller }: {
           `${number(switchPressure.current - switchPressure.baseline)} bar`}</td><td>미확보</td></tr>}
       {sensorKeys.map(metric => {
         const value = row?.features[metric];
-        const stats = sensorBaselines[metric];
+        const stats = partSensorBaselines[report.part][metric];
         const contribution = reference?.explanation?.health.contributions.find(item => item.sensor === metric);
         return <tr key={metric}><th scope="row">{indicators[metric].name}<small>{metric}</small></th>
           <td>{formatIndicator(metric, value)}</td><td>{stats ? `${number(stats.min)} ~ ${number(stats.max)} ${indicators[metric].unit}` : "미확보"}</td>
@@ -186,7 +186,7 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
   useEffect(() => { topic.current?.focus(); }, [step]);
   return <div className="page-content sim-console">
     <section className="panel sim-panel inspection-report">
-      <Link className="text-link" to={historical ? "/simulation" : `/alerts#${alert.id}`}>
+      <Link className="text-link" to={historical ? "/" : `/alerts#${alert.id}`}>
         {historical ? "실행 이력으로 돌아가기" : "알림센터로 돌아가기"}
       </Link>
       <header className="sim-head"><div><h1>예방정비 점검 리포트</h1>
@@ -341,9 +341,9 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
           <section className="model-evidence-panel"><h3>운전 유지 판단</h3>
             <p>{evidence.decision || "운전 판단 미확보"}</p>
             <p>판단에 사용한 위험 진입 RUL 하한 {evidence.decisionRulLowerMinutes === undefined
-              ? "미확보" : `${number(evidence.decisionRulLowerMinutes)}분`}</p>
-            <p>안전 여유 {evidence.safetyMarginMinutes === undefined ? "미산정" : `${number(evidence.safetyMarginMinutes)}분`}
-              {" · "}정비 여유 {evidence.margin === undefined ? "미확보" : `${number(evidence.margin)}분`}</p>
+              ? "미확보" : `${number(evidence.decisionRulLowerMinutes / 1440)}일`}</p>
+            <p>안전 여유 {evidence.safetyMarginMinutes === undefined ? "미산정" : `${number(evidence.safetyMarginMinutes / 1440)}일`}
+              {" · "}정비 여유 {evidence.margin === undefined ? "미확보" : `${number(evidence.margin / 1440)}일`}</p>
             {evidence.safetyMarginReason && <p className="sim-muted">{evidence.safetyMarginReason}</p>}
             {evidence.nextInspection !== undefined && <p>다음 정기점검 {evidence.nextInspection} Cycle</p>}
           </section>
@@ -355,7 +355,7 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
         </aside>
       </div>
       <footer className="sim-actions inspection-footer">
-        <Link className="sim-button sim-primary maintenance-link" to="/simulation" onClick={() => controller.select("")}>
+        <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>
           운전 제어
         </Link>
       </footer>

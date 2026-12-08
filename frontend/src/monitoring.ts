@@ -102,11 +102,14 @@ const conditionText: Record<ComponentId, Record<number, string>> = {
   },
 };
 
+// Four screen levels (decision D15): valve 90% and accumulator 115 bar are "observe" everywhere,
+// matching the backend feed, the API document and the model results file.
 export function classify(item: (typeof equipment)[number], value: number): Severity {
-  if (item.id === "valve" || item.id === "accumulator") {
-    if (value === (item.id === "valve" ? 80 : 100)) return "caution";
-  }
-  return value === item.baseline ? "normal" : value === item.caution ? "caution" : "risk";
+  if (value === item.baseline) return "normal";
+  const observes = item.id === "valve" || item.id === "accumulator";
+  if (observes && value === item.caution) return "observe";
+  const caution = item.id === "valve" ? 80 : item.id === "accumulator" ? 100 : item.caution;
+  return value === caution ? "caution" : "risk";
 }
 
 export function getComponents(values: number[]) {

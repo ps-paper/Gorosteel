@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   createBrowserRouter,
   Link,
@@ -17,8 +17,9 @@ import { Asset, Icon } from "./Icons";
 import { DashboardOverview } from "./DashboardOverview";
 import { ComponentDetail } from "./ComponentDetail";
 import { componentDetailPath } from "./component-detail";
+import { FactorySuspense, LazyFactoryViewport, preloadRigView } from "./factory-loader";
 
-import MaintenanceConsole, { MaintenanceAlerts, MaintenanceQueue, MaintenanceTrend } from "./MaintenanceConsole";
+import { MaintenanceAlerts, MaintenanceRecordPicker, MaintenanceTrend } from "./MaintenanceConsole";
 import { useMaintenance } from "./use-maintenance";
 import type { MaintenanceController } from "./use-maintenance";
 import { activeMaintenanceAlerts, currentObservation, requiresMaintenance } from "./maintenance-simulation";
@@ -34,20 +35,14 @@ import {
   equipment,
   loadRigData,
   sourceUrl,
-  statusText,
 } from "./monitoring";
 import type {
   ComponentId,
-  ComponentState,
-  Severity,
   RigData,
   RigId,
 } from "./monitoring";
 
 const AlertRigAnalysis = lazy(() => import("./AlertRigAnalysis"));
-const FactoryViewport = lazy(() =>
-  import("./FactoryViewport").then((module) => ({ default: module.FactoryViewport })),
-);
 
 const navigation = [
   {
@@ -55,28 +50,7 @@ const navigation = [
     name: "대시보드",
     path: "/",
     icon: "home",
-    description: "가상 유압 설비의 상태와 점검 대상을 확인합니다.",
-  },
-  {
-    id: "simulation",
-    name: "시뮬레이션",
-    path: "/simulation",
-    icon: "shield",
-    description: "가상 운전을 시작하고 정비 이력을 확인합니다.",
-  },
-  {
-    id: "rig",
-    name: "설비 3D 모니터링",
-    path: "/rig",
-    icon: "cube",
-    description: "리그를 회전하고 구성품을 선택해 상태와 내부 부품을 확인하세요.",
-  },
-  {
-    id: "equipment",
-    name: "구성품 상태",
-    path: "/equipment",
-    icon: "components",
-    description: "구성품별 운전 상태와 센서 근거를 확인합니다.",
+    description: "가상 유압 설비의 3D 상태와 운전·점검 대상을 확인합니다.",
   },
   {
     id: "sensors",
@@ -94,152 +68,192 @@ const navigation = [
   },
 ] as const;
 
-type Section = (typeof navigation)[number]["id"] | "rigDetail" | "rigAlert" | "componentDetail" | "source";
+type Section = (typeof navigation)[number]["id"] | "rig" | "rigDetail" | "rigAlert" | "componentDetail" | "source";
 
-class ThreeDErrorBoundary extends Component<
-  { children: React.ReactNode; onEquipment: () => void },
-  { failed: boolean; attempt: number }
-> {
-  state = { failed: false, attempt: 0 };
-
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-
-  retry = () => this.setState((state) => ({ failed: false, attempt: state.attempt + 1 }));
-
-  render() {
-    if (this.state.failed) {
-      return (
-        <section className="viewer-error" role="alert">
-          <div>
-            <h2>3D 설비 화면을 불러오지 못했습니다</h2>
-            <p>재시도하거나 구성품 상태 목록에서 진단 결과를 확인할 수 있습니다.</p>
-          </div>
-          <div className="viewer-error-actions">
-            <button className="primary-button" onClick={this.retry}>
-              3D 화면 재시도
-            </button>
-            <button className="secondary-button" onClick={this.props.onEquipment}>
-              구성품 상태 목록 보기
-            </button>
-          </div>
-        </section>
-      );
-    }
-    return <div key={this.state.attempt}>{this.props.children}</div>;
-  }
-}
-
-function Badge({ severity }: { severity: Severity }) {
-  return (
-    <span className={`status-badge ${severity}`}>
-      <i />
-      {statusText[severity]}
-    </span>
-  );
-}
-
-function Sidebar({
+function FloatingNav({
   pathFor,
   alerts,
   openInfo,
+  pathname,
 }: {
   pathFor: (section: Section) => string;
   alerts: number;
   openInfo: () => void;
+  pathname: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const drawerId = useId();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | undefined>(undefined);
+
+  function cancelClose() {
+    if (closeTimer.current !== undefined) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = undefined;
+    }
+  }
+
+  function openMenu() {
+    cancelClose();
+    setOpen(true);
+    preloadRigView();
+  }
+
+  function closeNow() {
+    cancelClose();
+    setOpen(false);
+  }
+
+  function scheduleClose() {
+    cancelClose();
+    closeTimer.current = window.setTimeout(() => {
+      closeTimer.current = undefined;
+      setOpen(false);
+    }, 140);
+  }
+
+  useEffect(() => {
+    closeNow();
+  }, [pathname]);
+
+  useEffect(() => () => cancelClose(), []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeNow();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        closeNow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [open]);
+
   return (
-    <aside className="sidebar">
-      <NavLink className="brand" to={pathFor("overview")} aria-label="Gorosteel 대시보드">
+    <div ref={rootRef} className="floating-nav">
+      {!open && (
+        <div
+          className="floating-nav-hotspot"
+          aria-hidden="true"
+          onMouseEnter={openMenu}
+          onMouseLeave={scheduleClose}
+        />
+      )}
+      <button
+        type="button"
+        className="nav-orb-button"
+        aria-label={`메뉴 열기${alerts > 0 ? `, 활성 경보 ${alerts}건` : ""}`}
+        aria-expanded={open}
+        aria-controls={drawerId}
+        aria-haspopup="true"
+        title="메뉴 열기"
+        onMouseEnter={openMenu}
+        onMouseLeave={scheduleClose}
+        onFocus={openMenu}
+        onClick={() => (open ? closeNow() : openMenu())}
+      >
         <Asset name="logo" />
-        <span>Gorosteel</span>
-      </NavLink>
-      <p className="sidebar-caption">EQUIPMENT MONITORING</p>
-      <nav className="side-navigation" aria-label="주 메뉴">
-        {[
-          { label: "운전 관리", items: navigation.slice(0, 2) },
-          { label: "설비 모니터링", items: navigation.slice(2, 3) },
-          { label: "이상 진단·정비", items: navigation.slice(3) },
-        ].map(({ label, items }) => (
-          <div className="nav-group" key={label}>
-            <p className="nav-label">{label}</p>
-            {items.map(({ id, name, icon }) => (
-              <NavLink
-                key={id}
-                className={({ isActive }) => `nav-item ${isActive ? "nav-active" : ""}`}
-                to={pathFor(id)}
-                end={id !== "rig"}
-                title={name}
-                aria-label={name}
-              >
-                {icon === "shield" ? <span className="nav-layered-icon">
-                  <Asset name="shield" />
-                  <Asset name="shieldCheck" className="shield-check" />
-                </span> : icon === "cube" ? <Icon name="cube" size={21} /> : <Asset name={icon} />}
-                <span>{name}</span>
-                {id === "alerts" && alerts > 0 && <small className="nav-count">{alerts}</small>}
-              </NavLink>
-            ))}
-          </div>
-        ))}
-        <div className="nav-group">
-          <p className="nav-label">실험 데이터</p>
-          <NavLink className={({ isActive }) => `nav-item ${isActive ? "nav-active" : ""}`} to="/source" aria-label="UCI 원본 분석">
-            <Icon name="database" size={19} /><span>UCI 원본 분석</span>
+        {alerts > 0 && <span className="nav-orb-count" aria-hidden="true">{alerts}</span>}
+      </button>
+      <aside
+        id={drawerId}
+        className="floating-sidebar"
+        data-open={open}
+        aria-label="주 메뉴"
+        aria-hidden={!open}
+        onMouseEnter={openMenu}
+        onMouseLeave={scheduleClose}
+      >
+        <div className="floating-sidebar-head">
+          <NavLink
+            className="brand"
+            to={pathFor("overview")}
+            aria-label="Gorosteel 대시보드"
+            tabIndex={open ? 0 : -1}
+            onClick={closeNow}
+          >
+            <span className="floating-sidebar-orb">
+              <Asset name="logo" />
+            </span>
+            <span>
+              <strong>Gorosteel</strong>
+              <small>EQUIPMENT MONITORING</small>
+            </span>
           </NavLink>
         </div>
-      </nav>
-      <div className="sidebar-footer">
-        <div className="device-label">
-          <span className="device-icon">
-            <Icon name="activity" size={16} />
-          </span>
-          <div>
-            <strong>유압 시험장치</strong>
-            <span>UCI Hydraulic Systems</span>
+        <nav className="side-navigation" aria-label="카테고리 메뉴">
+          {[
+            { label: "운전 관리", items: navigation.slice(0, 1) },
+            { label: "이상 진단·정비", items: navigation.slice(1) },
+          ].map(({ label, items }) => (
+            <div className="nav-group" key={label}>
+              <p className="nav-label">{label}</p>
+              {items.map(({ id, name, icon }) => (
+                <NavLink
+                  key={id}
+                  className={({ isActive }) => `nav-item ${isActive ? "nav-active" : ""}`}
+                  to={pathFor(id)}
+                  end
+                  title={name}
+                  aria-label={name}
+                  tabIndex={open ? 0 : -1}
+                  onMouseEnter={id === "overview" ? preloadRigView : undefined}
+                  onFocus={id === "overview" ? preloadRigView : undefined}
+                  onClick={closeNow}
+                >
+                  <Asset name={icon} />
+                  <span>{name}</span>
+                  {id === "alerts" && alerts > 0 && <small className="nav-count">{alerts}</small>}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+          <div className="nav-group analysis-navigation">
+            <p className="nav-label">실험 데이터</p>
+            <NavLink
+              className={({ isActive }) => `nav-item ${isActive ? "nav-active" : ""}`}
+              to="/source"
+              aria-label="UCI 원본 분석"
+              tabIndex={open ? 0 : -1}
+              onClick={closeNow}
+            >
+              <Icon name="database" size={18} /><span>UCI 원본 분석</span>
+            </NavLink>
           </div>
+        </nav>
+        <div className="sidebar-footer">
+          <div className="device-label">
+            <span className="device-icon">
+              <Icon name="activity" size={15} />
+            </span>
+            <div>
+              <strong>유압 시험장치</strong>
+              <span>UCI Hydraulic Systems</span>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="nav-item footer-link"
+            tabIndex={open ? 0 : -1}
+            onClick={() => {
+              closeNow();
+              openInfo();
+            }}
+            title="데이터 안내"
+          >
+            <Asset name="settings" />
+            <span>데이터 안내</span>
+          </button>
         </div>
-        <button className="nav-item footer-link" onClick={openInfo} title="데이터 안내">
-          <Asset name="settings" />
-          <span>데이터 안내</span>
-        </button>
-      </div>
-    </aside>
-  );
-}
-
-function ComponentCard({ item, selected, onOpen }: { item: ComponentState; selected: boolean; onOpen: () => void }) {
-  return (
-    <button
-      className={`panel component-card circuit-card ${item.severity}`}
-      data-selected={selected}
-      onClick={onOpen}
-      aria-label={`${item.name}, ${statusText[item.severity]}, 상세 보기`}
-    >
-      <div className="component-card-top">
-        <span className={`component-icon tone-${item.tone}`}>
-          <Icon name={item.id} size={21} />
-        </span>
-        <Badge severity={item.severity} />
-      </div>
-      <div className="component-name">
-        <h3>{item.name}</h3>
-        <span>{item.english}</span>
-      </div>
-      <div className="component-card-bottom">
-        <div>
-          <span className="metric-label">{item.metric}</span>
-          <p>
-            {item.value}
-            <small>{item.unit}</small>
-          </p>
-        </div>
-        <span className="detail-chevron">
-          <Asset name="arrow" />
-        </span>
-      </div>
-    </button>
+      </aside>
+    </div>
   );
 }
 
@@ -300,29 +314,21 @@ function RigOverview() {
   const pumpReference = run && sample?.source === selectedRig.sourceCycleId
     ? maintenance.referenceFor(run, sample.source, "pump", sample.models.pump?.reference) : undefined;
   return (
-    <ThreeDErrorBoundary onEquipment={() => goTo("equipment")}>
-      <Suspense
-        fallback={
-          <div className="panel rig-loading" role="status">
-            공장 3D 장면 불러오는 중…
-          </div>
-        }
-      >
-        <FactoryViewport
-          rig={selectedRig}
-          pumpReference={pumpReference}
-          retrospective={!!run && !run.referenceVersion}
-          running={maintenance.current?.status === "RUNNING"}
-          onSelect={goToRig}
-          selectedId={routeRigId ? rigId : undefined}
-          onOverview={() => goTo("rig")}
-          onEquipment={() => goTo("equipment")}
-          activePart={trendComponent}
-          onPartSelect={setTrendComponent}
-          onPartDetail={openComponentDetail}
-        />
-      </Suspense>
-    </ThreeDErrorBoundary>
+    <FactorySuspense onEquipment={() => goTo("overview")}>
+      <LazyFactoryViewport
+        rig={selectedRig}
+        pumpReference={pumpReference}
+        retrospective={!!run && !run.referenceVersion}
+        running={maintenance.current?.status === "RUNNING"}
+        onSelect={goToRig}
+        selectedId={routeRigId ? rigId : undefined}
+        onOverview={() => goTo("rig")}
+        onEquipment={() => goTo("overview")}
+        activePart={trendComponent}
+        onPartSelect={setTrendComponent}
+        onPartDetail={openComponentDetail}
+      />
+    </FactorySuspense>
   );
 }
 
@@ -336,40 +342,19 @@ function OperatingWait() {
 
 function RigAlertPage() {
   const { goTo } = useOutletContext<PageContext>();
-  return <ThreeDErrorBoundary onEquipment={() => goTo("equipment")}>
-    <Suspense fallback={<div className="page-content" role="status">알림 3D 분석 불러오는 중…</div>}>
+  return (
+    <FactorySuspense fallbackText="알림 3D 분석 불러오는 중…" onEquipment={() => goTo("overview")}>
       <AlertRigAnalysis />
-    </Suspense>
-  </ThreeDErrorBoundary>;
+    </FactorySuspense>
+  );
 }
 
 function DashboardHome() {
-  const { selectedRig, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
-  return <DashboardOverview rig={selectedRig} maintenance={maintenance} onAlerts={() => goTo("alerts")}
-    trendComponent={trendComponent} onTrendComponent={component => { setTrendComponent(component); goTo("sensors"); }}
-    onDetail={openComponentDetail} />;
-}
-
-function EquipmentPage() {
-  const { selectedRig, maintenance, openComponentDetail, goTo, trendComponent } = useOutletContext<PageContext>();
-  if (!selectedRig) return <OperatingWait />;
-  return (
-    <div className="page-content">
-      <section aria-label="구성품별 상태">
-        <div className="section-heading"><h2>전체 유압 회로</h2></div>
-        <div className="component-grid">
-          {selectedRig.components.map(item => <ComponentCard key={item.id} item={item}
-            selected={trendComponent === item.id} onOpen={() => openComponentDetail(item.id)} />)}
-        </div>
-      </section>
-      <section className="panel ops-panel equipment-analysis">
-        <div className="ops-panel-heading"><h2>점검 우선순위</h2>
-          <button className="ops-text-link" onClick={() => goTo("alerts")}>알림 센터 <Icon name="forward" size={15} /></button>
-        </div>
-        <MaintenanceQueue controller={maintenance} readOnly showAlertLink />
-      </section>
-    </div>
-  );
+  const { selectedRig, goTo, goToRig, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
+  return <DashboardOverview rig={selectedRig} maintenance={maintenance}
+    trendComponent={trendComponent} onPartSelect={setTrendComponent}
+    onTrendComponent={component => { setTrendComponent(component); goTo("sensors"); }}
+    onDetail={openComponentDetail} onExpand3D={() => goToRig(rigId)} />;
 }
 
 function ComponentDetailPage() {
@@ -380,15 +365,21 @@ function ComponentDetailPage() {
   useEffect(() => {
     if (valid) setTrendComponent(componentId as ComponentId);
   }, [componentId, valid, setTrendComponent]);
-  if (!valid) return <Navigate to="/equipment" replace />;
+  if (!valid) return <Navigate to="/" replace />;
   if (!item || !selectedRig || !maintenance.current) return <OperatingWait />;
-  const hasMaintenanceAlert = activeMaintenanceAlerts(maintenance.current).some(event => event.part === item.id);
+  return <ComponentDetail item={item} rig={selectedRig} run={maintenance.current} onSensors={() => goTo("sensors")} />;
+}
+
+function SensorTrendView({ run, part, onPartChange, referenceFor }: {
+  run: NonNullable<MaintenanceController["current"]>; part: ComponentId;
+  onPartChange: (part: ComponentId) => void; referenceFor: MaintenanceController["referenceFor"];
+}) {
   return <>
-    <ComponentDetail item={item} rig={selectedRig} run={maintenance.current} onSensors={() => goTo("sensors")} />
-    {hasMaintenanceAlert && <div className="page-content"><section className="panel ops-panel">
-      <h2>예방점검</h2>
-      <MaintenanceQueue controller={maintenance} part={item.id} readOnly showAlertLink />
-    </section></div>}
+    <div className="component-trend-tabs" role="group" aria-label="센서 추이 구성품">
+      {equipment.map(item => <button type="button" key={item.id} aria-pressed={item.id === part}
+        onClick={() => onPartChange(item.id)}>{item.name}</button>)}
+    </div>
+    <MaintenanceTrend run={run} part={part} referenceFor={referenceFor} />
   </>;
 }
 
@@ -396,11 +387,8 @@ function SensorPage() {
   const { maintenance, trendComponent, setTrendComponent } = useOutletContext<PageContext>();
   if (!maintenance.current?.observations.length) return <OperatingWait />;
   return <div className="page-content sensor-page sim-console">
-    <div className="component-trend-tabs" role="group" aria-label="센서 추이 구성품">
-      {equipment.map(item => <button key={item.id} aria-pressed={item.id === trendComponent}
-        onClick={() => setTrendComponent(item.id)}>{item.name}</button>)}
-    </div>
-    <MaintenanceTrend key={maintenance.current.id} run={maintenance.current} part={trendComponent} referenceFor={maintenance.referenceFor} />
+    <SensorTrendView key={maintenance.current.id} run={maintenance.current} part={trendComponent}
+      onPartChange={setTrendComponent} referenceFor={maintenance.referenceFor} />
   </div>;
 }
 
@@ -419,21 +407,25 @@ function AlertsPage() {
   return <MaintenanceAlerts controller={maintenance} />;
 }
 
-function SimulationPage() {
-  const { maintenance, goTo } = useOutletContext<PageContext>();
-  return <MaintenanceConsole controller={maintenance} onAlerts={() => goTo("alerts")} />;
-}
-
 function Workspace() {
   const location = useLocation();
   const navigate = useNavigate();
   const matches = useMatches();
   const section = matches[matches.length - 1].id as Section;
+  const rigPageMeta = {
+    name: "HYD-01 전체 3D",
+    description: "리그를 회전하고 구성품을 선택해 상태와 내부 부품을 확인하세요.",
+  };
   const page = navigation.find(({ id }) => id === section) ??
-    navigation.find(({ id }) => id === (section === "componentDetail" ? "equipment" : "rig") &&
-      (section === "rigDetail" || section === "rigAlert" || section === "componentDetail"));
-  const maintenance = useMaintenance(section === "overview");
-  const displayedRun = section === "overview" ? maintenance.dashboardRun : maintenance.current;
+    (section === "rig" || section === "rigDetail" || section === "rigAlert" ? rigPageMeta : undefined);
+  const showRecordedRun = section === "overview";
+  const maintenance = useMaintenance(showRecordedRun);
+  const showPlaybackHeader = section === "overview";
+  const { setActive: setRemoteHistoryActive } = maintenance.remote;
+  const dashboardHelpId = useId();
+  const backendOnline = maintenance.remote.connection === "online";
+  const backendStatus = backendOnline ? "백엔드 연결됨" : "백엔드 미연결";
+  const displayedRun = showRecordedRun ? maintenance.dashboardRun : maintenance.current;
   const selectedRig = useMemo(() => monitoringRig(displayedRun), [displayedRun]);
   const [trendComponent, setTrendComponent] = useState<ComponentId>("cooler");
   const [infoOpen, setInfoOpen] = useState(false);
@@ -442,7 +434,6 @@ function Workspace() {
   const alerts = active.length;
   const pending = active.filter(requiresMaintenance).length;
   const run = displayedRun;
-  const showingHistory = Boolean(run && !maintenance.current);
   const observation = run && currentObservation(run);
   const total = run?.timing?.totalCycles ?? maintenanceConfig.cycles;
   const elapsed = (observation?.cycle ?? 0) * (run?.timing?.minutesPerCycle ?? maintenanceConfig.minutesPerCycle);
@@ -450,6 +441,15 @@ function Workspace() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
+
+  useEffect(() => {
+    setRemoteHistoryActive(showPlaybackHeader);
+  }, [setRemoteHistoryActive, showPlaybackHeader]);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => preloadRigView());
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   function pathFor(target: Section) {
     if (target === "source") return "/source";
@@ -471,18 +471,45 @@ function Workspace() {
 
   return (
     <div className={`dashboard ${section === "rig" || rigRoute ? "dashboard-rig" : ""}`}>
-      <Sidebar pathFor={pathFor} alerts={alerts} openInfo={() => setInfoOpen(true)} />
       <main className="workspace">
         <header className="topbar">
-          <div className="topbar-title">
-            <h1>{section === "overview" ? "유압 설비 상태" : section === "source" ? "UCI 원본 분석" : page?.name ?? "시뮬레이션"}</h1>
-            {section === "source" ? <p>원본 실험 Cycle을 탐색합니다. 현재 가상 운전은 그대로 진행됩니다.</p>
-              : section !== "simulation" && <p>{page?.description}</p>}
+          <div className="topbar-lead">
+            <FloatingNav
+              pathFor={pathFor}
+              alerts={alerts}
+              openInfo={() => setInfoOpen(true)}
+              pathname={location.pathname}
+            />
+            <div className="topbar-title">
+              <div className="topbar-heading">
+                {showPlaybackHeader ? <div className="sim-hover-help">
+                  <h1 tabIndex={0} aria-describedby={dashboardHelpId}>유압 설비 상태</h1>
+                  <span id={dashboardHelpId} className="sim-help-popover">
+                    {rigId} · 센서 데이터로 설비 상태 예측 ·{" "}
+                    <a href={sourceUrl} target="_blank" rel="noreferrer">UCI 데이터 출처</a>
+                  </span>
+                </div> : <h1>{section === "source" ? "UCI 원본 분석" : section === "componentDetail" ? "구성품 상세" : page?.name}</h1>}
+                {showPlaybackHeader && <span className="backend-status-dot" data-online={backendOnline}
+                  role="status" aria-label={backendStatus} title={backendStatus} />}
+              </div>
+              {section === "source" ? <p>원본 실험 Cycle을 탐색합니다. 현재 가상 운전은 그대로 진행됩니다.</p>
+                : section === "componentDetail" ? <p>선택한 구성품의 모델 판정과 센서 근거를 확인합니다.</p>
+                : <p>{page?.description}</p>}
+            </div>
           </div>
           <div className="header-actions">
-            {section !== "simulation" && <Link className="primary-button" to="/simulation">
+            {!showPlaybackHeader && <Link className="primary-button" to="/">
               운전 제어 <Icon name="forward" size={16} />
             </Link>}
+            {showPlaybackHeader && <>
+              <MaintenanceRecordPicker controller={maintenance} />
+              <button type="button" className="icon-button alarm-audio-button"
+                aria-label="경보음 음소거" aria-pressed={maintenance.muted}
+                title={maintenance.muted ? "경보음 음소거 해제" : "경보음 음소거"}
+                onClick={maintenance.setMuted}>
+                <Icon name={maintenance.muted ? "volumeMuted" : "volume"} size={20} />
+              </button>
+            </>}
             <button
               className="icon-button notification-button"
               aria-label={`알림 센터, 활성 경보 ${alerts}건`}
@@ -501,9 +528,10 @@ function Workspace() {
           </div>
         </header>
 
-        {section !== "rigAlert" && section !== "simulation" && <div className="workspace-operation" aria-label="현재 가상 운전">
-          <strong role="status">{maintenance.restoring || (section === "overview" && maintenance.historyLoading)
-            ? "운전 기록 확인 중" : showingHistory ? "이전 운전 기록" : operatingStatus[run?.status ?? "IDLE"]}</strong>
+        {section !== "rigAlert" && section !== "componentDetail" && section !== "alerts" &&
+          !showPlaybackHeader && <div className="workspace-operation" aria-label="현재 가상 운전">
+          <strong role="status">{maintenance.restoring
+            ? "운전 기록 확인 중" : operatingStatus[run?.status ?? "IDLE"]}</strong>
           {observation ? <>
             <span>HYD-01 · 가상 Cycle {observation.cycle} / {total}</span>
             <progress aria-label="가상 운전 진행률" value={observation.cycle} max={total} />
@@ -538,7 +566,7 @@ function Workspace() {
             있습니다. UCI 원본 분석에서 전체 실험을 원본 순서대로 탐색할 수 있습니다.
           </p>
           <p>
-            가상 운전은 UCI 안정 표본을 재구성합니다. 가상 Cycle은 12분이며 해당 원본 Cycle의 실제 측정 구간은 60초입니다. 화면은 같은 원본의 센서값을 공유하고, 가상 운전 정책에 따라 점검 알림을 생성합니다.
+            가상 운전은 UCI 안정 표본을 재구성합니다. 가상 Cycle 1개는 하루 1회 측정한 대표 Cycle(1일)이며, 해당 원본 Cycle의 실제 측정 구간은 60초입니다. 화면은 같은 원본의 센서값을 공유하고, 가상 운전 정책에 따라 점검 알림을 생성합니다.
           </p>
           <p>
             HYD-01은 UCI 실험 사이클을 표시합니다. 3D 화면은 설비와 내부
@@ -558,8 +586,7 @@ const router = createBrowserRouter([
   {
     loader: ({ request }) => {
       const url = new URL(request.url);
-      return url.pathname !== "/simulation" && url.searchParams.get("source") === "simulation"
-        ? redirect("/simulation") : null;
+      return url.searchParams.get("source") === "simulation" ? redirect("/") : null;
     },
     Component: Workspace,
     children: [
@@ -567,12 +594,12 @@ const router = createBrowserRouter([
       { path: "rig", id: "rig", Component: RigOverview },
       { path: "rig/:rigId", id: "rigDetail", Component: RigOverview },
       { path: "rig/:rigId/alerts/:componentId", id: "rigAlert", Component: RigAlertPage },
-      { path: "equipment", id: "equipment", Component: EquipmentPage },
+      { path: "equipment", id: "equipmentRedirect", loader: () => redirect("/") },
       { path: "equipment/:componentId", id: "componentDetail", Component: ComponentDetailPage },
       { path: "source", id: "source", Component: SourcePage },
       { path: "sensors", id: "sensors", Component: SensorPage },
       { path: "alerts", id: "alerts", Component: AlertsPage },
-      { path: "simulation", id: "simulation", Component: SimulationPage },
+      { path: "simulation", id: "simulationRedirect", loader: () => redirect("/") },
     ],
   },
   { path: "*", element: <Navigate to="/" replace /> },

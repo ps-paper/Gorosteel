@@ -18,6 +18,7 @@ export const operatingStatus: Record<RunStatus, string> = {
 };
 
 export function virtualDuration(minutes: number) {
+  if (minutes % 1440 === 0) return `${minutes / 1440}일`;
   return `${Math.floor(minutes / 1440)}일 ${Math.floor(minutes % 1440 / 60)}시간 ${Math.floor(minutes % 60)}분`;
 }
 
