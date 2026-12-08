@@ -873,3 +873,46 @@
   .inspection-layout { grid-template-columns: minmax(0, 1fr); }
   .inspection-aside { position: static; }
 }
+
+/* 12/9 점검 리포트·알림센터 정리 */
+.maintenance-section-count { padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.maintenance-card { padding: 14px 16px; margin-block-start: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.maintenance-card:last-child { padding-block-end: 14px; }
+.maintenance-card + .maintenance-card { border-block-start: 1px solid var(--line); }
+.maintenance-card-meta .maintenance-action-label { padding: 3px 8px; border-radius: 5px; background: var(--blue-soft); color: var(--blue-text); }
+.maintenance-card-meta .maintenance-action-label[data-level="risk"] { background: #fff3f3; color: #a42e36; }
+.maintenance-card-meta .maintenance-action-label[data-level="caution"] { background: #fff7e8; color: #8d4d08; }
+.maintenance-card-meta span + span::before { content: "·"; margin-inline-end: 12px; color: var(--muted); }
+.maintenance-metrics { padding: 10px 12px; border: 0; border-radius: 8px; background: var(--surface, #f6f8fa); }
+.maintenance-reason .ops-panel-footnote { margin-top: 6px; }
+
+.inspection-report .sim-head { margin-bottom: 4px; }
+.inspection-main > h2 { margin: 18px 0 12px; }
+.inspection-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; margin: 0 0 12px; }
+.inspection-facts > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.inspection-facts dt { color: var(--muted); font-size: 12px; }
+.inspection-facts dd { margin: 4px 0 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.inspection-facts dd small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.inspection-subhead { margin: 18px 0 4px; font-size: 1rem; font-weight: 700; }
+.inspection-table tr[data-outside] td { color: #8d4d08; }
+.inspection-flag { padding: 2px 6px; border-radius: 4px; background: #fff7e8; color: #8d4d08; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.inspection-main .maintenance-details { margin-block: 10px; }
+.inspection-verdict h3 { margin: 2px 0 6px; font-size: 1.05rem; font-weight: 700; }
+.inspection-verdict p { margin: 6px 0 0; line-height: 1.55; }
+.inspection-verdict b { margin-inline-end: 6px; font-weight: 700; }
+.inspection-kicker { color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.inspection-verdict-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.inspection-state { padding: 3px 10px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-text); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.inspection-stock-note { margin: 10px 0; }
+.inspection-side h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.inspection-side p { margin: 4px 0; }
+.inspection-side-lead { font-weight: 650; line-height: 1.45; }
+.inspection-side-lead small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.inspection-side .inspection-summary-values { margin: 6px 0; }
+.inspection-side .inspection-summary-values div { border-top: 1px solid var(--line); }
+.inspection-side .inspection-summary-values dt { color: var(--muted); }
+.inspection-cost-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 10px 0 6px; padding: 10px 12px; border-radius: 8px; background: var(--blue-soft); }
+.inspection-cost-total span { color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.inspection-cost-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.inspection-main fieldset > .ops-table-wrap { margin-top: 12px; }
+.inspection-pf[open] > summary { margin-bottom: 4px; }

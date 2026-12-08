@@ -1,8 +1,8 @@
-﻿﻿﻿import { useEffect, useRef } from "react";
+﻿﻿import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
-import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
+import { ModelEvidenceCharts } from "./ModelReference";
 import { PfEvidence } from "./PfEvidence";
 import { operatingMinutes, partSensorBaselines, sourceRow } from "./maintenance-dataset";
 import { equipment, statusText } from "./monitoring";
@@ -41,46 +41,72 @@ function DiagnosticEvidence({ report, evidence, run, controller }: {
     ? monitoringEvidence("valve", row).find(metric => metric.id === "PS1_switch") : undefined;
   const sensorKeys = [...new Set([...metrics.primary, ...metrics.related, ...detailSpecs[report.part].evidence])]
     .filter((metric): metric is keyof typeof indicators => metric !== "PS1_switch");
+  const primarySet = new Set<string>(metrics.primary);
+  const primary = sensorKeys.filter(metric => primarySet.has(metric));
+  const others = sensorKeys.filter(metric => !primarySet.has(metric));
+  const contributionOf = (metric: string) => reference?.explanation?.health.contributions.find(item => item.sensor === metric);
+  const showContribution = [...primary, ...others].some(metric => contributionOf(metric));
+  const sensorRows = (keys: (keyof typeof indicators)[]) => keys.map(metric => {
+    const value = row?.features[metric];
+    const stats = partSensorBaselines[report.part][metric];
+    const outside = stats && value !== undefined && Number.isFinite(value) ? value < stats.min || value > stats.max : undefined;
+    const contribution = contributionOf(metric);
+    return <tr key={metric} data-outside={outside || undefined}><th scope="row">{indicators[metric].name}<small>{metric}</small></th>
+      <td>{formatIndicator(metric, value)}</td><td>{stats ? `${number(stats.min)} ~ ${number(stats.max)} ${indicators[metric].unit}` : "—"}</td>
+      <td>{stats && value !== undefined ? formatIndicator(metric, value - stats.mean) : "—"}</td>
+      <td>{outside === undefined ? "—" : outside ? <span className="inspection-flag">범위 이탈</span> : "범위 내"}</td>
+      {showContribution && <td>{contribution ? number(contribution.value) : "—"}</td>}</tr>;
+  });
+  const sensorTable = (keys: (keyof typeof indicators)[], withSwitch: boolean) => <div className="ops-table-wrap"><table className="ops-table inspection-table">
+    <thead><tr><th>센서</th><th>알림 시점</th><th>정상 범위</th><th>정상 평균 대비</th><th>판정</th>{showContribution && <th>건강지수 기여</th>}</tr></thead>
+    <tbody>{withSwitch && switchPressure?.current !== undefined && <tr><th scope="row">{switchPressure.name}</th>
+      <td>{number(switchPressure.current)} bar</td>
+      <td>{switchPressure.minimum === undefined ? "—" : `${number(switchPressure.minimum)} ~ ${number(switchPressure.maximum)} bar`}</td>
+      <td>{switchPressure.baseline === undefined ? "—" : `${number(switchPressure.current - switchPressure.baseline)} bar`}</td>
+      <td>—</td>{showContribution && <td>—</td>}</tr>}
+    {sensorRows(keys)}</tbody>
+  </table></div>;
   return <>
-    <p>최초 경보 {evidence.initialCycle} / UCI {evidence.initialSource + 1} Cycle</p>
-    {evidence.level === "risk" && <p>위험 근거 {evidence.cycle} / UCI {evidence.source + 1} Cycle</p>}
-    <p className="sim-muted">실행 {report.runId} · 알림 {report.alertId}</p>
-    <ModelReference reference={reference} retrospective={!stored && !!reference} />
-    {reading?.score !== undefined && <p>모델 이상 점수 {number(reading.score)}</p>}
-    <p>{detailSpecs[report.part].evidenceNote}</p>
-    <div className="ops-table-wrap"><table className="ops-table inspection-table">
-      <thead><tr><th>센서</th><th>알림 시점</th><th>정상 범위</th><th>정상 평균 대비</th><th>건강지수 기여</th></tr></thead>
-      <tbody>{switchPressure && <tr><th scope="row">{switchPressure.name}</th>
-        <td>{switchPressure.current === undefined ? switchPressure.unavailable : `${number(switchPressure.current)} bar`}</td>
-        <td>{switchPressure.minimum === undefined ? "미확보" : `${number(switchPressure.minimum)} ~ ${number(switchPressure.maximum)} bar`}</td>
-        <td>{switchPressure.current === undefined || switchPressure.baseline === undefined ? "미확보" :
-          `${number(switchPressure.current - switchPressure.baseline)} bar`}</td><td>미확보</td></tr>}
-      {sensorKeys.map(metric => {
-        const value = row?.features[metric];
-        const stats = partSensorBaselines[report.part][metric];
-        const contribution = reference?.explanation?.health.contributions.find(item => item.sensor === metric);
-        return <tr key={metric}><th scope="row">{indicators[metric].name}<small>{metric}</small></th>
-          <td>{formatIndicator(metric, value)}</td><td>{stats ? `${number(stats.min)} ~ ${number(stats.max)} ${indicators[metric].unit}` : "미확보"}</td>
-          <td>{stats && value !== undefined ? formatIndicator(metric, value - stats.mean) : "미확보"}</td>
-          <td>{contribution ? number(contribution.value) : "미확보"}</td></tr>;
-      })}</tbody>
-    </table></div>
+    <dl className="inspection-facts">
+      <div><dt>최초 경보</dt><dd>{evidence.initialCycle} Cycle<small>UCI 원본 {evidence.initialSource + 1}</small></dd></div>
+      {evidence.level === "risk" && <div><dt>위험 근거</dt><dd>{evidence.cycle} Cycle<small>UCI 원본 {evidence.source + 1}</small></dd></div>}
+      {reference && <div><dt>LDA 판정</dt><dd>{statusText[reference.predicted]}<small>건강지수 {reference.health.toFixed(2)} / 1.00</small></dd></div>}
+      {reading?.score !== undefined && <div><dt>모델 이상 점수</dt><dd>{number(reading.score)}</dd></div>}
+    </dl>
+    {reference?.evidence && !reference.explanation && <p>{reference.evidence}</p>}
+    {reference && <p className="ops-panel-footnote">{stored ? "참고 근거" : "원본 센서값으로 사후 산출"} · 모델 {reference.version}</p>}
+    <h3 className="inspection-subhead">주요 센서</h3>
+    <p className="sim-muted">{detailSpecs[report.part].evidenceNote}</p>
+    {sensorTable(primary, true)}
+    {others.length > 0 && <details className="maintenance-details">
+      <summary>관련 센서 {others.length}개 더 보기</summary>
+      {sensorTable(others, false)}
+    </details>}
     <ModelEvidenceCharts reference={reference} />
-    <p className="sim-muted">실험 참고 · UCI 실험에 기반한 곡선입니다. 실제 설비의 자연 열화 및 기능 고장 시점은 검증 범위에 포함되지 않습니다.</p>
-    <PfEvidence part={report.part} sourceCycle={evidence.source + 1} initialSourceCycle={evidence.initialSource + 1}
-      reading={reading} minutesLabel="분" />
+    <details className="maintenance-details inspection-pf">
+      <summary>P-F 곡선과 잔여 수명(RUL) 보기</summary>
+      <PfEvidence part={report.part} sourceCycle={evidence.source + 1} initialSourceCycle={evidence.initialSource + 1}
+        reading={reading} minutesLabel="분" />
+    </details>
+    <p className="ops-panel-footnote">UCI 실험 데이터 기반 · 실제 설비의 자연 열화와 기능 고장 시점은 검증 범위에 포함되지 않습니다.</p>
   </>;
 }
 
 function CostSummary({ estimate }: { estimate: Estimate }) {
-  return <dl className="inspection-summary-values">
-    <div><dt>예상 부품비</dt><dd><strong>{formatKrw(estimate.estimatedCostKrw)}</strong></dd></div>
-    <div><dt>기존 재고 사용 가치</dt><dd>{formatKrw(estimate.stockValueKrw)}</dd></div>
-    <div><dt>입고 예정분 활용 가치</dt><dd>{formatKrw(estimate.inboundValueKrw)}</dd></div>
-    <div><dt>신규 발주 예상액</dt><dd>{formatKrw(estimate.estimatedOrderKrw)}</dd></div>
-    <div><dt>확보 예상</dt><dd>{daysText(estimate.readyInDays)}</dd></div>
-    <div><dt>공임·소모품비</dt><dd>별도 산정</dd></div>
-  </dl>;
+  return <>
+    <p className="inspection-cost-total"><span>예상 부품비</span><strong>{formatKrw(estimate.estimatedCostKrw)}</strong></p>
+    <dl className="inspection-summary-values">
+      <div><dt>신규 발주 예상액</dt><dd>{formatKrw(estimate.estimatedOrderKrw)}</dd></div>
+      <div><dt>부품 확보</dt><dd>{estimate.available ? "재고로 즉시" : daysText(estimate.readyInDays)}</dd></div>
+    </dl>
+    <details className="maintenance-details"><summary>재고·입고 활용 내역</summary>
+      <dl className="inspection-summary-values">
+        <div><dt>기존 재고 사용 가치</dt><dd>{formatKrw(estimate.stockValueKrw)}</dd></div>
+        <div><dt>입고 예정분 활용 가치</dt><dd>{formatKrw(estimate.inboundValueKrw)}</dd></div>
+      </dl>
+    </details>
+    <p className="ops-panel-footnote">공임·소모품비 별도 산정</p>
+  </>;
 }
 
 function PartsTable({ parts, complete = true }: { parts: Estimate["parts"]; complete?: boolean }) {
@@ -139,9 +165,10 @@ function RecoveryHistory({ report, run }: { report: InspectionReport; run: Maint
   </details>)}</>;
 }
 
-export function InspectionHistory({ run }: { run: MaintenanceRun }) {
-  const reports = run.inspectionReports ?? [];
-  if (!reports.length) return <p className="sim-muted">점검 리포트 없음</p>;
+export function InspectionHistory({ run, finishedOnly = false }: { run: MaintenanceRun; finishedOnly?: boolean }) {
+  const reports = (run.inspectionReports ?? []).filter(report => !finishedOnly ||
+    run.alerts.some(alert => alert.id === report.alertId && alert.resolvedAt !== undefined));
+  if (!reports.length) return null;
   return <section aria-label="점검 리포트 이력">
     {reports.map(report => <details className="maintenance-details" key={report.id}>
       <summary>{componentName(report.part)} 점검 리포트 · {inspectionStatus(run, report)}</summary>
@@ -192,7 +219,6 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
       <header className="sim-head"><div><h1>예방정비 점검 리포트</h1>
         <p>{rigId} · {componentName(alert.part)} · {currentRank || evidence.rank ? `점검 ${currentRank || evidence.rank}순위 · ` : ""}{status}</p></div>
         <span className={`ops-status ${alert.level}`}>{statusText[alert.level]}</span></header>
-      <p className="sim-muted">시뮬레이션 정비 기록 · 알림 시점의 데이터를 기준으로 점검 근거를 제시합니다.</p>
       {options.lowConfidence && <p>{spareParts.messages.lowConfidence}</p>}
       {options.held && <p role="status">{spareParts.messages.heldByCoolerRisk}</p>}
       {!locked && <ol className="inspection-steps" aria-label="점검 리포트 단계">{steps.map((label, index) =>
@@ -241,18 +267,22 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
           </section>}
           {!locked && step === 2 && <fieldset disabled={verifying}>
             {selected && <section className="inspection-verdict">
+              <span className="inspection-kicker">확정 조치</span>
               <h3>{selected.name}</h3>
               <p>{draft.reason}</p>
               {selected.id === "scheduled" && <p>다음 정기점검 {run.nextInspection} Cycle</p>}
-              {selected.id !== "review" && selected.id !== "scheduled" && <><p>작업 내용 · {selected.work}</p>
-                <p>예상 부품비 <strong>{formatKrw(estimate?.estimatedCostKrw)}</strong>
-                  {" · "}신규 발주 {formatKrw(estimate?.estimatedOrderKrw)}</p></>}
+              {selected.id !== "review" && selected.id !== "scheduled" && <>
+                <p><b>작업 내용</b> {selected.work}</p>
+                <dl className="inspection-cost-strip">
+                  <div><dt>예상 부품비</dt><dd>{formatKrw(estimate?.estimatedCostKrw)}</dd></div>
+                  <div><dt>신규 발주 예상액</dt><dd>{formatKrw(estimate?.estimatedOrderKrw)}</dd></div>
+                </dl></>}
             </section>}
-            <p className="sim-muted">{scenario === defaultStockScenario
+            <p className="sim-muted inspection-stock-note">{scenario === defaultStockScenario
               ? "초기 재고 · 모든 품목 1개 또는 1세트씩 보유"
               : scenario === emptyStockScenario ? "초기 재고 · 모든 품목 0개"
               : "저장된 실행의 기존 재고와 발주 내역을 사용합니다."}</p>
-            {options.actions.some(action => action.parts.length > 0) && <details>
+            {options.actions.some(action => action.parts.length > 0) && <details className="maintenance-details">
               <summary>조치별 비용과 납기 비교표</summary>
               <div className="ops-table-wrap"><table className="ops-table inspection-table">
                 <thead><tr><th>비교 조치</th><th>예상 부품비</th><th>신규 발주액</th><th>확보 시간</th><th>적용 기준</th></tr></thead>
@@ -265,15 +295,15 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
               </table></div>
             </details>}
             {selected && selected.parts.length > 0 && <section>
-              <h3>예비품 확보 판단</h3>
-              <p>다음 정기점검까지 {number(estimate?.days.days)}일{estimate?.days.fallback && " · 기본 설정값"}</p>
+              <h3 className="inspection-subhead">예비품 확보 판단</h3>
+              <p className="sim-muted">다음 정기점검까지 {number(estimate?.days.days)}일{estimate?.days.fallback && " · 기본 설정값"}</p>
               <PartsTable parts={estimate?.parts ?? []} complete={estimate?.complete} />
               {orderNow.length > 0 && <button type="button" className="sim-button" disabled={verifying}
                 onClick={() => controller.orderInspection(run.id, report.id)}>
                 {orderNow.length === 1 ? `${orderNow[0].orderQty}${orderNow[0].part.unit} 발주` : "부족 부품 발주"}
               </button>}
               {estimate?.parts.some(item => item.part.prestockRecommended) && <p>{spareParts.messages.prestock}</p>}
-              <details><summary>참고 · 이전 재고 시나리오 비교</summary>
+              <details className="maintenance-details"><summary>재고 정책별 비교 (참고)</summary>
                 <p>시드 {run.seed} · 동일 조치·수량·점검 시점 · 부품 대기 설비 정지시간 미모델링</p>
                 <div className="ops-table-wrap"><table className="ops-table inspection-table">
                   <thead><tr><th>재고 정책</th><th>부족 수량</th><th>확보 시간</th><th>신규 발주액</th><th>사용 부품 가치</th></tr></thead>
@@ -292,14 +322,15 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
             <p>다음 정기점검 {run.nextInspection} Cycle · 그때까지 재생 중 RUL과 위험 경보를 계속 확인합니다.</p>
           </section>}
           {!locked && step === 3 && !scheduled && <fieldset disabled={verifying}>
-            <legend>정비 수행 확인</legend>
-            <p>{draft.technician} · {draft.symptoms} · {selected?.name ?? "조치 미선택"}</p>
-            <p>선택 사유 {draft.reason || "미입력"} · 원인 {draft.cause || "미확정"}</p>
-            <section className="inspection-brief" aria-label="작업 기록">
-              <div><h3>작업 결과</h3><p>{latestWork ? status : selected?.id === "review" ? "추가 점검 필요" :
-                estimate && !estimate.available ? "부품 확보 대기" : block ? "정비 조건 확인 필요" : "정비 실행 대기"}</p></div>
-              <div><h3>작업 및 결과</h3><p>{latestWork?.draft.performed ?? execution?.performed ?? "작업 기록이 없습니다."}</p></div>
-              <div><h3>정비 메모</h3><p>{latestWork?.draft.notes ?? execution?.notes ?? "추가 점검 결과를 확인하세요."}</p></div>
+            <section className="inspection-verdict" aria-label="작업 기록">
+              <div className="inspection-verdict-head">
+                <div><span className="inspection-kicker">정비 수행 확인</span><h3>{selected?.name ?? "조치 미선택"}</h3></div>
+                <span className="inspection-state">{latestWork ? status : selected?.id === "review" ? "추가 점검 필요" :
+                  estimate && !estimate.available ? "부품 확보 대기" : block ? "정비 조건 확인 필요" : "정비 실행 대기"}</span>
+              </div>
+              {draft.cause && <p><b>원인</b> {inspectionNote(draft.cause)}</p>}
+              <p><b>작업</b> {latestWork?.draft.performed ?? execution?.performed ?? "작업 기록이 없습니다."}</p>
+              <p className="sim-muted">{latestWork?.draft.notes ?? execution?.notes ?? "추가 점검 결과를 확인하세요."}</p>
             </section>
             <PartsTable parts={estimate?.parts ?? []} complete={estimate?.complete} />
             {orderNow.length > 0 && <p>재고가 부족한 품목은 작업용과 예비용을 함께 발주합니다.</p>}
@@ -338,27 +369,28 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
           </footer>}
         </div>
         <aside className="inspection-aside">
-          <section className="model-evidence-panel"><h3>운전 유지 판단</h3>
-            <p>{evidence.decision || "운전 판단 미확보"}</p>
-            <p>판단에 사용한 위험 진입 RUL 하한 {evidence.decisionRulLowerMinutes === undefined
-              ? "미확보" : `${number(evidence.decisionRulLowerMinutes / 1440)}일`}</p>
-            <p>안전 여유 {evidence.safetyMarginMinutes === undefined ? "미산정" : `${number(evidence.safetyMarginMinutes / 1440)}일`}
-              {" · "}정비 여유 {evidence.margin === undefined ? "미확보" : `${number(evidence.margin / 1440)}일`}</p>
-            {evidence.safetyMarginReason && <p className="sim-muted">{evidence.safetyMarginReason}</p>}
-            {evidence.nextInspection !== undefined && <p>다음 정기점검 {evidence.nextInspection} Cycle</p>}
+          <section className="model-evidence-panel inspection-side"><h3>운전 유지 판단</h3>
+            <p className="inspection-side-lead">{evidence.decision || "운전 판단 미확보"}</p>
+            <dl className="inspection-summary-values">
+              {evidence.decisionRulLowerMinutes !== undefined && <div><dt>위험 진입 RUL 하한</dt><dd>{number(evidence.decisionRulLowerMinutes / 1440)}일</dd></div>}
+              {evidence.safetyMarginMinutes !== undefined && <div><dt>안전 여유</dt><dd>{number(evidence.safetyMarginMinutes / 1440)}일</dd></div>}
+              {evidence.margin !== undefined && <div><dt>정비 여유</dt><dd>{number(evidence.margin / 1440)}일</dd></div>}
+              {evidence.nextInspection !== undefined && <div><dt>다음 정기점검</dt><dd>{evidence.nextInspection} Cycle</dd></div>}
+            </dl>
+            {evidence.safetyMarginReason && <p className="ops-panel-footnote">{evidence.safetyMarginReason}</p>}
           </section>
-          <section className="model-evidence-panel"><h3>조치 비용 요약</h3>
-            {scheduled ? <p>지금 사용하는 부품이나 발주할 부품이 없습니다.</p> : locked ? <p>확정 사용 부품비 {formatKrw(report.submissions.at(-1)?.estimatedCostKrw)}</p> : selected && estimate && selected.id !== "review" ?
-              <><p>{selected.name}</p><p>필요 부품 {estimate.parts.length}종 · {estimate.parts.reduce((qty, part) => qty + part.qty, 0)}단위</p>
+          <section className="model-evidence-panel inspection-side"><h3>조치 비용 요약</h3>
+            {scheduled ? <p>지금 사용하는 부품이나 발주할 부품이 없습니다.</p> : locked ? <p className="inspection-cost-total"><span>확정 사용 부품비</span><strong>{formatKrw(report.submissions.at(-1)?.estimatedCostKrw)}</strong></p> : selected && estimate && selected.id !== "review" ?
+              <><p className="inspection-side-lead">{selected.name}<small>필요 부품 {estimate.parts.length}종 · {estimate.parts.reduce((qty, part) => qty + part.qty, 0)}단위</small></p>
                 <CostSummary estimate={estimate} /></> : <p>추가 점검이 필요해 정비 비용을 산정하지 않았습니다.</p>}
           </section>
         </aside>
       </div>
-      <footer className="sim-actions inspection-footer">
+      {locked && <footer className="sim-actions inspection-footer">
         <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>
           운전 제어
         </Link>
-      </footer>
+      </footer>}
     </section>
   </div>;
 }
