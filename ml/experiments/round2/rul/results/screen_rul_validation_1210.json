@@ -1,0 +1,311 @@
+{
+ "screenRule": {
+  "pump": {
+   "k1": {
+    "k": 1,
+    "trajectories": 12,
+    "detected": 12,
+    "earlyStart": 1,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     -45,
+     0
+    ],
+    "coverageAfterP": 1.0,
+    "pointMae": 0.17,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 506
+   },
+   "k2": {
+    "k": 2,
+    "trajectories": 12,
+    "detected": 12,
+    "earlyStart": 0,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     0
+    ],
+    "coverageAfterP": 0.976,
+    "pointMae": 0.0,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 492
+   },
+   "k3": {
+    "k": 3,
+    "trajectories": 12,
+    "detected": 12,
+    "earlyStart": 0,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     0
+    ],
+    "coverageAfterP": 0.952,
+    "pointMae": 0.0,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 480
+   }
+  },
+  "valve": {
+   "k1": {
+    "k": 1,
+    "trajectories": 36,
+    "detected": 36,
+    "earlyStart": 0,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     0
+    ],
+    "coverageAfterP": 1.0,
+    "pointMae": 0.0,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 756
+   },
+   "k2": {
+    "k": 2,
+    "trajectories": 36,
+    "detected": 36,
+    "earlyStart": 0,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     0
+    ],
+    "coverageAfterP": 0.952,
+    "pointMae": 0.0,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 720
+   },
+   "k3": {
+    "k": 3,
+    "trajectories": 36,
+    "detected": 36,
+    "earlyStart": 0,
+    "resets": 0,
+    "delayMedian": 0.0,
+    "delayMax": 0,
+    "delays": [
+     0
+    ],
+    "coverageAfterP": 0.905,
+    "pointMae": 0.0,
+    "pointErrorQ90": 0.0,
+    "lowerCoverage": 1.0,
+    "overQ95": 0.0,
+    "overMax": 0.0,
+    "pointCycles": 684
+   }
+  },
+  "accumulator": {
+   "k1": {
+    "k": 1,
+    "trajectories": 3,
+    "detected": 3,
+    "earlyStart": 3,
+    "resets": 8,
+    "delayMedian": -133.0,
+    "delayMax": -133,
+    "delays": [
+     -333,
+     -133
+    ],
+    "coverageAfterP": 0.833,
+    "pointMae": 149.35,
+    "pointErrorQ90": 368.7,
+    "lowerCoverage": 0.486,
+    "overQ95": 133.0,
+    "overMax": 133.0,
+    "pointCycles": 1024
+   },
+   "k2": {
+    "k": 2,
+    "trajectories": 3,
+    "detected": 3,
+    "earlyStart": 3,
+    "resets": 6,
+    "delayMedian": -133.0,
+    "delayMax": -131,
+    "delays": [
+     -333,
+     -133,
+     -131
+    ],
+    "coverageAfterP": 0.82,
+    "pointMae": 150.81,
+    "pointErrorQ90": 372.6,
+    "lowerCoverage": 0.473,
+    "overQ95": 133.0,
+    "overMax": 133.0,
+    "pointCycles": 985
+   },
+   "k3": {
+    "k": 3,
+    "trajectories": 3,
+    "detected": 3,
+    "earlyStart": 3,
+    "resets": 5,
+    "delayMedian": -133.0,
+    "delayMax": -120,
+    "delays": [
+     -333,
+     -133,
+     -120
+    ],
+    "coverageAfterP": 0.81,
+    "pointMae": 151.53,
+    "pointErrorQ90": 374.8,
+    "lowerCoverage": 0.467,
+    "overQ95": 133.0,
+    "overMax": 133.0,
+    "pointCycles": 963
+   }
+  }
+ },
+ "regressionSensitivity": {
+  "pump": {
+   "W3": {
+    "W": 3,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 3.0,
+    "rulMaeMean": 3.0
+   },
+   "W5": {
+    "W": 5,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 6.0,
+    "rulMaeMean": 6.0
+   },
+   "W7": {
+    "W": 7,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 9.0,
+    "rulMaeMean": 9.0
+   }
+  },
+  "valve": {
+   "W3": {
+    "W": 3,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 3.0,
+    "rulMaeMean": 3.0
+   },
+   "W5": {
+    "W": 5,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 6.0,
+    "rulMaeMean": 6.0
+   },
+   "W7": {
+    "W": 7,
+    "falseAlarms": 0,
+    "missed": 0,
+    "delayMedian": 9.0,
+    "rulMaeMean": 9.0
+   }
+  }
+ },
+ "accBaseline": {
+  "before": {
+   "baselineCorrected": false,
+   "trajectories": 3,
+   "falseAlarms": 3,
+   "delays": [
+    -113,
+    -129,
+    -129
+   ],
+   "rulMae": [
+    113.0,
+    129.0,
+    129.0
+   ],
+   "rulMaeMean": 123.7,
+   "PF": [
+    266,
+    266,
+    266
+   ]
+  },
+  "after": {
+   "baselineCorrected": true,
+   "trajectories": 3,
+   "falseAlarms": 1,
+   "delays": [
+    -263,
+    6,
+    8
+   ],
+   "rulMae": [
+    263.0,
+    6.0,
+    8.0
+   ],
+   "rulMaeMean": 92.3,
+   "PF": [
+    266,
+    266,
+    266
+   ]
+  }
+ },
+ "params": {
+  "pump": {
+   "pfMean": 41.0,
+   "detectDelay": 6.0,
+   "pointMae": 12.2,
+   "pointErrorQ90": 19.5,
+   "pointCycles": 522,
+   "lowerBoundCoverage": 0.999,
+   "healthyLowerCoverage": 0.999,
+   "validated": true
+  },
+  "valve": {
+   "pfMean": 20.0,
+   "detectDelay": 6.0,
+   "pointMae": 2.7,
+   "pointErrorQ90": 5.4,
+   "pointCycles": 755,
+   "lowerBoundCoverage": 0.988,
+   "healthyLowerCoverage": 0.999,
+   "validated": true
+  },
+  "acc": {
+   "pfMean": 266.0,
+   "detectDelay": 7.0,
+   "pointMae": 102.2,
+   "pointErrorQ90": 271.4,
+   "pointCycles": 1087,
+   "lowerBoundCoverage": 0.982,
+   "healthyLowerCoverage": 0.92,
+   "validated": false
+  }
+ }
+}
