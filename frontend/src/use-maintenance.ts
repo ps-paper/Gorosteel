@@ -24,7 +24,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   const [session, setSession] = useState<Session>({ records: [] });
   const [selected, select] = useState("");
   const baseRate = maintenanceConfig.speeds[0].rate;
-  const [rate, setRate] = useState<number>(baseRate);
+  const [rate, setRate] = useState<number>(maintenanceConfig.defaultPlaybackRate);
   const [muted, setMuted] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const [restoring, setRestoring] = useState(true);
@@ -287,6 +287,7 @@ export function useMaintenance(dashboardOpen: boolean) {
     lastSound.current = "";
     snapshot.current = { ...before, current: next, records: before.records.filter(run => run.id !== next.id) };
     setSession(snapshot.current);
+    setRate(maintenanceConfig.defaultPlaybackRate);
     remote.save(next);
     select("");
     setStartError(undefined);
@@ -300,13 +301,16 @@ export function useMaintenance(dashboardOpen: boolean) {
     snapshot.current = { ...before, current: undefined, records: [ended, ...before.records.filter(run => run.id !== ended.id)] };
     setSession(snapshot.current);
     remote.save(ended);
+    setRate(maintenanceConfig.defaultPlaybackRate);
     select("");
     setStartError(undefined);
   }
 
   return {
     remote, removeRecord, activateRecord, referenceFor, feedVersion: feed?.version,
-    dashboardRun: current ?? localHistory ?? remote.latestRun, historyLoading: remote.historyLoading,
+    dashboardRun: selected ? records.find(record => record.id === selected) ??
+      (current?.id === selected ? current : remote.detail) : current ?? localHistory ?? remote.latestRun,
+    historyLoading: remote.historyLoading || (Boolean(selected) && remote.loading),
     current, records, selected, select, rate, setRate, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
     setMuted: () => { if (!muted) silence(); else unlockAudio(); setMuted(!muted); },
     start, retry,

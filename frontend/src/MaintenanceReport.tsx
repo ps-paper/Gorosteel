@@ -186,7 +186,7 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
   useEffect(() => { topic.current?.focus(); }, [step]);
   return <div className="page-content sim-console">
     <section className="panel sim-panel inspection-report">
-      <Link className="text-link" to={historical ? "/simulation" : `/alerts#${alert.id}`}>
+      <Link className="text-link" to={historical ? "/" : `/alerts#${alert.id}`}>
         {historical ? "실행 이력으로 돌아가기" : "알림센터로 돌아가기"}
       </Link>
       <header className="sim-head"><div><h1>예방정비 점검 리포트</h1>
@@ -355,7 +355,7 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
         </aside>
       </div>
       <footer className="sim-actions inspection-footer">
-        <Link className="sim-button sim-primary maintenance-link" to="/simulation" onClick={() => controller.select("")}>
+        <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>
           운전 제어
         </Link>
       </footer>
