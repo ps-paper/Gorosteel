@@ -2,9 +2,10 @@
 import json
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 
-from ml.pipeline.steps import deploy, gate
+from ml.pipeline.steps import _check_cycles, _summarize_warnings, deploy, gate
 
 
 def metrics(f1=1.0, unseen=()):
@@ -49,6 +50,32 @@ class GateTest(unittest.TestCase):
         self.assertEqual(bad["reasons"], ["품질: 결측"])
         _, first = self.run_gate(1, evaluated=False)
         self.assertFalse(first["passed"])
+
+
+class FeedCheckTest(unittest.TestCase):
+    """배포 전 결과 파일 사이클 검사와 학습 경고 기록 (PR #44 리뷰 후속)."""
+
+    def rows(self, cycles):
+        return [{"sourceCycle": cycle, "components": {}} for cycle in cycles]
+
+    def test_complete_ordered_cycles_pass(self):
+        _check_cycles(self.rows(range(1, 6)), 5)
+
+    def test_duplicated_missing_outside_or_shuffled_cycles_fail(self):
+        for cycles, words in (([1, 2, 2, 4, 5], "중복"), ([1, 2, 3, 4, 6], "범위"), ([0, 1, 2, 3, 4], "범위"),
+                              ([2, 1, 3, 4, 5], "순서"), ([1, 2, "3", 4, 5], "정수")):
+            with self.subTest(cycles=cycles), self.assertRaisesRegex(ValueError, words):
+                _check_cycles(self.rows(cycles), 5)
+
+    def test_warnings_are_counted_not_hidden(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for _ in range(3):
+                warnings.warn("Variables are collinear", UserWarning)
+            warnings.warn("other", RuntimeWarning)
+        summary = _summarize_warnings(caught)
+        self.assertIn({"category": "UserWarning", "message": "Variables are collinear", "count": 3}, summary)
+        self.assertEqual(len(summary), 2)
 
 
 if __name__ == "__main__":
