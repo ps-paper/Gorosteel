@@ -1,7 +1,7 @@
 import { detailSpecs } from "./component-detail";
 import { indicators } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
-import { summarize } from "./sensor-statistics";
+import { referenceRange, summarize } from "./sensor-statistics";
 import { equipment, classify } from "./monitoring";
 import type { ComponentId } from "./monitoring";
 import { replayCycles } from "./uci-mapping";
@@ -14,7 +14,6 @@ export const maintenanceConfig = {
   cyclesPerDay: 1,
   minutesPerCycle: 1_440,
   inspectionInterval: 14,
-  safetyMargin: 2_880,
   speeds: [
     { rate: 1, label: "기본" },
     { rate: 2, label: "2배속" },
@@ -22,6 +21,11 @@ export const maintenanceConfig = {
   ],
   basePlaybackIntervalMs: 1000,
   observationCycles: 5,
+  // Safety margin unit for deferring to the next regular inspection (decision 12/8, option C): 1 day,
+  // doubled when evidence is weak or health is below the P-F midpoint. It used to be the 5-cycle
+  // observation window, which meant 1 hour under the old 12-minute cycle but 5 days after D13 (1 Cycle =
+  // 1 day); the RUL lower bound already subtracts the detection delay, so a 5~10 day margin double-counted.
+  safetyMarginCycles: 1,
   economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
   policyVersion: "v8.0",
   baselineVersion: "all-normal-stable-min-max-v1",
@@ -59,6 +63,15 @@ export const stableConditionCounts = Object.fromEntries([...groups].map(([key, r
 export const normalRows = groups.get(groupKey(normalLabels)) ?? [];
 export const sensorBaselines = Object.fromEntries((Object.keys(indicators) as Indicator[]).map(metric =>
   [metric, summarize(normalRows.map(row => row.features[metric]))])) as Record<Indicator, ReturnType<typeof summarize>>;
+// Per-part normal reference for inspection: stable cycles where that part is at its normal level (other parts in
+// any state), 5~95% interval. The all-four-normal group above has only 10 consecutive stable cycles; its min~max
+// was so narrow that 62~97% of truly normal cycles fell outside it (frontend evaluation 12/8).
+const stableRows = [...groups.values()].flat();
+export const partSensorBaselines = Object.fromEntries(equipment.map((item, index) => {
+  const rows = stableRows.filter(row => row.labels[index] === item.baseline);
+  return [item.id, Object.fromEntries((Object.keys(indicators) as Indicator[]).map(metric =>
+    [metric, referenceRange(rows.map(row => row.features[metric]))]))];
+})) as Record<ComponentId, Record<Indicator, ReturnType<typeof referenceRange>>>;
 const baseline = normalRows;
 export function randomFrom(seed: number) {
   let state = seed >>> 0;

@@ -3,11 +3,11 @@ import test from "node:test";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url);
-const { createMaintenanceRun, advanceMaintenanceBatch, verifyRepair } = jiti("../src/maintenance-simulation.ts");
+const { createMaintenanceRun, advanceMaintenanceBatch, rewindMaintenanceRun, verifyRepair } = jiti("../src/maintenance-simulation.ts");
 const { automaticInspection, newInspectionReport, reportEvidence, storeInspectionReport, inspectionOptions, inspectionBlock, inspectionDays,
   estimateAction, inspectionStockScenario, inspectionWorkSummary, orderInspectionParts, submitInspection } = jiti("../src/inspection-report.ts");
 const { rigPartPrice } = jiti("../src/rig-part-prices.ts");
-const { defaultStockScenario, partInScenario, sparePart, spareParts } = jiti("../src/spare-parts.ts");
+const { defaultStockScenario, emptyStockScenario, partInScenario, sparePart, spareParts } = jiti("../src/spare-parts.ts");
 
 const episode = (part, caution, risk) => ({ id: part, part, caution, risk });
 const begin = (episodes, lookup, model = lookup ? "fixture" : undefined) =>
@@ -20,17 +20,41 @@ const draftFor = (run, actionId, scenario = "stock-0", checks = { "check-0": { r
     checks, step: 3 } };
 };
 
-test("기본 재고는 모든 품목 1개이며 기존 실행의 재고 정책을 보존한다", () => {
+test("새 실행에는 재고 0개와 1개가 모두 나오며 기존 실행의 재고 정책을 보존한다", () => {
   const run = begin([episode("pump", 5)]);
+  const empty = createMaintenanceRun("empty-stock", 577, 1000, undefined, []);
+  assert.equal(inspectionStockScenario(empty), emptyStockScenario);
+  assert.equal(inspectionStockScenario(rewindMaintenanceRun(empty, 2000)), emptyStockScenario);
+  assert.equal(inspectionStockScenario({ ...empty, inspectionStockScenario: undefined }), defaultStockScenario);
   assert.equal(newInspectionReport(run, run.alerts[0], 1, 2000).draft.scenario, defaultStockScenario);
   for (const part of spareParts.parts) {
     assert.deepEqual(partInScenario(part, defaultStockScenario).stock, { available: 1, reserved: 0 });
+    const emptyPart = partInScenario(part, emptyStockScenario);
+    assert.deepEqual(emptyPart.stock, { available: 0, reserved: 0 });
+    assert.deepEqual(emptyPart.inbound, []);
   }
   assert.equal(inspectionStockScenario({ ...run, inspectionStockScenario: "stock-0" }), "stock-0");
   const action = inspectionOptions(run, run.alerts[0]).actions.find(item => item.id === "repair");
   const quote = estimateAction(run, action, inspectionStockScenario(run));
   assert.equal(quote.parts[0].onHand, 1);
   assert.equal(quote.parts[0].orderQty, 1);
+  const emptyQuote = estimateAction(run, action, emptyStockScenario);
+  assert.equal(emptyQuote.parts[0].onHand, 0);
+  assert.equal(emptyQuote.parts[0].orderQty, 2);
+});
+
+test("정기점검 연계가 가능한 경보의 리포트에는 보류 근거를 저장하고 즉시 정비하지 않는다", () => {
+  const reading = { predicted: "caution", health: 0.6247, rulValidated: true, rulUnit: "virtual-minutes",
+    rulLimit: "risk-entry", rulLowerMinutes: 13080, continuedOperationAllowed: true };
+  const initial = { ...createMaintenanceRun("scheduled-test", 576, 1000, "fixture", []), nextInspection: 4 };
+  const run = advanceMaintenanceBatch(initial, 1, 1100, () => ({ valve: reading }));
+  const report = newInspectionReport(run, run.alerts[0], 1, 1100);
+  const saved = storeInspectionReport(run, report);
+  assert.equal(saved.inspectionReports[0].evidence.safetyMarginMinutes, 1440);
+  assert.equal(saved.inspectionReports[0].evidence.margin, 7320);
+  assert.equal(report.draft.actionId, "scheduled");
+  assert.match(report.draft.reason, /점검 보류 · 정기점검 연계/);
+  assert.equal(submitInspection(saved, report.id, 1200, false), saved);
 });
 
 test("자동 현장점검은 알림 시점의 센서 근거와 별도로 가상 누설 결과를 작성하고 수리비를 연결한다", () => {
@@ -143,4 +167,27 @@ test("위험으로 승격되면 기존 확인과 별개로 근거를 재확인�
   assert.equal(inspectionOptions(risk, accumulator).actions.some(action => action.parts.length), false);
   assert.equal(rigPartPrice("accumulator", 0).amount, 694386);
   assert.equal(rigPartPrice("accumulator", 0).amount, sparePart("accumulator-bladder-kit").unitPriceKrw);
+});
+
+test("정상 참고 범위는 부품별 정상 표본 5~95%라 정상 사이클 대부분이 범위 안에 있고, RUL 하한은 일 단위로 적는다", async () => {
+  const { partSensorBaselines } = await jiti.import("../src/maintenance-dataset.ts");
+  const { componentIndicators } = await jiti.import("../src/component-sensors.ts");
+  const { replayCycles } = await jiti.import("../src/uci-mapping.ts");
+  const { equipment } = await jiti.import("../src/monitoring.ts");
+  equipment.forEach((item, index) => {
+    const normal = replayCycles.filter(row => row.labels[4] === 0 && row.labels[index] === item.baseline);
+    for (const metric of componentIndicators[item.id].primary) {
+      const range = partSensorBaselines[item.id][metric];
+      const values = normal.map(row => row.features[metric]).filter(Number.isFinite);
+      const outside = values.filter(value => value < range.min || value > range.max).length / values.length;
+      assert.ok(outside <= 0.12, `${item.id} ${metric} 정상 이탈 ${(outside * 100).toFixed(1)}%`);
+    }
+  });
+  const reading = { predicted: "caution", health: 0.6247, rulValidated: true, rulUnit: "virtual-minutes",
+    rulLimit: "risk-entry", rulLowerMinutes: 35 * 1440, continuedOperationAllowed: false };
+  const run = advanceMaintenanceBatch(createMaintenanceRun("rul-days", 576, 1000, "fixture", []), 1, 1100, () => ({ pump: reading }));
+  const report = newInspectionReport(run, run.alerts[0], 1, 1100);
+  const text = JSON.stringify(report);
+  assert.match(text, /RUL 하한은 35일/);
+  assert.doesNotMatch(text, /50400분/);
 });

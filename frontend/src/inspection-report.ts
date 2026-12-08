@@ -1,8 +1,8 @@
 ﻿import { alertSnapshot } from "./alert-rig-path";
 import { detailSpecs } from "./component-detail";
-import { maintenanceConfig, recoveryOptions, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { maintenanceConfig, partSensorBaselines, recoveryOptions, sourceRow } from "./maintenance-dataset";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
-import { canRequestRepair, currentObservation, requestRepair } from "./maintenance-simulation";
+import { canRequestRepair, currentObservation, requestRepair, scheduledInspectionLabel } from "./maintenance-simulation";
 import type { MaintenanceAlert, MaintenanceRun, Observation } from "./maintenance-simulation";
 import type { ComponentId } from "./monitoring";
 import { equipment, statusText } from "./monitoring";
@@ -39,6 +39,7 @@ export type InspectionDraft = {
 export type InspectionEvidence = {
   cycle: number; source: number; frame?: Observation; level: MaintenanceAlert["level"]; decision?: string;
   margin?: number; nextInspection?: number; rank?: number; initialCycle: number; initialSource: number;
+  scheduled?: boolean; safetyMarginMinutes?: number; safetyMarginReason?: string; decisionRulLowerMinutes?: number;
 };
 type PreparedPart = ReturnType<typeof preparePart> & { part: SparePart; qty: number; orderQty: number };
 type InspectionOrder = { id: string; partId: string; name: string; qty: number; unit: string;
@@ -61,6 +62,8 @@ export type InspectionReport = {
 export function reportEvidence(run: MaintenanceRun, alert: MaintenanceAlert, rank?: number): InspectionEvidence {
   const { cycle, source, frame } = alertSnapshot(run, alert);
   return { cycle, source, frame, level: alert.level, decision: alert.decision, margin: alert.margin,
+    scheduled: alert.scheduled, safetyMarginMinutes: alert.safetyMarginMinutes, safetyMarginReason: alert.safetyMarginReason,
+    decisionRulLowerMinutes: alert.decisionRulLowerMinutes,
     nextInspection: run.nextInspection, rank: alert.initialRank ?? rank, initialCycle: alert.cycle, initialSource: alert.source };
 }
 
@@ -101,7 +104,11 @@ export function inspectionOptions(run: MaintenanceRun, alert: MaintenanceAlert) 
   checklist.push(...detailSpecs[alert.part].checks.map((label, index) => ({ id: `check-${index}`, label })));
   if (!held) checklist.push(...[...candidates, ...alternatives].map(item =>
     ({ id: item.partId, label: checksByPart[item.partId] ?? sparePart(item.partId)?.name ?? item.partId })));
-  return { actions, checklist, held, lowConfidence: !!rule?.lowConfidence, work: rule?.work, note: rule?.note };
+  const planned: InspectionAction = { id: "scheduled", name: scheduledInspectionLabel,
+    work: "운전 상태를 계속 확인하고 다음 정기점검에서 구성품을 점검합니다.",
+    condition: alert.decision ?? "위험 진입 RUL 하한과 안전 여유 충족", requiredChecks: [], parts: [] };
+  return { actions: alert.scheduled && alert.level === "caution" ? [planned] : actions,
+    checklist, held, lowConfidence: !!rule?.lowConfidence, work: rule?.work, note: rule?.note };
 }
 
 export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert) {
@@ -119,7 +126,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
   }));
   for (const metric of componentIndicators[alert.part].primary) {
     const measured = row?.features[metric];
-    const baseline = sensorBaselines[metric];
+    const baseline = partSensorBaselines[alert.part][metric];
     const id = `sensor-${metric}`;
     if (measured === undefined || !Number.isFinite(measured) || !baseline) {
       checks[id] = { result: "unknown", note: "센서값 또는 정상 참고 범위 미확보" };
@@ -127,7 +134,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     }
     const outside = measured < baseline.min || measured > baseline.max;
     checks[id] = { result: outside ? "abnormal" : "normal",
-      note: `${formatIndicator(metric, measured)} · 정상 참고 범위 ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
+      note: `${formatIndicator(metric, measured)} · 정상 참고 범위(정상 표본 5~95%) ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
   }
   const measured = componentIndicators[alert.part].primary.filter(metric => checks[`sensor-${metric}`]?.result !== "unknown");
   const deviations = measured.filter(metric => checks[`sensor-${metric}`].result === "abnormal");
@@ -137,14 +144,15 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     `시뮬레이션 ${cycle}사이클에서 ${statusText[alert.level]} 경보가 발생했습니다(UCI 원본 ${source + 1}사이클). 기록된 진단은 ‘${assessment}’입니다.`,
     health === undefined ? undefined : `건강지수는 ${health.toFixed(2)}입니다.`,
     reading?.rulUnit === "virtual-minutes" && reading.rulLimit === "risk-entry" && reading.rulLowerMinutes !== undefined
-      ? `기록된 위험 진입 RUL 하한은 ${reading.rulLowerMinutes}분입니다.` : undefined,
+      ? `기록된 위험 진입 RUL 하한은 ${Math.round(reading.rulLowerMinutes / maintenanceConfig.minutesPerCycle * 10) / 10}일입니다.` : undefined,
     !measured.length ? "비교할 센서값 또는 정상 참고 범위가 확보되지 않았습니다."
       : deviations.length ? `${deviations.map(metric => `${indicators[metric].name}(${formatIndicator(metric, row?.features[metric])})`).join(", ")} 측정값이 정상 참고 범위를 벗어났습니다.`
       : "확인 가능한 주요 센서값은 정상 참고 범위 안에 있었습니다.",
   ].filter(Boolean).join(" ");
-  const action = options.actions.find(item => item.id === scenario?.actionId
-    && item.requiredChecks.every(id => checks[id]?.result === "abnormal"));
-  const recommendation = options.held ? spareParts.messages.heldByCoolerRisk
+  const action = options.actions.find(item => item.id === "scheduled" || (item.id === scenario?.actionId
+    && item.requiredChecks.every(id => checks[id]?.result === "abnormal")));
+  const recommendation = action?.id === "scheduled" ? `${action.condition} ${action.work}`
+    : options.held ? spareParts.messages.heldByCoolerRisk
     : (action && scenario?.reason) || "확인 가능한 근거가 부족하므로 추가 점검 후 조치를 결정하는 편이 적절합니다.";
   const actionId = action?.id ?? "review";
   return { technician: "시스템 점검", symptoms, cause: scenario?.observation ?? "점검 조건 미확보", checks,
@@ -271,8 +279,11 @@ export function inspectionWorkSummary(part: ComponentId, action: InspectionActio
 
 export function storeInspectionReport(run: MaintenanceRun, report: InspectionReport) {
   const reports = run.inspectionReports ?? [];
-  if (report.runId !== run.id || !run.alerts.some(alert => alert.id === report.alertId)) return run;
-  return { ...run, inspectionReports: [...reports.filter(item => item.id !== report.id), report] };
+  const alert = run.alerts.find(item => item.id === report.alertId);
+  if (report.runId !== run.id || !alert) return run;
+  const saved = alert.scheduled && alert.level === "caution" && alert.resolvedAt === undefined
+    ? { ...report, evidence: reportEvidence(run, alert, report.evidence.rank) } : report;
+  return { ...run, inspectionReports: [...reports.filter(item => item.id !== report.id), saved] };
 }
 
 export function submitInspection(run: MaintenanceRun, reportId: string, at: number, retry: boolean) {
@@ -313,7 +324,10 @@ export function inspectionStatus(run: MaintenanceRun, report: InspectionReport) 
   const repair = submission && run.repairs[submission.verificationIndices.at(-1) ?? submission.repairIndex];
   if (run.verifying === report.alertId) return "복구 검증 중";
   if (repair?.result === "confirmed") return "정상 복구";
-  if (run.alerts.some(alert => alert.id === report.alertId && alert.resolvedAt !== undefined)) return "알림 해소 · 수동 정비 미확정";
+  const alert = run.alerts.find(item => item.id === report.alertId);
+  if (alert?.scheduled && alert.level === "caution")
+    return alert.resolvedAt === undefined ? scheduledInspectionLabel : "정기점검에서 확인 완료";
+  if (alert?.resolvedAt !== undefined) return "알림 해소 · 수동 정비 미확정";
   if (repair) return "복구 실패";
   if (report.draft.outcome === "held" || report.draft.actionId === "review") return "재점검 필요";
   if (report.draft.step === 3 && report.draft.actionId) return "정비 확인 대기";
