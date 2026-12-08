@@ -189,8 +189,9 @@ test("A: one virtual day per Cycle keeps the 90-day horizon, 14-day inspection a
   for (const day of [1, 7, 14, 90]) assert.equal(operatingMinutes(day), day * 24 * 60);
   assert.equal(maintenanceConfig.cycles, 90);
   assert.equal(maintenanceConfig.inspectionInterval, 14);
-  assert.deepEqual(maintenanceConfig.speeds.map(({ label }) => label), ["기본", "2배속", "4배속"]);
-  assert.deepEqual(maintenanceConfig.speeds.map(({ rate }) => Math.round(cycleIntervalMs(rate) * maintenanceConfig.cycles / 1000)), [90, 45, 23]);
+  assert.equal(maintenanceConfig.defaultPlaybackRate, 4);
+  assert.deepEqual(maintenanceConfig.speeds.map(({ label }) => label), ["X1", "X2", "X3", "X4"]);
+  assert.deepEqual(maintenanceConfig.speeds.map(({ rate }) => Math.round(cycleIntervalMs(rate) * maintenanceConfig.cycles / 1000)), [90, 45, 30, 23]);
 });
 
 test("A: replay clock excludes manual pauses and automatic inspection", () => {
