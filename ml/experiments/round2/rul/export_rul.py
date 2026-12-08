@@ -16,7 +16,8 @@
    - 건강 지수는 화면에 이미 표시되는 값(uci-lda-health.json의 health)을 그대로 쓴다.
    - 검증된 부품만 rulValidated=true: 펌프·밸브. 축압기(오차 큼)·냉각기(궤적 1개)는 false, RUL 값 없음.
    - 화면의 가상 시간 환산: 1사이클 = 가상 1일 (하루 1회 대표 사이클 측정, PM 결정 12/7). 분 필드는 1사이클 = 1,440분으로 쓴다.
-   - 화면은 이 정적 값 대신 이력 기반 RUL(평균 P-F - 주의 진입 후 경과)을 계산한다. 그 계산에 쓰는 평균 P-F와
+   - 화면은 이 정적 값 대신 이력 기반 RUL(평균 P-F - 모델 예측이 처음 정상을 벗어난 뒤 경과, 밸브는 관찰부터)을 계산한다(D14, 12/8 확정:
+     밸브 P-F 20사이클은 관찰 10 + 주의 10을 합친 값이라 관찰부터 센다. 펌프는 관찰 단계가 없어 주의부터와 같다). 그 계산에 쓰는 평균 P-F와
      탐지 지연을 부품마다 rulPfCycles·rulDetectDelayCycles로 함께 내보낸다.
    - 출력: ml/models/uci-lda-health.json (기존 필드 유지, RUL 필드 추가, version 변경), results/rul_static_validation.json
 
@@ -217,7 +218,7 @@ feed["rul"] = {
               "P 경계 이상은 하한만(평균 P-F - 탐지 지연). 하한 = 점추정 - 검증 오차 90% 분위수.",
     "limit": "risk-entry = 건강 지수가 F 경계(마지막 주의와 위험 등급의 중간) 아래로 내려가는 시점",
     "minutesPerCycle": MIN_PER_CYCLE, "timeAssumption": "1사이클 = 가상 1일 (하루 1회 대표 사이클 측정)",
-    "screenRul": "화면은 이력 기반 RUL = rulPfCycles - (주의 진입 후 경과 사이클), 하한 = 여기서 rulDetectDelayCycles를 더 뺀 값",
+    "screenRul": "화면은 이력 기반 RUL = rulPfCycles - (모델 예측이 처음 정상을 벗어난 뒤 경과 사이클, 밸브는 관찰부터), 하한 = 여기서 rulDetectDelayCycles를 더 뺀 값. 밸브 P-F 20 = 관찰 10 + 주의 10",
     "validated": {FEED_KEY[c]: VALIDATED[c] for c in NAMES} | {"cooler": False},
     "validation": {FEED_KEY[c]: v for c, v in validation.items()},
     "script": "ml/experiments/round2/rul/export_rul.py",

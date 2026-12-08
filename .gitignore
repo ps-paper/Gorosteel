@@ -8,6 +8,7 @@ ml/models/*
 !ml/models/uci-lda-health.json
 !ml/models/pf-curves.json
 !ml/models/manifest.json
+!ml/models/handoff/
 
 # Python
 __pycache__/
