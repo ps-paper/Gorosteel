@@ -31,6 +31,14 @@ export function summarize(values: readonly number[]) {
   };
 }
 
+// Normal reference range: the 5~95% interval of the given normal cycles (min/max carry the interval ends).
+export function referenceRange(values: readonly number[]) {
+  const stats = summarize(values);
+  if (!stats) return undefined;
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  return { ...stats, min: quantile(sorted, .05), max: quantile(sorted, .95) };
+}
+
 export function pearson(rows: readonly ReplayCycle[], x: Indicator, y: Indicator) {
   const pairs = rows.map(row => [row.features[x], row.features[y]])
     .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));

@@ -1,10 +1,10 @@
-﻿import { useEffect, useRef } from "react";
+﻿﻿﻿import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
 import { PfEvidence } from "./PfEvidence";
-import { operatingMinutes, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { operatingMinutes, partSensorBaselines, sourceRow } from "./maintenance-dataset";
 import { equipment, statusText } from "./monitoring";
 import { observationHealth } from "./simulation-model-feed";
 import { automaticInspection, estimateAction, inspectionBlock, inspectionOptions, inspectionStatus, inspectionStockScenario, inspectionWorkSummary, reportEvidence } from "./inspection-report";
@@ -57,7 +57,7 @@ function DiagnosticEvidence({ report, evidence, run, controller }: {
           `${number(switchPressure.current - switchPressure.baseline)} bar`}</td><td>미확보</td></tr>}
       {sensorKeys.map(metric => {
         const value = row?.features[metric];
-        const stats = sensorBaselines[metric];
+        const stats = partSensorBaselines[report.part][metric];
         const contribution = reference?.explanation?.health.contributions.find(item => item.sensor === metric);
         return <tr key={metric}><th scope="row">{indicators[metric].name}<small>{metric}</small></th>
           <td>{formatIndicator(metric, value)}</td><td>{stats ? `${number(stats.min)} ~ ${number(stats.max)} ${indicators[metric].unit}` : "미확보"}</td>

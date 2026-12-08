@@ -1,7 +1,7 @@
 import { detailSpecs } from "./component-detail";
 import { indicators } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
-import { summarize } from "./sensor-statistics";
+import { referenceRange, summarize } from "./sensor-statistics";
 import { equipment, classify } from "./monitoring";
 import type { ComponentId } from "./monitoring";
 import { replayCycles } from "./uci-mapping";
@@ -63,6 +63,15 @@ export const stableConditionCounts = Object.fromEntries([...groups].map(([key, r
 export const normalRows = groups.get(groupKey(normalLabels)) ?? [];
 export const sensorBaselines = Object.fromEntries((Object.keys(indicators) as Indicator[]).map(metric =>
   [metric, summarize(normalRows.map(row => row.features[metric]))])) as Record<Indicator, ReturnType<typeof summarize>>;
+// Per-part normal reference for inspection: stable cycles where that part is at its normal level (other parts in
+// any state), 5~95% interval. The all-four-normal group above has only 10 consecutive stable cycles; its min~max
+// was so narrow that 62~97% of truly normal cycles fell outside it (frontend evaluation 12/8).
+const stableRows = [...groups.values()].flat();
+export const partSensorBaselines = Object.fromEntries(equipment.map((item, index) => {
+  const rows = stableRows.filter(row => row.labels[index] === item.baseline);
+  return [item.id, Object.fromEntries((Object.keys(indicators) as Indicator[]).map(metric =>
+    [metric, referenceRange(rows.map(row => row.features[metric]))]))];
+})) as Record<ComponentId, Record<Indicator, ReturnType<typeof referenceRange>>>;
 const baseline = normalRows;
 export function randomFrom(seed: number) {
   let state = seed >>> 0;

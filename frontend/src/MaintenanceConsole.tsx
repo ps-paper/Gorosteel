@@ -11,7 +11,7 @@ import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./moni
 import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
-import { cycleIntervalMs, maintenanceConfig, sensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
+import { cycleIntervalMs, maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
 import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
@@ -38,8 +38,8 @@ const sensorName = (metric: Indicator) => ({
 const percent = (value: number | undefined) => value === undefined ? "—" : `${value > 0 ? "+" : ""}${number(value)}%`;
 const alertTarget = (id: string) => `/alerts#${id}`;
 
-function sensorComparison(metric: Indicator, value: number | undefined) {
-  const stats = sensorBaselines[metric];
+function sensorComparison(part: ComponentId, metric: Indicator, value: number | undefined) {
+  const stats = partSensorBaselines[part][metric];
   const delta = stats && value !== undefined && Number.isFinite(value) ? value - stats.mean : undefined;
   return { metric, value, stats, delta,
     change: stats && delta !== undefined && Math.abs(stats.mean) > 1e-9 ? 100 * delta / stats.mean : undefined,
@@ -65,7 +65,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const reference = controller.referenceFor(run, snapshot.source, event.part, snapshot.frame?.models[event.part]?.reference);
     const row = sourceRow(snapshot.source);
     const primary = componentIndicators[event.part].primary;
-    const metrics = [...new Set([...primary, ...componentIndicators[event.part].related])].map(metric => sensorComparison(metric, row?.features[metric]));
+    const metrics = [...new Set([...primary, ...componentIndicators[event.part].related])].map(metric => sensorComparison(event.part, metric, row?.features[metric]));
     const keyMetrics = metrics.slice(0, primary.length);
     const outside = keyMetrics.find(metric => metric.outside);
     const verifying = run.verifying === event.id && run.status === "MAINTENANCE_VERIFYING";
@@ -363,7 +363,7 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
   })) : [{ name: sensor ? metric : tab === "health" ? "모델 건강 지수" : "모델 이상 점수", color: "var(--blue-text)",
     values: frames.map(valueAt) }];
   const threshold = tab === "score" ? frames.map(frame => frame.models[part]?.threshold) : [];
-  const baseline = sensor ? sensorBaselines[metric] : undefined;
+  const baseline = sensor ? partSensorBaselines[part][metric] : undefined;
   const repaired = tab === "compare" ? [] : run.repairs.filter(repair =>
     repair.before.cycle >= start && repair.before.cycle <= end &&
     run.alerts.some(alert => alert.id === repair.alertId && alert.part === part) && repair.after)

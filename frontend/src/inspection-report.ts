@@ -1,6 +1,6 @@
 ﻿import { alertSnapshot } from "./alert-rig-path";
 import { detailSpecs } from "./component-detail";
-import { maintenanceConfig, recoveryOptions, sensorBaselines, sourceRow } from "./maintenance-dataset";
+import { maintenanceConfig, partSensorBaselines, recoveryOptions, sourceRow } from "./maintenance-dataset";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
 import { canRequestRepair, currentObservation, requestRepair, scheduledInspectionLabel } from "./maintenance-simulation";
 import type { MaintenanceAlert, MaintenanceRun, Observation } from "./maintenance-simulation";
@@ -126,7 +126,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
   }));
   for (const metric of componentIndicators[alert.part].primary) {
     const measured = row?.features[metric];
-    const baseline = sensorBaselines[metric];
+    const baseline = partSensorBaselines[alert.part][metric];
     const id = `sensor-${metric}`;
     if (measured === undefined || !Number.isFinite(measured) || !baseline) {
       checks[id] = { result: "unknown", note: "센서값 또는 정상 참고 범위 미확보" };
@@ -134,7 +134,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     }
     const outside = measured < baseline.min || measured > baseline.max;
     checks[id] = { result: outside ? "abnormal" : "normal",
-      note: `${formatIndicator(metric, measured)} · 정상 참고 범위 ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
+      note: `${formatIndicator(metric, measured)} · 정상 참고 범위(정상 표본 5~95%) ${formatIndicator(metric, baseline.min)} ~ ${formatIndicator(metric, baseline.max)}` };
   }
   const measured = componentIndicators[alert.part].primary.filter(metric => checks[`sensor-${metric}`]?.result !== "unknown");
   const deviations = measured.filter(metric => checks[`sensor-${metric}`].result === "abnormal");
@@ -144,7 +144,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     `시뮬레이션 ${cycle}사이클에서 ${statusText[alert.level]} 경보가 발생했습니다(UCI 원본 ${source + 1}사이클). 기록된 진단은 ‘${assessment}’입니다.`,
     health === undefined ? undefined : `건강지수는 ${health.toFixed(2)}입니다.`,
     reading?.rulUnit === "virtual-minutes" && reading.rulLimit === "risk-entry" && reading.rulLowerMinutes !== undefined
-      ? `기록된 위험 진입 RUL 하한은 ${reading.rulLowerMinutes}분입니다.` : undefined,
+      ? `기록된 위험 진입 RUL 하한은 ${Math.round(reading.rulLowerMinutes / maintenanceConfig.minutesPerCycle * 10) / 10}일입니다.` : undefined,
     !measured.length ? "비교할 센서값 또는 정상 참고 범위가 확보되지 않았습니다."
       : deviations.length ? `${deviations.map(metric => `${indicators[metric].name}(${formatIndicator(metric, row?.features[metric])})`).join(", ")} 측정값이 정상 참고 범위를 벗어났습니다.`
       : "확인 가능한 주요 센서값은 정상 참고 범위 안에 있었습니다.",

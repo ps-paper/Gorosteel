@@ -168,3 +168,26 @@ test("위험으로 승격되면 기존 확인과 별개로 근거를 재확인�
   assert.equal(rigPartPrice("accumulator", 0).amount, 694386);
   assert.equal(rigPartPrice("accumulator", 0).amount, sparePart("accumulator-bladder-kit").unitPriceKrw);
 });
+
+test("정상 참고 범위는 부품별 정상 표본 5~95%라 정상 사이클 대부분이 범위 안에 있고, RUL 하한은 일 단위로 적는다", async () => {
+  const { partSensorBaselines } = await jiti.import("../src/maintenance-dataset.ts");
+  const { componentIndicators } = await jiti.import("../src/component-sensors.ts");
+  const { replayCycles } = await jiti.import("../src/uci-mapping.ts");
+  const { equipment } = await jiti.import("../src/monitoring.ts");
+  equipment.forEach((item, index) => {
+    const normal = replayCycles.filter(row => row.labels[4] === 0 && row.labels[index] === item.baseline);
+    for (const metric of componentIndicators[item.id].primary) {
+      const range = partSensorBaselines[item.id][metric];
+      const values = normal.map(row => row.features[metric]).filter(Number.isFinite);
+      const outside = values.filter(value => value < range.min || value > range.max).length / values.length;
+      assert.ok(outside <= 0.12, `${item.id} ${metric} 정상 이탈 ${(outside * 100).toFixed(1)}%`);
+    }
+  });
+  const reading = { predicted: "caution", health: 0.6247, rulValidated: true, rulUnit: "virtual-minutes",
+    rulLimit: "risk-entry", rulLowerMinutes: 35 * 1440, continuedOperationAllowed: false };
+  const run = advanceMaintenanceBatch(createMaintenanceRun("rul-days", 576, 1000, "fixture", []), 1, 1100, () => ({ pump: reading }));
+  const report = newInspectionReport(run, run.alerts[0], 1, 1100);
+  const text = JSON.stringify(report);
+  assert.match(text, /RUL 하한은 35일/);
+  assert.doesNotMatch(text, /50400분/);
+});
