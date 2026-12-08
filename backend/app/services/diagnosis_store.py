@@ -72,7 +72,14 @@ def store_run_diagnoses(connection: sqlite3.Connection, run_id: str, payload: di
         WHERE diagnoses.source_cycle != excluded.source_cycle
            OR diagnoses.model_version IS NOT excluded.model_version
            OR diagnoses.predicted IS NOT excluded.predicted
+           OR diagnoses.label IS NOT excluded.label
+           OR diagnoses.probabilities_json IS NOT excluded.probabilities_json
+           OR diagnoses.health IS NOT excluded.health
+           OR diagnoses.risk_score IS NOT excluded.risk_score
+           OR diagnoses.rank IS NOT excluded.rank
            OR diagnoses.rul_cycles IS NOT excluded.rul_cycles
+           OR diagnoses.rul_lower_cycles IS NOT excluded.rul_lower_cycles
+           OR diagnoses.held IS NOT excluded.held
         """,
         rows,
     )

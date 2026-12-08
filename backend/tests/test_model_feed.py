@@ -82,6 +82,20 @@ class DiagnosisStoreTest(unittest.TestCase):
             store_run_diagnoses(connection, "run", {**payload, "observations": payload["observations"][:2]}, 200)
             self.assertEqual(connection.execute("SELECT COUNT(*), MAX(recorded_at) FROM diagnoses").fetchone(), (8, 100))
 
+            changed = json.loads(json.dumps(payload))
+            changed["observations"] = changed["observations"][:2]
+            changed["observations"][1]["models"]["pump"]["health"] = 0.8
+            changed["observations"][1]["models"]["pump"]["riskScore"] = 0.7
+            store_run_diagnoses(connection, "run", changed, 300)
+            updated = connection.execute(
+                "SELECT health, risk_score, recorded_at FROM diagnoses WHERE cycle = 2 AND component = 'pump'"
+            ).fetchone()
+            self.assertEqual(updated, (0.8, 0.7, 300))
+            unchanged = connection.execute(
+                "SELECT recorded_at FROM diagnoses WHERE cycle = 1 AND component = 'pump'"
+            ).fetchone()
+            self.assertEqual(unchanged[0], 100)
+
 
 if __name__ == "__main__":
     unittest.main()
