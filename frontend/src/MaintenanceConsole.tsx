@@ -57,16 +57,13 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
   const header = <>
     <div className="sim-head">
       <div className="maintenance-section-title">
-        {first && <span className="maintenance-section-component">
-          {component(first.event.part).name} <small>{first.rank}순위</small>
-        </span>}
         <h2>{heading}</h2>
+        {first && <span className="maintenance-section-count">{ranked.length}건</span>}
       </div>
-      {first && <span className={`ops-status ${first.event.level}`}>{statusText[first.event.level]}</span>}
     </div>
     {intro}
   </>;
-  if (!run || !first) return <>{header}<p className="sim-muted">활성 점검 대상이 없습니다.</p></>;
+  if (!run || !first) return <>{header}<p className="sim-muted">대상 없음</p></>;
   return <>{header}<div className="v3-queue">{ranked.map(({ event, rank }, index) => {
     const item = component(event.part);
     const snapshot = alertSnapshot(run, event);
@@ -91,27 +88,27 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
       : event.margin === undefined ? "검증된 잔여 수명 예측값이 없어 조기점검이 필요합니다."
       : event.margin <= 0 ? "다음 정기점검까지 정비 여유가 부족합니다." : "운전 유지 조건을 충족하지 않아 조기점검이 필요합니다.";
     return <article tabIndex={-1} id={event.id} key={event.id} className="maintenance-card" aria-label={item.name}>
-      {index > 0 && <header className="maintenance-card-head">
+      <header className="maintenance-card-head">
         <h3>{item.name} <small>{rank}순위</small></h3>
         <span className={`ops-status ${event.level}`}>{statusText[event.level]}</span>
-      </header>}
-      <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : undefined}>{action}</strong><span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span></div>
-      {!limit && <ModelReference reference={reference} showSource={false} />}
-      {!limit && <p className="sim-muted">다음 정기점검까지 {remaining.toLocaleString("ko-KR")}일{event.scheduled && ` · 운전 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일째`}</p>}
+      </header>
+      <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : "maintenance-action-label"} data-level={event.level}>{action}</strong>
+        <span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span>
+        {!limit && <span>다음 정기점검까지 {remaining.toLocaleString("ko-KR")}일</span>}</div>
+      {!limit && reference && <ModelReference reference={reference} showSource={false} />}
       {held && <p className="sim-muted">보류 시점 {held.before.cycle.toLocaleString("ko-KR")} Cycle · {clock(held.at)}</p>}
       {!limit && !event.scheduled && <div className="maintenance-metrics" aria-label="주요 상태 지표">
         {keyMetrics.map(({ metric, value, stats, change, outside }) => <div key={metric} className="maintenance-metric" data-outside={!!outside}>
           <span>{sensorName(metric)}</span><strong>{formatIndicator(metric, value)}</strong>
-          {stats && <small>정상 평균 {formatIndicator(metric, stats.mean)}</small>}
-          {change !== undefined && <small>정상 대비 {percent(change)}{outside && " · 범위 이탈"}</small>}
+          {change !== undefined && <small title={stats ? `정상 평균 ${formatIndicator(metric, stats.mean)}` : undefined}>
+            정상 평균 대비 {percent(change)}{outside && " · 범위 이탈"}</small>}
         </div>)}
       </div>}
       <div className="maintenance-reason">
         {!limit && <h4>점검 판단 근거</h4>}
-        {!limit && !event.scheduled && <p>{outside
-          ? `정상 참고 범위를 벗어난 지표는 ${sensorName(outside.metric)}입니다.`
-          : `${source}에서 ${item.name} ${statusText[event.level]} 상태가 확인되었습니다.`}</p>}
         <p>{reason}</p>
+        {!limit && !event.scheduled && outside && <p>정상 참고 범위를 벗어난 지표: {sensorName(outside.metric)}</p>}
+        {!limit && <p className="ops-panel-footnote">판정 출처 · {source}</p>}
       </div>
       {(showAlertLink || limit) && <Link className="sim-button maintenance-link" to={alertTarget(event.id)}>알림 열기</Link>}
       {!readOnly && !limit && <div className="sim-actions maintenance-actions">
@@ -137,9 +134,9 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
   </div></>;
 }
 
-function RepairHistory({ run, showRigLink }: { run?: MaintenanceRun; showRigLink?: boolean }) {
+function RepairHistory({ run, showRigLink, finishedOnly }: { run?: MaintenanceRun; showRigLink?: boolean; finishedOnly?: boolean }) {
   if (!run) return <p className="sim-muted">기록된 점검이 없습니다.</p>;
-  return <><InspectionHistory run={run} />{run.repairs.length > 0 && <details className="maintenance-details"><summary>가상 정비 전후 데이터 · {run.repairs.length}건</summary><div className="ops-table-wrap"><table className="ops-table">
+  return <><InspectionHistory run={run} finishedOnly={finishedOnly} />{run.repairs.length > 0 && <details className="maintenance-details"><summary>가상 정비 전후 데이터 · {run.repairs.length}건</summary><div className="ops-table-wrap"><table className="ops-table">
     <thead><tr><th>구성품</th><th>Cycle</th><th>정비 전 → 후</th><th>복구 결과</th></tr></thead>
     <tbody>{run.repairs.map((repair, index) => {
       const alert = run.alerts.find(alert => alert.id === repair.alertId);
@@ -182,7 +179,7 @@ function RoutineInspection({ run, retry }: { run?: MaintenanceRun; retry?: () =>
       : "정기점검 완료 · 전체 구성품 정상 · 추가 가상 정비 없음"
       : run.status === "INSPECTION_FAILED" ? "자동 정기점검 · 복구 검증 실패" : "14일 주기 정기점검 도래 · 자동 가상 정비 중"}</strong>
     <p>{inspection.cycle.toLocaleString("ko-KR")} Cycle · {checked.length} / 4개 확인{after && ` · 다음 점검 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>
-    <progress aria-label="자동 정기점검 확인 구성품" max={equipment.length} value={checked.length} />
+    {!after && <progress aria-label="자동 정기점검 확인 구성품" max={equipment.length} value={checked.length} />}
     {run.status === "INSPECTION_FAILED" && <><p>{run.issue}</p>{retry && <button className="sim-button" onClick={retry}>자동 복구 다시 검증</button>}</>}
     <details className="maintenance-details"><summary>정기점검 전후 데이터</summary><div className="ops-table-wrap"><table className="ops-table">
       <thead><tr><th>구성품</th><th>실험 상태</th><th>대표 센서 · 원본 Cycle</th><th>점검 결과</th></tr></thead>
@@ -238,10 +235,11 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
       <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink
         intro={current && <PartsWaitStatus run={current} />} />
     </section>
-    <section className="panel sim-panel"><h2>완료 이력</h2>{current?.automaticInspection?.after && <RoutineInspection run={current} />}<RepairHistory run={current} showRigLink />
-      {current?.inspectionReports?.filter(item => current.alerts.some(alert => alert.id === item.alertId && alert.resolvedAt !== undefined))
-        .map(item => <Link key={item.id} className="sim-button maintenance-link" to={`/alerts?inspection=${encodeURIComponent(item.id)}`}>
-          {component(item.part).name} 점검 리포트 보기</Link>)}
+    <section className="panel sim-panel"><div className="sim-head"><h2>완료 이력</h2></div>
+      {!current?.automaticInspection?.after && !current?.repairs.length &&
+        !current?.alerts.some(alert => alert.resolvedAt !== undefined && current.inspectionReports?.some(report => report.alertId === alert.id)) &&
+        !current?.inspectionResults.length && <p className="sim-muted">완료된 점검 없음</p>}
+      {current?.automaticInspection?.after && <RoutineInspection run={current} />}<RepairHistory run={current} showRigLink finishedOnly />
       <ul>{current?.inspectionResults.map(result => <li key={`${result.cycle}:${result.part}`}>{component(result.part).name} · {result.cycle} Cycle · {result.result}</li>)}</ul>
     </section>
     {current && <details className="panel sim-panel">
