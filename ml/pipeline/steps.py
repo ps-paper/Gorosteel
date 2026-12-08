@@ -147,8 +147,9 @@ def train_evaluate(run_dir: Path) -> dict:
     hi = health_index(prof)
     train, test = slice(0, (k - 1) * BLOCK), slice((k - 1) * BLOCK, k * BLOCK)
     parts = {}
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+    # 학습 경고는 숨기지 않고 모아서 evaluation.json과 로그에 남긴다 (PR #44 리뷰: 이호성).
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
         for part in PARTS:
             y = prof[part].to_numpy()
             classifier = make_pipeline(StandardScaler(), LinearDiscriminantAnalysis()).fit(X.iloc[train], y[train])
@@ -163,10 +164,22 @@ def train_evaluate(run_dir: Path) -> dict:
                 "healthMae": round(float(mean_absolute_error(hi[part].iloc[test], health)), 4),
                 "unseenGrades": unseen,
             }
+    raised = _summarize_warnings(caught)
+    for item in raised:
+        print(f"[학습 경고] {item['category']} ×{item['count']}: {item['message']}", file=sys.stderr)
     result = {"evaluated": True, "trainCycles": [1, (k - 1) * BLOCK], "testCycles": [(k - 1) * BLOCK + 1, k * BLOCK],
-              "components": parts}
+              "components": parts, "warnings": raised}
     _write(run_dir / "evaluation.json", result)
     return result
+
+
+def _summarize_warnings(caught) -> list[dict]:
+    """같은 종류·같은 문구의 경고는 한 줄로 묶어 개수와 함께 돌려준다."""
+    counts: dict[tuple[str, str], int] = {}
+    for item in caught:
+        key = (item.category.__name__, str(item.message).splitlines()[0][:300])
+        counts[key] = counts.get(key, 0) + 1
+    return [{"category": category, "message": message, "count": count} for (category, message), count in counts.items()]
 
 
 def gate(run_dir: Path) -> dict:
@@ -213,12 +226,33 @@ def export(run_dir: Path) -> dict:
     return result
 
 
+def _check_cycles(rows: list, total: int) -> None:
+    """sourceCycle이 1..total을 빠짐없이, 겹치지 않게, 순서대로 담는지 확인한다.
+
+    F1은 행 순서로 원본 라벨과 맞대므로, 사이클이 중복·누락·뒤섞이면 잘못된 파일도 통과할 수 있다 (PR #44 리뷰: 이호성).
+    """
+    cycles = [row.get("sourceCycle") for row in rows]
+    if any(not isinstance(cycle, int) or isinstance(cycle, bool) for cycle in cycles):
+        raise ValueError("sourceCycle이 정수가 아닌 행이 있음")
+    outside = sorted({cycle for cycle in cycles if not 1 <= cycle <= total})
+    if outside:
+        raise ValueError(f"sourceCycle 범위(1~{total}) 밖: {outside[:5]}")
+    seen, duplicated = set(), set()
+    for cycle in cycles:
+        (duplicated if cycle in seen else seen).add(cycle)
+    if duplicated:
+        raise ValueError(f"sourceCycle 중복: {sorted(duplicated)[:5]}")
+    if cycles != list(range(1, total + 1)):
+        raise ValueError("sourceCycle이 1부터 순서대로가 아님")
+
+
 def _verify_feed(feed: dict) -> dict:
     from sklearn.metrics import f1_score
 
     X, prof, _ = _features()
     if feed.get("rigId") != "HYD-01" or len(feed.get("cycles", [])) != len(prof):
         raise ValueError("결과 파일이 2,205 사이클 전체를 담지 않음")
+    _check_cycles(feed["cycles"], len(prof))
     scores = {}
     for part in PARTS:
         inverse = {grade: label for label, grade in GRADES[part].items()}
