@@ -333,6 +333,14 @@ export function partsWaitSummary(run: MaintenanceRun) {
     riskDays: waits.reduce((total, entry) => total + (entry.riskAt === undefined ? 0 : Math.max(0, end(entry) - entry.riskAt)), 0) };
 }
 
+/** Parts waits still open right now (ordered, not yet arrived), for the live screen. */
+export function partsWaitingNow(run: MaintenanceRun) {
+  const cycle = cycleOf(run);
+  return run.alerts.flatMap(alert => alert.resolvedAt === undefined && alert.waitingParts
+    ? [{ part: alert.part, level: alert.level, arrivalCycle: alert.waitingParts.arrivalCycle,
+      daysLeft: Math.max(0, alert.waitingParts.arrivalCycle - cycle) }] : []);
+}
+
 const waitingText = (level: AlertLevel, arrivalCycle: number, cycle: number) =>
   `${level === "risk" ? "위험 · " : ""}부품 대기 · ${Math.max(0, arrivalCycle - cycle)}일 후 입고 예정`;
 
