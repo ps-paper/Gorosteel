@@ -60,7 +60,9 @@ function KeySensorCard({ item, observation, history, health, retrospective, onOp
         <strong>{formatIndicator(indicator, current)}</strong>
         {delta !== undefined && <small>정상 평균 대비 {delta}{deltaUnit}</small>}
       </span>
-      {health !== undefined && <span className="key-sensor-title">건강지수 {health.toFixed(2)} / 1.00{retrospective && " · 사후 산출"}</span>}
+      <span className="key-sensor-health">
+        {health !== undefined && <>건강지수 {health.toFixed(2)} / 1.00{retrospective && <small>사후 산출</small>}</>}
+      </span>
       <svg viewBox="0 0 180 40" role="img" aria-label={`Cycle ${start}–${end} 추이`}>
         <path d={linePath(values, x, y)} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
         {current !== undefined && Number.isFinite(current) && <circle cx={x(values.length - 1)} cy={y(current)} r="2.8" fill="currentColor" />}
@@ -110,7 +112,14 @@ export function DashboardOverview({
               {showingHistory
                 ? <div><dt>운전 시작 시각</dt><dd>{new Date(run.startedAt).toLocaleString("ko-KR")}</dd></div>
                 : <div><dt>다음 정기점검</dt><dd>{nextInspection ?? "운전 기간 내 예정 없음"}</dd></div>}
-              <div><dt>정비 현황</dt><dd>복구 확인 {run?.repairs.filter(repair => repair.result === "confirmed").length ?? 0}건{run?.automaticInspection?.after ? " · 정기점검 완료" : ""} · 미해결 {run?.alerts.filter(alert => alert.resolvedAt === undefined).length ?? 0}건</dd></div>
+              <div>
+                <dt>정비 현황</dt>
+                <dd className="ops-maintenance-summary">
+                  <span>복구 확인 {run?.repairs.filter(repair => repair.result === "confirmed").length ?? 0}건</span>
+                  {run?.automaticInspection?.after && <span>정기점검 완료</span>}
+                  <span>미해결 {run?.alerts.filter(alert => alert.resolvedAt === undefined).length ?? 0}건</span>
+                </dd>
+              </div>
             </dl> : <p>{maintenance.restoring || maintenance.historyLoading
               ? "저장된 운전 기록을 확인하고 있습니다."
               : "가상 운전을 시작하면 구성품 상태와 센서값이 표시됩니다."}</p>}
@@ -127,10 +136,13 @@ export function DashboardOverview({
               onClick={() => onDetail(item.id)}>
               <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>
               <StatusBadge severity={item.severity} />
+              <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
+              <span className="ops-metric-detail">
+                <span>{reading?.labelSeverity ? "실험 정답 · " : ""}{item.metric}</span>
+                <span>{item.description}</span>
+              </span>
               {reading?.held ? <small className="ops-metric-note">판정 보류 · 냉각기 먼저</small>
                 : reading?.lowConfidence ? <small className="ops-metric-note">신뢰도 낮음·참고</small> : null}
-              <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
-              <span className="ops-metric-detail">{reading?.labelSeverity ? "실험 정답 · " : ""}{item.metric} · {item.description}</span>
             </button>;
           }) : equipment.map(item => <div key={item.id} className="ops-metric">
             <span className="ops-metric-label"><Icon name={item.id} size={18} />{item.name}</span>

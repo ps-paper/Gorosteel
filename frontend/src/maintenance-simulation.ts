@@ -142,7 +142,7 @@ export function canDeferMaintenance(run: MaintenanceRun, alert: MaintenanceAlert
   const frame = currentObservation(run);
   const index = equipment.findIndex(item => item.id === alert.part);
   return ["RUNNING", "PAUSED", "MAINTENANCE_REQUIRED"].includes(run.status) && !run.issue && alert.level === "caution" &&
-    requiresMaintenance(alert) && !!frame &&
+    alert.resolvedAt === undefined && !alert.deferred && !!frame &&
     observedStatus(run, frame, index) === "caution" &&
     !frame.models[alert.part]?.safetyStop &&
     !run.repairs.some(repair => repair.alertId === alert.id && repair.result !== "confirmed") &&
@@ -205,7 +205,7 @@ export function rankMaintenance(run: MaintenanceRun) {
   const result: { event: MaintenanceAlert; rank: number; reasons: string[]; comparison?: string }[] = [];
   for (const peers of [active.filter(e => e.level === "risk"),
     active.filter(e => e.level === "caution" && requiresMaintenance(e)),
-    active.filter(e => e.scheduled && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
+    active.filter(e => e.scheduled && !e.deferred && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
     const comparable = peers.every(event => event.deadline !== undefined);
     // Decision (12/7): within an urgency group, order by the FR-04 risk score, which already includes part importance.
     const scored = peers.every(event => riskScore(event) !== undefined);

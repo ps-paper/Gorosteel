@@ -2033,6 +2033,11 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.ops-maintenance-summary {
+  display: grid;
+  gap: 2px;
+  white-space: nowrap;
+}
 .ops-source-link,
 .ops-text-link {
   display: inline-flex;
@@ -2129,7 +2134,7 @@
   color: #176b4b;
 }
 .ops-metrics.ops-component-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(146px, (100% - 24px) / 4)), 1fr));
 }
 .ops-component-metrics h2 {
   grid-column: 1 / -1;
@@ -2152,6 +2157,9 @@
 .ops-component-metric .ops-metric-label { font-size: 13px; }
 .ops-component-metric .ops-metric-value { margin-top: 0; }
 .ops-component-metric .ops-metric-detail { font-size: 11px; }
+.ops-component-metric .ops-metric-detail > span { display: block; }
+.ops-component-metric :is(.ops-metric-label, .ops-metric-detail, .ops-metric-note),
+.key-sensor-card { white-space: nowrap; }
 .ops-metric-note { display: block; margin-top: 2px; font-size: 11px; color: #92400e; }
 .component-trend-tabs {
   display: flex;
@@ -2247,7 +2255,7 @@
 .ops-component-metrics .ops-panel-footnote { grid-column: 1 / -1; padding-inline: 4px; }
 .key-sensor-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(160px, (100% - 24px) / 4)), 1fr));
   gap: 8px;
 }
 .key-sensor-card {
@@ -2277,22 +2285,27 @@
   color: inherit;
 }
 .key-sensor-card:hover { border-color: currentColor; }
-.key-sensor-heading, .key-sensor-reading {
+.key-sensor-heading {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 2px 6px;
+  justify-content: space-between;
+  gap: 4px;
 }
-.key-sensor-heading { justify-content: space-between; }
-.key-sensor-reading { align-items: baseline; }
+.key-sensor-reading {
+  display: grid;
+  grid-template-rows: auto 1lh;
+  gap: 2px;
+}
 .key-sensor-reading small {
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .key-sensor-title, .key-sensor-range { font-size: 12px; }
+.key-sensor-health { min-height: 2lh; font-size: 12px; }
+.key-sensor-health small { display: block; }
 .key-sensor-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.key-sensor-card > svg { width: 100%; max-height: 64px; }
+.key-sensor-card > svg { width: 100%; height: 44px; }
 .key-sensor-range { display: flex; justify-content: space-between; align-items: center; }
 .analysis-cycle-status {
   display: flex;
@@ -2435,7 +2448,6 @@
 }
 .component-trend-seek input { flex: 1 1 120px; min-width: 0; }
 @media (max-width: 600px) {
-  .ops-metrics.ops-component-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .component-indicator-grid { grid-template-columns: minmax(0, 1fr); }
 }
 .ops-metric.violet {

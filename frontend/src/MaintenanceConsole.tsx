@@ -7,7 +7,7 @@ import { observationHealth } from "./simulation-model-feed";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { InspectionHistory, MaintenanceReport } from "./MaintenanceReport";
 import { inspectionStatus } from "./inspection-report";
-import { classify, equipment, sampleSeries, sourceUrl, statusText } from "./monitoring";
+import { classify, equipment, sourceUrl, statusText } from "./monitoring";
 import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
@@ -138,14 +138,12 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
       {(showAlertLink || limit) && <Link className="sim-button maintenance-link" to={alertTarget(event.id)}>알림 열기</Link>}
       {!readOnly && !limit && <div className="sim-actions maintenance-actions">
         {showRigLink && <Link className="sim-button maintenance-link" to={alertRigPath(run, event)}>3D 모니터링</Link>}
-        {!event.scheduled && !event.deferred && !risk && <button className="sim-button" disabled={!canDeferMaintenance(run, event)}
+        {event.scheduled && canDeferMaintenance(run, event) && <button className="sim-button"
           onClick={() => { setTarget(event.id); dialog.current?.showModal(); }}>점검 보류</button>}
         <Link className="sim-button sim-primary maintenance-link" to={`/alerts?inspection=${encodeURIComponent(event.id)}`}
           onClick={() => controller.openInspection(run.id, event.id, rank)}>
           {verifying ? "복구 검증 보기" : failed ? "재점검 실행" : inspection ? "점검 계속하기" : "점검 실행"}
         </Link>
-        {!event.scheduled && !event.deferred && !risk && run.status === "MAINTENANCE_REQUIRED" && !canDeferMaintenance(run, event) &&
-          <p className="sim-muted">{failed || run.issue ? "복구 확인이 필요해 점검을 보류할 수 없습니다." : "현재 조건에서 미정비 운전 경로를 확인할 수 없습니다."}</p>}
       </div>}
     </article>;
   })}
@@ -324,16 +322,12 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
   const hasComparison = equipment.filter(item =>
     run.observations.some(frame => healthFor(frame, item.id) !== undefined)).length > 1;
   const tabs = [["primary", "주요 센서", true], ["related", "연관 센서", true], ["health", "건강 지수", hasHealth],
-    ["score", "이상 점수", hasScore], ["compare", "구성품 비교", hasComparison]] as const;
+    ["score", "이상 점수", hasScore], ["compare", "구성품별 건강지수", hasComparison]] as const;
   const tab = tabs.some(([key, , available]) => key === view && available) ? view : "primary";
   const options: readonly Indicator[] = componentIndicators[part][tab === "related" ? "related" : "primary"];
   const metric = selection && options.includes(selection) ? selection : options[0];
   const sensor = tab === "primary" || tab === "related";
   const sourceDetail = detailCycle === undefined ? live : run.observations[detailCycle - 1];
-  const seconds = sourceDetail && sampleSeries(sourceDetail.source);
-  const matchingSeries = seconds && seconds[metric.split("_")[0] as keyof typeof seconds];
-  const seriesLow = matchingSeries?.length ? Math.min(...matchingSeries) : 0;
-  const seriesHigh = matchingSeries?.length ? Math.max(...matchingSeries) : 0;
   const markers = run.events.filter(event => event.cycle >= start && event.cycle <= end && event.kind !== "retry" && (!event.part || event.part === part));
   const eventCycles = new Set(markers.map(event => event.cycle));
   const valueAt = (frame: Frame) => sensor ? sourceRow(frame.source)?.features[metric]
@@ -433,12 +427,6 @@ export function MaintenanceTrend({ run, part, referenceFor }: {
       {detailCycle !== undefined && <button className="sim-button" onClick={() => setHistory(undefined)}>현재 위치</button>}
       {sourceDetail && <small>{duration(sourceDetail.cycle * minutesPerCycle)} 경과</small>}
     </div>}
-    {sensor && end > 0 && <details className="sim-rules"><summary>선택 Cycle의 원본 60초 파형</summary>
-      {matchingSeries?.length ? <svg viewBox="0 0 610 125" className="replay-trend" role="img" aria-label="원본 60초 센서 추이">
-        <path d={linePath(matchingSeries, i => 24 + i * 560 / 59, v => 98 - (v - seriesLow) * 80 / (seriesHigh - seriesLow || 1))}
-          stroke="var(--blue-text)" fill="none" /><text x="24" y="120">0초</text><text x="584" y="120" textAnchor="end">60초</text>
-      </svg> : <p>이 원본 Cycle과 센서의 60초 상세 파형은 현재 재생 자료에 없습니다.</p>}
-    </details>}
     {!raw.length && <p className="sim-muted">이 지표의 관측값이 없습니다.</p>}
     <p className="sim-muted">{series.map(item => item.name).join(" · ")}{sensor && " · 녹색 띠는 안정 정상 표본 범위 · 점선은 정상 평균"}</p>
     {markers.length > 0 && <details className="sim-rules"><summary>이 구간의 운전 이벤트 ({markers.length})</summary>
