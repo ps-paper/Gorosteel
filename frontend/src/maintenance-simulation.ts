@@ -183,13 +183,13 @@ export function maintenanceDecision(reading: ModelReading | undefined, remaining
   const limits = part ? detailSpecs[part].limits : undefined;
   if (reading.reference?.predicted === "risk" || (limits && health !== undefined && health <= limits.f))
     return { ...blocked, decision: "상세 진단이 위험 상태 또는 F 경계를 나타내므로 조기점검" };
-  const base = operatingMinutes(maintenanceConfig.observationCycles);
+  const base = operatingMinutes(maintenanceConfig.safetyMarginCycles);
   const midpoint = limits ? (limits.p + limits.f) / 2 : undefined;
   const weakerEvidence = midpoint === undefined || health === undefined;
   const closeToFailure = !weakerEvidence && health < midpoint;
   const safetyMarginMinutes = base * (weakerEvidence || closeToFailure ? 2 : 1);
-  const safetyMarginReason = weakerEvidence ? `건강지수 또는 P-F 경계 미확보 · 확인 구간 2회(${units(safetyMarginMinutes / 1_440)}일)`
-    : `건강지수 ${units(health)} · P-F 중간값 ${units(midpoint)} ${closeToFailure ? "미만" : "이상"} · 확인 구간 ${closeToFailure ? 2 : 1}회(${units(safetyMarginMinutes / 1_440)}일)`;
+  const safetyMarginReason = weakerEvidence ? `건강지수 또는 P-F 경계 미확보 · 안전 여유 단위 2회(${units(safetyMarginMinutes / 1_440)}일)`
+    : `건강지수 ${units(health)} · P-F 중간값 ${units(midpoint)} ${closeToFailure ? "미만" : "이상"} · 안전 여유 단위 ${closeToFailure ? 2 : 1}회(${units(safetyMarginMinutes / 1_440)}일)`;
   const deadline = lower - safetyMarginMinutes;
   const margin = deadline - Math.max(0, remaining);
   const scheduled = margin > 0 && reading.continuedOperationAllowed === true;

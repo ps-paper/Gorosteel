@@ -50,8 +50,8 @@ test("정기점검 연계가 가능한 경보의 리포트에는 보류 근거�
   const run = advanceMaintenanceBatch(initial, 1, 1100, () => ({ valve: reading }));
   const report = newInspectionReport(run, run.alerts[0], 1, 1100);
   const saved = storeInspectionReport(run, report);
-  assert.equal(saved.inspectionReports[0].evidence.safetyMarginMinutes, 7200);
-  assert.equal(saved.inspectionReports[0].evidence.margin, 1560);
+  assert.equal(saved.inspectionReports[0].evidence.safetyMarginMinutes, 1440);
+  assert.equal(saved.inspectionReports[0].evidence.margin, 7320);
   assert.equal(report.draft.actionId, "scheduled");
   assert.match(report.draft.reason, /점검 보류 · 정기점검 연계/);
   assert.equal(submitInspection(saved, report.id, 1200, false), saved);

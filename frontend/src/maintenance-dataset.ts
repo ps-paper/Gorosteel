@@ -21,6 +21,11 @@ export const maintenanceConfig = {
   ],
   basePlaybackIntervalMs: 1000,
   observationCycles: 5,
+  // Safety margin unit for deferring to the next regular inspection (decision 12/8, option C): 1 day,
+  // doubled when evidence is weak or health is below the P-F midpoint. It used to be the 5-cycle
+  // observation window, which meant 1 hour under the old 12-minute cycle but 5 days after D13 (1 Cycle =
+  // 1 day); the RUL lower bound already subtracts the detection delay, so a 5~10 day margin double-counted.
+  safetyMarginCycles: 1,
   economicImportance: { cooler: 1, valve: 3, pump: 4, accumulator: 2 },
   policyVersion: "v8.0",
   baselineVersion: "all-normal-stable-min-max-v1",
