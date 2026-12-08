@@ -12,7 +12,7 @@ import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
 import { cycleIntervalMs, maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, partsWaitSummary, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, partsWaitSummary, partsWaitingNow, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import { sparePart } from "./spare-parts";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
@@ -280,10 +280,19 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
 }
 
 // D10: parts waits from regular inspections. Compare a prestocked run (stock-1) with one starting from zero stock.
+const stockScenarioText = (run: MaintenanceRun) => run.inspectionStockScenario === "stock-empty" ? "초기 재고 0" : "사전 확보 1세트";
+
 function PartsWaitLine({ run }: { run: MaintenanceRun }) {
   const summary = partsWaitSummary(run);
-  const stock = run.inspectionStockScenario === "stock-empty" ? "초기 재고 0" : "사전 확보 1세트";
-  return <p>예비품 {stock} · 부품 대기 {summary.count}건 · 누적 {summary.days}일 · 대기 중 위험 {summary.risk}건 ({summary.riskDays}일)</p>;
+  return <p>예비품 {stockScenarioText(run)} · 부품 대기 {summary.count}건 · 누적 {summary.days}일 · 대기 중 위험 {summary.risk}건 ({summary.riskDays}일)</p>;
+}
+
+// Shown while the run is going: which stock condition this run has and what is waiting for parts now.
+function PartsWaitStatus({ run }: { run: MaintenanceRun }) {
+  const now = partsWaitingNow(run);
+  const summary = partsWaitSummary(run);
+  return <p className="sim-muted">예비품 {stockScenarioText(run)} · 부품 대기 중 {now.length ? `${now.length}건 (${now.map(item =>
+    `${component(item.part).name} ${item.daysLeft}일 후 입고`).join(", ")})` : "없음"} · 누적 대기 {summary.count}건 {summary.days}일</p>;
 }
 
 function DeferralReport({ run }: { run: MaintenanceRun }) {
@@ -609,10 +618,11 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
             <button className={active.length && !previous ? "sim-button sim-primary" : "sim-button"}
               onClick={onAlerts}>알림 센터로 이동</button>
           </div>
+          <PartsWaitStatus run={run} />
           {active.length > 0 ? <ul className="simulation-condition-list">
             {active.map(alert => <li key={alert.id}>
               <strong>{component(alert.part).name}</strong>
-              <span className={`ops-status ${alert.level}`}><i aria-hidden="true" />{statusText[alert.level]}{alert.waitingParts && " · 부품 대기"}</span>
+              <span className={`ops-status ${alert.level}`}><i aria-hidden="true" />{statusText[alert.level]}{alert.waitingParts && ` · 부품 대기 (${Math.max(0, alert.waitingParts.arrivalCycle - cycle)}일 후 입고)`}</span>
             </li>)}
           </ul> : <p className="sim-muted">현재 활성 알림이 없습니다.</p>}
         </section>

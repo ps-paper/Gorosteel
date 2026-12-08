@@ -67,10 +67,13 @@ test("② 재고가 없으면 고치지 않고 발주·부품 대기, 입고 뒤
   const report = newInspectionReport(run, alert, 1, 1);
   assert.match(inspectionBlock(run, alert, report), /발주한 부품을 기다리는 중/);
   assert.equal(sim.partStock(run, "pump-repair-kit").usable, 0);
+  assert.deepEqual(sim.partsWaitingNow(run), [{ part: "pump", level: "caution", arrivalCycle: 19, daysLeft: 5 }]);
+  assert.equal(sim.partsWaitingNow(until(run, 17))[0].daysLeft, 2, "the countdown follows the run");
 
   run = until(run, 19);
   const arrived = active(run, "pump");
   assert.equal(arrived.waitingParts, undefined);
+  assert.deepEqual(sim.partsWaitingNow(run), [], "nothing waits once the parts arrived");
   assert.ok(run.events.some(event => event.kind === "parts-arrival" && event.cycle === 19));
   assert.equal(sim.partStock(run, "pump-repair-kit").usable, 2);
   assert.equal(sim.canRequestRepair(run, arrived), true);
