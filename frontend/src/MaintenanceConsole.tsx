@@ -606,7 +606,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
             <span>{state ? state === "normal" && repairCycle ? "정상 복구" : statusText[state] : observation ? "판정 대기" : "운전 대기"}</span>
             {observation && <span>{sensorName(metric)} · {formatIndicator(metric, sourceRow(observation.source)?.features[metric])}</span>}
             {ranked && <span>{ranked.event.cycle} Cycle 발생 · {ranked.rank}순위 · {ranked.event.deferred ? "작업자 점검 보류" : ranked.event.scheduled ? scheduledInspectionLabel : "즉시점검"}</span>}
-            {state === "normal" && repairCycle && <span>최근 점검 완료 {repairCycle} Cycle</span>}
+            {state === "normal" && repairCycle > 0 && <span>최근 점검 완료 {repairCycle} Cycle</span>}
           </button>;
         })}</div>
       </section>
