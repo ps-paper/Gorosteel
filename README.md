@@ -130,6 +130,15 @@ python -m ml.pipeline --blocks 5
 - PR마다 CI가 Python 3.10에서 백엔드 시험, 파이프라인 게이트 시험, 프론트 시험·타입 검사·빌드를 돌립니다.
 - `/api/health`의 `handoff.matchesFeed`가 `true`면 배포된 인계 모델과 화면 결과 파일이 같은 모델 버전입니다.
 
+## 운영: 로그·응답 시간 (WBS 6.2·5.2, 12/8)
+
+자세한 내용은 `문서/04_설계/고로쇠_시스템운영가이드_v1.0.pdf`.
+
+- 백엔드는 모든 `/api` 요청을 한 줄씩 남깁니다(NFR-10): `시각 수준 app.request GET /api/... -> 상태 (처리 ms)`. 4xx는 WARNING, 5xx·예외는 ERROR.
+- 보기: `docker compose logs -f backend` · 오류만: `docker compose logs backend | grep -E "WARNING|ERROR"`
+- 설정(`backend/.env`): `LOG_LEVEL`(기본 INFO), `LOG_FILE`(지정 시 파일에도 저장, 5 MB마다 새 파일·3개 보관). 예시는 `backend/env.example`.
+- 응답 헤더 `X-Process-Time-Ms`에 서버 처리 시간이 들어갑니다. 응답 시간 측정(NFR-01, 2초 이내): `python backend/scripts/measure_response.py --base http://127.0.0.1:8000`
+
 ---
 
 ## 2. 데이터: UCI Condition Monitoring of Hydraulic Systems

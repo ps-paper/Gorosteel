@@ -14,11 +14,13 @@ from fastapi.responses import FileResponse
 
 from app.config import CORS_ORIGINS, FRONTEND_DIST
 from app.db import initialize_maintenance_db
+from app.request_log import RequestLogMiddleware, configure_logging
 from app.routers import components, cycles, diagnoses, maintenance, reports, rigs, scenarios
 from app.services.cycle_store import FeatureImportError, import_d8_features
 from app.services.handoff_info import handoff_summary
 from app.services.model_feed import ModelFeedUnavailable, model_feed_json, model_version
 
+configure_logging()  # NFR-10: LOG_LEVEL·LOG_FILE 환경 변수 (app/request_log.py)
 logger = logging.getLogger(__name__)
 
 
@@ -47,6 +49,8 @@ app.add_middleware(
 )
 # 모델 피드가 11.5 MB라 압축 없이는 화면의 5초 요청 제한 안에 못 받는 경우가 있다 (gzip 시 약 0.8 MB).
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+# 요청·오류 로그와 X-Process-Time-Ms (NFR-10·NFR-01). 마지막에 추가해야 가장 바깥에서 압축까지 포함해 잰다.
+app.add_middleware(RequestLogMiddleware)
 
 app.include_router(components.router, prefix="/api")
 app.include_router(cycles.router, prefix="/api")
