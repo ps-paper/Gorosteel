@@ -1,0 +1,107 @@
+{
+  "feedVersion": "model-lda-hi-v2-block5-rul-v2",
+  "totalCycles": 2205,
+  "stableCycles": 1449,
+  "labelCases": {
+    "valve_observe_only": {
+      "count": 10,
+      "sourceCycles": [
+        1778,
+        1779,
+        1780,
+        1781,
+        1782,
+        1783,
+        1784,
+        1785,
+        1786,
+        1787
+      ]
+    },
+    "acc_observe_only": {
+      "count": 10,
+      "sourceCycles": [
+        1921,
+        1922,
+        1923,
+        1924,
+        1925,
+        1926,
+        1927,
+        1928,
+        1929,
+        1930
+      ]
+    },
+    "pump_risk_only": {
+      "count": 10,
+      "sourceCycles": [
+        1706,
+        1707,
+        1708,
+        1709,
+        1710,
+        1711,
+        1712,
+        1713,
+        1714,
+        1715
+      ]
+    },
+    "pump_risk_with_other_abnormal": {
+      "count": 470,
+      "otherAbnormalCountDistribution": {
+        "0": 10,
+        "1": 80,
+        "2": 210,
+        "3": 180
+      }
+    }
+  },
+  "screenCases": {
+    "valve_observe_only": {
+      "count": 20,
+      "sourceCycles": [
+        1778,
+        1779,
+        1780,
+        1781,
+        1782,
+        1783,
+        1784,
+        1785,
+        1786,
+        1787,
+        1911,
+        1912,
+        1913,
+        1914,
+        1915,
+        1916,
+        1917,
+        1918,
+        1919,
+        1920
+      ]
+    },
+    "accumulator_observe_only": {
+      "count": 0,
+      "sourceCycles": []
+    },
+    "pump_risk_only": {
+      "count": 10,
+      "sourceCycles": [
+        1839,
+        1840,
+        1841,
+        1842,
+        1843,
+        1844,
+        1845,
+        1846,
+        1847,
+        1848
+      ]
+    }
+  }
+}

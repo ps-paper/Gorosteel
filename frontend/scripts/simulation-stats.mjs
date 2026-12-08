@@ -25,6 +25,13 @@ const stats = { completed: 0, notCompleted: [], errors: [], alertsPerRun: [], ze
   risk: { cooler: 0, valve: 0, pump: 0, accumulator: 0 }, caution: { cooler: 0, valve: 0, pump: 0, accumulator: 0 },
   runsWithRisk: 0, waits: 0, waitDays: 0, waitRisk: 0, waitRiskDays: 0, keptObserve: 0, inspectionFailedEvents: 0,
   manualRepairs: 0, manualOrders: 0, retries: 0, byScenario: {}, violations: [] };
+stats.alertTotal = 0;
+stats.heldAccObservations = 0;
+stats.runsWithHeldAcc = 0;
+stats.pumpPhysicalRiskObservations = 0;
+stats.runsWithPumpPhysicalRisk = 0;
+stats.pumpWaits = 0;
+stats.pumpWaitRisk = 0;
 const retries = {};
 const violation = (seed, message) => stats.violations.length < 30 && stats.violations.push(`seed ${seed}: ${message}`);
 
@@ -120,7 +127,17 @@ for (let seed = 1; seed <= runs; seed++) {
     }
     if (run.status === "COMPLETED") stats.completed++; else stats.notCompleted.push(`${seed}:${run.status}:${run.observations.length}`);
     const alertCount = run.alerts.length;
+    stats.alertTotal += alertCount;
     stats.alertsPerRun.push(alertCount);
+    const heldAcc = run.observations.filter(o => o.models?.accumulator?.held).length;
+    stats.heldAccObservations += heldAcc;
+    if (heldAcc) stats.runsWithHeldAcc++;
+    const pumpRisk = run.observations.filter(o => sourceRow(o.source)?.labels[2] === 2).length;
+    stats.pumpPhysicalRiskObservations += pumpRisk;
+    if (pumpRisk) stats.runsWithPumpPhysicalRisk++;
+    const pumpWaits = run.partWaits?.filter(w => w.part === "pump") ?? [];
+    stats.pumpWaits += pumpWaits.length;
+    stats.pumpWaitRisk += pumpWaits.filter(w => w.riskAt !== undefined).length;
     if (!alertCount) stats.zeroAlert++;
     let anyRisk = false;
     for (const event of run.events) {
@@ -148,4 +165,8 @@ console.log(JSON.stringify({ engine: isNew ? "new" : "base(#46)", policy, runs, 
   alertsPerRun: dist, zeroAlertPct: +(100 * stats.zeroAlert / runs).toFixed(1), runsWithRiskPct: +(100 * stats.runsWithRisk / runs).toFixed(1),
   cautionEvents: stats.caution, riskEvents: stats.risk, inspectionFailedEvents: stats.inspectionFailedEvents,
   keptObserve: stats.keptObserve, waits: stats.waits, waitDays: stats.waitDays, waitRisk: stats.waitRisk, waitRiskDays: stats.waitRiskDays,
-  manualRepairs: stats.manualRepairs, manualOrders: stats.manualOrders, retries: stats.retries, byScenario: stats.byScenario, violations: stats.violations }, null, 1));
+  manualRepairs: stats.manualRepairs, manualOrders: stats.manualOrders, retries: stats.retries, byScenario: stats.byScenario,
+  alertTotal: stats.alertTotal, heldAccObservations: stats.heldAccObservations, runsWithHeldAcc: stats.runsWithHeldAcc,
+  pumpPhysicalRiskObservations: stats.pumpPhysicalRiskObservations,
+  runsWithPumpPhysicalRisk: stats.runsWithPumpPhysicalRisk, pumpWaits: stats.pumpWaits,
+  pumpWaitRisk: stats.pumpWaitRisk, violations: stats.violations }, null, 1));
