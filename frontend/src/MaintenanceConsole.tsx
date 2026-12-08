@@ -12,7 +12,8 @@ import type { ComponentId, Severity } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
 import { cycleIntervalMs, maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, maintenanceStatus, partsWaitSummary, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { sparePart } from "./spare-parts";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
 import { rigId } from "./uci-mapping";
@@ -73,11 +74,14 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
     const observedRul = snapshot.frame?.models[event.part]?.rulLowerMinutes;
     const failed = run.repairs.filter(repair => repair.alertId === event.id).at(-1);
     const risk = event.level === "risk";
-    const action = risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
+    const waiting = event.waitingParts;
+    const waitDays = waiting ? Math.max(0, waiting.arrivalCycle - run.observations.length) : 0;
+    const action = waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
     const remaining = Math.max(0, run.nextInspection - run.observations.length);
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
-    const reason = risk ? "위험 상태가 확인되어 긴급점검이 필요합니다."
+    const reason = waiting ? `정기점검에서 ${waiting.partIds.map(id => sparePart(id)?.name ?? id).join(", ")} 재고가 없어 발주했습니다. ${waitDays}일 후 입고되면 정비할 수 있습니다.${risk ? " 입고 전까지 위험 상태로 대기합니다." : ""}`
+      : risk ? "위험 상태가 확인되어 긴급점검이 필요합니다."
       : event.deferred ? run.status === "RUNNING" ? "미정비 상태로 가상 운전 중입니다." : `이상 지속 · ${statusLabels[run.status]}`
       : event.scheduled ? "검증된 잔여 수명과 정비 여유가 운전 유지 조건을 충족합니다."
       : event.margin === undefined ? "검증된 잔여 수명 예측값이 없어 조기점검이 필요합니다."
@@ -111,7 +115,7 @@ export function MaintenanceQueue({ controller, run = controller.current, limit, 
           <p className="sim-muted">{source} · 원본 Cycle {row ? row.id + 1 : "—"} · 가상 Cycle {snapshot.cycle}</p>
           <ModelEvidenceCharts reference={reference} />
           <PfEvidence part={event.part} sourceCycle={snapshot.source + 1} reading={snapshot.frame?.models[event.part]} />
-          <p className="sim-muted">정상 참고 범위는 전 구성품 정상·Stable Flag 0인 원본 표본의 센서별 최솟값과 최댓값입니다.</p>
+          <p className="sim-muted">정상 참고 범위는 이 구성품이 정상인 Stable Flag 0 원본 표본의 센서별 5~95% 구간입니다.</p>
           <div className="ops-table-wrap"><table className="ops-table maintenance-sensor-table">
             <thead><tr><th>센서</th><th>현재값</th><th>정상 평균</th><th>정상 범위</th><th>변화량</th><th>변화율</th><th>Z-score</th><th>표본 수</th></tr></thead>
             <tbody>{metrics.map(({ metric, value, stats, delta, change, z, outside }) => <tr key={metric}>
@@ -273,6 +277,13 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
         <li key={`${current.id}:${index}`}>{event.cycle > 0 && `가상 Cycle ${event.cycle} · `}{event.message}</li>)}</ol>
     </details>}
   </div>;
+}
+
+// D10: parts waits from regular inspections. Compare a prestocked run (stock-1) with one starting from zero stock.
+function PartsWaitLine({ run }: { run: MaintenanceRun }) {
+  const summary = partsWaitSummary(run);
+  const stock = run.inspectionStockScenario === "stock-empty" ? "초기 재고 0" : "사전 확보 1세트";
+  return <p>예비품 {stock} · 부품 대기 {summary.count}건 · 누적 {summary.days}일 · 대기 중 위험 {summary.risk}건 ({summary.riskDays}일)</p>;
 }
 
 function DeferralReport({ run }: { run: MaintenanceRun }) {
@@ -601,7 +612,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
           {active.length > 0 ? <ul className="simulation-condition-list">
             {active.map(alert => <li key={alert.id}>
               <strong>{component(alert.part).name}</strong>
-              <span className={`ops-status ${alert.level}`}><i aria-hidden="true" />{statusText[alert.level]}</span>
+              <span className={`ops-status ${alert.level}`}><i aria-hidden="true" />{statusText[alert.level]}{alert.waitingParts && " · 부품 대기"}</span>
             </li>)}
           </ul> : <p className="sim-muted">현재 활성 알림이 없습니다.</p>}
         </section>
@@ -618,6 +629,7 @@ export default function MaintenanceConsole({ controller, onAlerts }: {
         <p>운전 {duration(operatingMinutes(cycle))} · 순수 재생 {number(run.pureMs / 1000)}초 · 점검 대기 {number(run.waitingMs / 1000)}초</p>
         <p>열화 {run.episodes.filter(event => (event.observation ?? event.caution) <= cycle).length}건 · 경보 {run.alerts.length}건 · 승격 {run.alerts.filter(event => event.escalatedAt !== undefined).length}건</p>
         <p>정기점검 시작 {run.events.filter(event => event.kind === "regular").length}회 · 자동 점검 완료 {run.automaticInspection?.after ? 4 : 0}개 · 자동 처리 {number((run.automaticInspection?.processingMs ?? 0) / 1000)}초 · 복구 {run.repairs.filter(repair => repair.result === "confirmed").length}건</p>
+        <PartsWaitLine run={run} />
         <p>정기점검 연계 {run.events.filter(event => event.kind === "scheduled").length}건 · 즉시 예방점검 {run.alerts.filter(event => event.level === "caution" && event.scheduled === false && event.origin !== "regular").length}건</p>
         <p>다음 정기점검 · {run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점 · 모델 {run.modelVersion ?? "미연동"} · 정책 {run.policyVersion ?? "이전 버전"}</p>
         {run.modelVersion && <p>실험상 주의에 도달했으나 해당 열화의 모델 경보 기록이 없는 구성품 · {

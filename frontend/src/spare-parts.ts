@@ -8,6 +8,8 @@ export const defaultStockScenario = "stock-1";
 export const emptyStockScenario = "stock-empty";
 export type StockScenario = "stock-0" | "prestock-1" | typeof defaultStockScenario | typeof emptyStockScenario;
 export type PartRequirement = { partId: string; qty: number; when?: string };
+export type PartOrder = { id: string; partId: string; name: string; qty: number; unit: string;
+  costKrw?: number; at: number; arrivalCycle: number };
 export const sparePart = (id: string) => data.parts.find(part => part.partId === id);
 
 export function partInScenario(part: SparePart, scenario: string, used = 0, received = 0) {
