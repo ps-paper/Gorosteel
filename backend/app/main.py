@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 
 from app.config import CORS_ORIGINS, FRONTEND_DIST
 from app.db import initialize_maintenance_db
-from app.routers import components, cycles, diagnoses, maintenance, rigs
+from app.routers import components, cycles, diagnoses, maintenance, reports, rigs, scenarios
 from app.services.cycle_store import FeatureImportError, import_d8_features
 from app.services.model_feed import ModelFeedUnavailable, model_feed_json, model_version
 
@@ -52,6 +52,8 @@ app.include_router(cycles.router, prefix="/api")
 app.include_router(diagnoses.router, prefix="/api")
 app.include_router(maintenance.router, prefix="/api")
 app.include_router(rigs.router, prefix="/api")
+app.include_router(scenarios.router, prefix="/api")
+app.include_router(reports.router, prefix="/api")
 
 
 @app.get("/api/health")

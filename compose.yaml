@@ -10,6 +10,9 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    env_file:                                           # 2주 리포트 메일 설정 (backend/env.example 참고). 파일이 없어도 실행됨
+      - path: ./backend/.env
+        required: false
     volumes:
       - ./data/processed:/workspace/data/processed:ro   # UCI 사이클 CSV (D8 새 CSV로 교체 예정)
       - ./ml/models:/workspace/ml/models:ro             # 모델 파일: 이미지 재빌드 없이 교체

@@ -20,6 +20,11 @@ React가 발표 노트북의 FastAPI에 요청하는 주소와 JSON 형식을 �
 | `PUT /api/maintenance-runs/{id}` | 정비 실행 기록 전체 갱신 | 구현됨 |
 | `DELETE /api/maintenance-runs/{id}` | 정비 실행 기록과 메모 삭제 | 구현됨 |
 | `POST /api/maintenance-runs/{id}/notes` | 정비 메모 추가 | 구현됨 |
+| `GET /api/scenarios` | 열화 시나리오 목록 (FR-23, DR-08) | 구현됨 (12/8, WBS 4.2.5) |
+| `GET /api/scenarios/{id}/rul?step=t` | 시나리오 t 시점까지 건강 지수·P 탐지·RUL·점검 간격 (FR-21·24·25) | 구현됨 (12/8) |
+| `GET /api/reports/preview` | 지금 기준 2주 점검 리포트 (FR-26·27·29) | 구현됨 (12/8, WBS 4.2.7) |
+| `POST /api/reports/send` | 리포트 메일 발송·이력 저장 (FR-28) | 구현됨 (12/8): 메일 설정 필요 |
+| `GET /api/reports` | 리포트 발송 이력 (FR-30, DR-10) | 구현됨 (12/8) |
 
 Compose에서는 `VITE_API_BASE_URL=/api`, `VITE_SIMULATION_MODEL_ARTIFACT_URL=/api/rigs/HYD-01/model-feed`를 사용한다. 프론트 코드는 첫 값을 `/api/maintenance-runs` 요청의 기준으로, 둘째 값을 모델 결과 조회 주소로 사용한다. Docker 없이 각각 실행할 때만 `http://localhost:8000` 직접 호출 설정을 쓴다. 실제 화면 동작은 프론트·백엔드를 함께 실행해서 확인해야 한다.
 
@@ -191,9 +196,50 @@ GET /api/diagnoses?component=pump&run_id=...&since=...&until=...&from_cycle=1&to
 
 프론트가 가상 운전을 저장할 때(`POST`·`PUT /api/maintenance-runs`) 서버가 `observations`를 사이클 × 부품 한 행으로 펼쳐 SQLite `diagnoses` 테이블에 저장한다. 모든 조건은 선택이며 `limit`은 1~5000(기본 500), 최근 저장 순이다. 응답 항목: `runId`, `cycle`(가상 일), `component`, `sourceCycle`, `modelVersion`, `predicted`, `label`, `probabilities`, `health`, `riskScore`, `rank`, `rulCycles`, `rulLowerCycles`, `held`, `recordedAt`. 되감기로 사이클이 줄면 그 뒤 행은 지워지고, 정비 실행을 지우면 함께 지워진다.
 
+## 열화 시나리오와 RUL (FR-21·23·24·25, 12/8 구현)
+
+```http
+GET /api/scenarios?component=valve
+GET /api/scenarios/valve-0/rul?step=30
+```
+
+시나리오 하나 = `ml/models/pf-curves.json`의 궤적 하나다(펌프 12, 밸브 36, 축압기 3). 냉각기는 궤적이 1개라 검증할 수 없어 없다(FR-24). 목록 항목: `id`(`부품-궤적번호`), `component`, `name`, `trajectory`, `length`, `sourceCycleStart`, `sourceCycleEnd`, `timeDirection`(`reverse` = 시간 역순 의사 궤적, `forward` = 실제 시간), `pseudoTrajectory`, `label`, `validated`.
+
+`step`은 시나리오 시작부터 지난 사이클 수(0부터, 1 Cycle = 가상 1일)다. 응답은 목록 항목에 더해 `sourceCycle`, `health`(0~t의 예측 건강 지수 5사이클 이동 중앙값), `healthTrue`(실험 라벨 기반, 비교용), `pThreshold`, `fThreshold`, `pfMeanCycles`, `detected`, `detectedStep`, `rulCycles`, `rulText`, `inspectionIntervalCycles`(P-F ÷ 2), `inspectionIntervalText`, `shortenInspection`(P-F ÷ 2 < 14일), `holdReason`, `note`.
+
+- P 탐지 = 이동 중앙값이 P 경계 아래로 5사이클 연속인 첫 시점. RUL = 평균 P-F 간격(그 궤적을 뺀 나머지 궤적 평균) − (t − P 탐지), 0 미만은 0. P 탐지 전에는 `rulCycles: null`, `rulText: "P-F 간격(N일) 이상 남음 · P 탐지 전"`.
+- 계산은 `soa/04_rul_pf.py`와 같고, 51개 시나리오의 모든 step에서 파일의 `rulPred`·`detected`와 일치한다(`backend/tests/test_scenarios.py`).
+- 축압기는 `rulCycles: null`, `holdReason`에 검증 기준 미달 안내(곡선은 참고용).
+
+| 오류 | 조건 |
+| --- | --- |
+| `404` | 없는 시나리오 ID |
+| `422` | `step`이 0 미만이거나 시나리오 길이 이상 |
+| `503` | P-F 곡선 파일이 없거나 형식이 틀림 |
+
+## 2주 점검 리포트 (FR-26~30, 12/8 구현)
+
+```http
+GET  /api/reports/preview?run_id=...      # run_id 생략 시 1 Cycle = 1일 기준으로 저장된 가장 최근 가상 운전
+POST /api/reports/send   {"runId": "..."} # 본문 생략 가능
+GET  /api/reports?limit=50
+```
+
+리포트 값은 프론트가 저장한 가상 운전 기록의 **마지막 관측 사이클 값을 그대로** 쓴다(대시보드와 같은 값, FR-26). 판단 근거 상위 3개만 같은 원본 사이클의 결과 파일 LDA 기여도에서 가져온다.
+
+미리보기 응답: `runId`, `generatedAt`, `cycle`(가상 일), `nextInspection`, `daysLeft`, `inspectionIntervalCycles`(14), `sourceCycle`, `modelVersion`, `policyVersion`, `orderRule`, `disclaimer`, `dayNote`, `components[]`. 부품 항목: `reportRank`(리포트 순서), `dashboardRank`(화면 순위), `component`, `name`, `state`, `stateText`, `label`, `labelSeverity`, `health`, `riskScore`, `rulCycles`, `rulLowerCycles`, `rulText`, `failsBeforeInspection`("점검 전 고장 가능"), `shortenInspection`("주기 단축 권장"), `held`, `lowConfidence`, `evidence[]`(`sensor`, `value`), `link`(부품 상세 `/equipment/{부품}`).
+
+- 순서(FR-27): `failsBeforeInspection`(RUL ≤ `daysLeft`)인 부품 먼저, 나머지는 위험 점수 순. 보류 중인 축압기는 위험 점수 0이라 맨 뒤(D12).
+- 잔여 수명 문구: 이상 부품 `"N일"`, 정상 펌프·밸브 `"P-F 간격(N일) 이상 남음"`, 냉각기 `"검증 불가 (궤적 1개 …)"`, 축압기 `"검증 불가 (신뢰도 낮음·참고)"`, 보류 `"보류 (냉각기 위험 예측, 냉각기 먼저 점검)"`.
+- 화면 하단 문구는 `disclaimer`, `dayNote`를 그대로 쓴다(FR-19, D13).
+
+발송: 수신자는 백엔드 환경 변수 `GOROSTEEL_REPORT_TO`의 팀원 주소만 쓰고 요청 본문으로 받지 않는다. 메일 설정은 `backend/env.example`을 `backend/.env`로 복사해 채운다(Compose가 자동으로 읽음, NFR-11). 성공 `200 {"id", "success": true, "detail", "recipients", "sentAt", "report"}`, 실패 `502 {"detail": "메일 설정이 없습니다 …" 또는 "메일 발송 실패: …"}`. 성공·실패 모두 이력에 남는다. 이력 항목: `id`, `sentAt`, `runId`, `cycle`, `nextInspection`, `trigger`(`manual`·`auto`), `recipients`(앞 두 글자만 보이게 가린 주소), `success`(`null` = 자동 발송 진행 중), `detail`.
+
+자동 발송(FR-28): `GOROSTEEL_REPORT_AUTO_DAYS=N`이면 정비 기록이 저장될 때 다음 점검 N일 전부터 점검 전까지, 실행·점검 회차마다 한 번 보낸다. 비우면 "지금 발송"만 동작한다. 미리보기 `404`: 저장된 가상 운전 또는 관측이 없을 때, 또는 지정한 기록이 12분 = 1 Cycle 시절(v7 이전) 기록일 때.
+
 ## 아직 구현하지 않은 초안
 
-`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열), `GET /api/reports/fortnightly`(2주 리포트)는 현재 FastAPI에 없다. 잔여 수명과 P-F는 위 `model-feed`·`pf-curves`로 제공한다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
+`GET /api/cycles`(사이클 목록), `GET /api/cycles/{cycle}/sensors`(센서 시계열)는 현재 FastAPI에 없다. 잔여 수명과 P-F는 위 `model-feed`·`pf-curves`로 제공한다. 모델 기반 점수·RUL·P-F는 분석팀의 산출 기준과 결과물이 정해진 뒤 명세하고 구현해야 한다.
 
 ## D8 다음 작업: 진단·우선순위·이력 API 합의 초안 (2026-12-07)
 
