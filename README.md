@@ -72,7 +72,8 @@ uvicorn app.main:app --reload          # http://localhost:8000/docs 에서 API �
 # 2) 프론트엔드 (터미널 2)
 cd frontend
 npm install
-npm run dev                            # http://localhost:5173
+cp .env.example .env.local             # 처음 한 번, 기존 설정이 없을 때
+npm run dev                            # http://localhost:8443
 
 # 3) 분석·학습
 pip install -r ml/requirements.txt

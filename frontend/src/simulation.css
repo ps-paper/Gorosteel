@@ -104,16 +104,16 @@
 .dashboard-operation-alert {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  padding: 10px;
 }
 .dashboard-operation-alert .ops-panel-heading {
   margin-bottom: 2px;
 }
 .dashboard-operation-alert h2 { font-size: 16px; font-weight: 700; }
 .dashboard-alert-list {
-  --dashboard-alert-row-size: 38px;
-  --dashboard-alert-gap: 6px;
-  min-height: 118px;
+  --dashboard-alert-row-size: 34px;
+  --dashboard-alert-gap: 5px;
   max-height: calc(3 * var(--dashboard-alert-row-size) + 2 * var(--dashboard-alert-gap));
   overflow-y: auto;
   scrollbar-gutter: stable;
@@ -860,6 +860,55 @@
 .inspection-summary-values dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 .inspection-table td { text-align: right; font-variant-numeric: tabular-nums; }
 .inspection-table th small { display: block; }
+.field-inspection-table {
+  min-width: 580px;
+  margin-top: 8px;
+}
+.field-inspection-item { width: 27%; }
+.field-inspection-result { width: 14%; }
+.field-inspection-table :is(th, td) {
+  padding: 7px 10px;
+  border-bottom: 1px solid #e8edf2;
+}
+.field-inspection-table tbody th {
+  border-radius: 0;
+  background: transparent;
+  white-space: normal;
+}
+.field-inspection-table th small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.field-inspection-sensors td {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.field-inspection-table .field-inspection-group :is(th, td) {
+  border-top: 1px solid #d9e3ed;
+  background: #f1f5fa;
+  color: #3e526b;
+  font-size: 11px;
+  font-weight: 650;
+}
+.field-inspection-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #475569;
+  background: #eef2f6;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.field-inspection-badge.normal {
+  color: #176b4b;
+  background: #e7f5ed;
+}
+.field-inspection-badge.abnormal {
+  color: #854d13;
+  background: #fff1d6;
+}
 .inspection-footer, .inspection-record { margin-top: 16px; }
 .inspection-brief { display: grid; gap: 16px; }
 .inspection-brief h3 { margin: 0 0 5px; font-size: 1rem; font-weight: 650; }
@@ -941,13 +990,11 @@
 
 /* 표: 숫자 열은 제목도 오른쪽 정렬, 첫 열 회색 배경 제거 */
 .inspection-table thead th:not(:first-child) { text-align: right; }
-.inspection-table tbody th, .inspection-checks tbody th { background: none; border-radius: 0; border-bottom: 1px solid #e8edf2; color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; }
-.inspection-table tbody tr:last-child th, .inspection-checks tbody tr:last-child th { border-bottom: 0; }
+.inspection-table tbody th { background: none; border-radius: 0; border-bottom: 1px solid #e8edf2; color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; }
+.inspection-table tbody tr:last-child th { border-bottom: 0; }
 .inspection-table th small { margin-top: 2px; color: var(--muted); font-weight: 400; }
 .inspection-table td small { font-size: 11px; }
 .inspection-table tr[data-selected] :is(th, td) { background: #f6f9ff; }
-.inspection-checks td { line-height: 1.5; }
-.inspection-checks tr[data-result="abnormal"] td:nth-child(2) { color: #8d4d08; font-weight: 700; }
 .inspection-parts td { vertical-align: top; }
 .inspection-parts tr[data-short] th { box-shadow: inset 3px 0 0 var(--red); padding-left: 12px; }
 .inspection-flag[data-tone="risk"] { background: var(--red-soft); color: #a42e36; }

@@ -1,8 +1,9 @@
 import { useMemo } from "react";
+import type { CSSProperties } from "react";
 import { Icon } from "./Icons";
 import { Link } from "react-router";
 import { formatIndicator, indicators, linePath, representativeIndicators } from "./component-sensors";
-import { recentRange } from "./sensor-statistics";
+import { recentCycleCount, recentRange } from "./sensor-statistics";
 import { maintenanceConfig, sensorBaselines, sourceRow } from "./maintenance-dataset";
 import type { Observation } from "./maintenance-simulation";
 import { equipment, getComponents, statusText } from "./monitoring";
@@ -71,6 +72,12 @@ function KeySensorCard({ item, observation, history, health, retrospective, sele
   const high = Math.max(...observed);
   const x = (index: number) => 5 + index / Math.max(1, values.length - 1) * 170;
   const y = (value: number) => high === low ? 20 : 34 - (value - low) / (high - low) * 28;
+  const lastIndex = values.length - 1;
+  // Repeat the endpoint so the path can interpolate while the initial window fills.
+  const pathValues = current !== undefined && observed.length === values.length
+    ? Array.from({ length: recentCycleCount }, (_, index) => values[index] ?? current)
+    : values;
+  const trendPath = linePath(pathValues, index => x(Math.min(index, lastIndex)), y);
   const label = item.id === "pump" ? "효율 계수" : indicators[indicator].name;
   return (
     <button
@@ -92,8 +99,9 @@ function KeySensorCard({ item, observation, history, health, retrospective, sele
         {health !== undefined && <>건강지수 {health.toFixed(2)} / 1.00{retrospective && <small>사후 산출</small>}</>}
       </span>
       <svg viewBox="0 0 180 40" role="img" aria-label={`Cycle ${start}–${end} 추이`}>
-        <path d={linePath(values, x, y)} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-        {current !== undefined && Number.isFinite(current) && <circle cx={x(values.length - 1)} cy={y(current)} r="2.8" fill="currentColor" />}
+        <path d={trendPath} style={trendPath.trim() ? { "--sensor-trend-path": `path("${trendPath}")` } as CSSProperties : undefined}
+          fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        {current !== undefined && Number.isFinite(current) && <circle style={{ cx: x(lastIndex), cy: y(current) }} r="2.8" fill="currentColor" />}
       </svg>
     </button>
   );
@@ -106,7 +114,6 @@ export function DashboardOverview({
   onPartSelect,
   onTrendComponent,
   onDetail,
-  onExpand3D,
 }: {
   rig?: RigData;
   maintenance: MaintenanceController;
@@ -114,7 +121,6 @@ export function DashboardOverview({
   onPartSelect: (id: ComponentId) => void;
   onTrendComponent: (id: ComponentId) => void;
   onDetail: (id: ComponentId) => void;
-  onExpand3D: () => void;
 }) {
   const run = maintenance.dashboardRun;
   const showingHistory = Boolean(run && run.id !== maintenance.current?.id);
@@ -127,7 +133,6 @@ export function DashboardOverview({
   const activeSample = activeRun && currentObservation(activeRun);
   const pumpReference = selectedRig && activeRun && activeSample?.source === selectedRig.sourceCycleId
     ? maintenance.referenceFor(activeRun, activeSample.source, "pump", activeSample.models.pump?.reference) : undefined;
-  const selectedPartMeta = equipment.find((item) => item.id === trendComponent);
 
   return (
     <div className="page-content home-content ops-overview">
@@ -157,7 +162,6 @@ export function DashboardOverview({
               activePart={trendComponent}
               onPartSelect={onPartSelect}
               onPartDetail={onDetail}
-              onExpand3D={onExpand3D}
             />
           </FactorySuspense>
         </div>
@@ -166,7 +170,6 @@ export function DashboardOverview({
           <section className="panel ops-panel ops-component-panel" aria-labelledby="ops-component-title">
             <div className="ops-panel-heading">
               <h2 id="ops-component-title">구성품별 상태 모니터링</h2>
-              <span className="ops-component-selection">3D 선택: {selectedPartMeta?.name ?? "냉각기"}</span>
             </div>
             <div className="ops-component-grid">
               {selectedRig ? selectedRig.components.map((item) => {

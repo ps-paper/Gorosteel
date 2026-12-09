@@ -51,6 +51,54 @@ function orderBreakdown(item: Estimate["parts"][number]) {
   return `발주 ${item.orderQty}${unit}`;
 }
 
+function FieldInspectionEvidence({ part, sourceId, checklist, checks }: {
+  part: InspectionReport["part"];
+  sourceId: number;
+  checklist: ReturnType<typeof inspectionOptions>["checklist"];
+  checks: InspectionDraft["checks"];
+}) {
+  const source = sourceRow(sourceId);
+  const items = checklist.map(check => ({
+    check,
+    metric: componentIndicators[part].primary.find(id => check.id === `sensor-${id}`),
+  }));
+  return <>
+    <p className="sim-muted">경보 시점 측정값을 정상 표본의 평균 및 5~95백분위 범위와 비교합니다.</p>
+    <div className="ops-table-wrap"><table className="ops-table field-inspection-table" aria-label="항목별 점검 근거">
+      <colgroup><col className="field-inspection-item" /><col /><col /><col /><col className="field-inspection-result" /></colgroup>
+      <thead><tr><th scope="col">점검 항목</th><th scope="col">현재 측정값</th><th scope="col">정상 기준</th>
+        <th scope="col">정상 대비</th><th scope="col">결과</th></tr></thead>
+      <tbody className="field-inspection-sensors">{items.map(({ check, metric }) => {
+        if (!metric) return null;
+        const result = checks[check.id]?.result ?? "unknown";
+        const current = source?.features[metric];
+        const baseline = partSensorBaselines[part][metric];
+        const { name, unit, decimals } = indicators[metric];
+        const delta = baseline && current !== undefined && Number.isFinite(current) ? current - baseline.mean : undefined;
+        const difference = delta === undefined ? "미산출" : Number(delta.toFixed(decimals)) === 0 ? "변화 없음" :
+          `${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(decimals)} ${unit === "%" ? "%p" : unit}`;
+        const label = result === "unknown" ? checkLabels[result] : result === "normal" ? "범위 내" : "범위 이탈";
+        return <tr key={check.id}><th scope="row">{name}<small>{metric}</small></th>
+          <td>{formatIndicator(metric, current)}</td>
+          <td>{baseline ? <>{formatIndicator(metric, baseline.mean)}
+            <small>{baseline.min.toFixed(decimals)}–{baseline.max.toFixed(decimals)} {unit}</small></> : "미확보"}</td>
+          <td>{difference}</td><td><span className={`field-inspection-badge ${result}`}>{label}</span></td></tr>;
+      })}</tbody>
+      <tbody className="field-inspection-observations">
+        <tr className="field-inspection-group"><th scope="rowgroup">현장 확인</th><td colSpan={4}>점검 근거</td></tr>
+        {items.map(({ check, metric }) => {
+          if (metric) return null;
+          const entry = checks[check.id];
+          const result = entry?.result ?? "unknown";
+          return <tr key={check.id}><th scope="row">{check.label}</th>
+            <td colSpan={3}>{entry ? inspectionNote(entry.note) : "점검 근거 미확보"}</td>
+            <td><span className={`field-inspection-badge ${result}`}>{checkLabels[result]}</span></td></tr>;
+        })}
+      </tbody>
+    </table></div>
+  </>;
+}
+
 function DiagnosticEvidence({ report, evidence, run, alert, controller }: {
   report: InspectionReport; evidence: InspectionEvidence; run: MaintenanceRun; alert: MaintenanceAlert; controller: MaintenanceController;
 }) {
@@ -321,18 +369,10 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
               <h3>현장 점검 결과 <small>시연용</small></h3>
               <p>{draft.fieldFinding ?? "현장 점검 결과를 불러올 수 없습니다."}</p>
             </section>
-            <details className="maintenance-details"><summary>항목별 점검 근거 보기</summary>
-              <div className="ops-table-wrap"><table className="ops-table inspection-checks">
-              <thead><tr><th>점검 항목</th><th>결과</th><th>근거</th></tr></thead>
-              <tbody>{options.checklist.map(check => {
-                const entry = draft.checks[check.id];
-                const label = !check.id.startsWith("sensor-") || entry?.result === "unknown" || !entry
-                  ? checkLabels[entry?.result ?? "unknown"] : entry.result === "normal" ? "참고 범위 내" : "참고 범위 이탈";
-                return <tr key={check.id} data-result={entry?.result}><th scope="row">{check.label}</th><td>{label}</td>
-                  <td>{entry ? inspectionNote(entry.note) : "점검 근거 미확보"}</td></tr>;
-              })}</tbody>
-              </table></div>
-            </details>
+            <section aria-labelledby="field-inspection-evidence-heading">
+              <h3 id="field-inspection-evidence-heading">항목별 점검 근거</h3>
+              <FieldInspectionEvidence part={alert.part} sourceId={evidence.source} checklist={options.checklist} checks={draft.checks} />
+            </section>
           </section>}
           {!locked && step === 2 && <fieldset disabled={verifying}>
             {selected && <section className="inspection-verdict">
