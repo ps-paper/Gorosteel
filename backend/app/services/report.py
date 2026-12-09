@@ -63,6 +63,30 @@ def _rul(part: str, reading: dict) -> tuple[float | None, str]:
     return rul, f"{rul:g}일"
 
 
+def _spare_parts(payload: dict, cycle: int) -> tuple[list[dict], str]:
+    """FR-36(선택): 준비할 예비품 한 줄. 프론트가 저장한 정기점검 발주(regularOrders) 중 아직 도착 전인 것을 모으고,
+    같은 부품으로 부품 대기(partWaits) 중이면 표시한다. 재고·납기는 가상 데이터(D10)라 문구에 '가상'을 붙인다."""
+    waiting = {part_id for wait in payload.get("partWaits") or [] if isinstance(wait, dict)
+               and type(wait.get("arrivalCycle")) is int and wait["arrivalCycle"] > cycle
+               for part_id in wait.get("partIds") or [] if isinstance(part_id, str)}
+    merged: dict[tuple, dict] = {}
+    for order in payload.get("regularOrders") or []:
+        if not (isinstance(order, dict) and isinstance(order.get("name"), str)
+                and type(order.get("arrivalCycle")) is int and order["arrivalCycle"] > cycle):
+            continue
+        key = (order.get("partId"), order["arrivalCycle"])
+        item = merged.setdefault(key, {"partId": order.get("partId"), "name": order["name"], "qty": 0,
+                                       "unit": order.get("unit") if isinstance(order.get("unit"), str) else "",
+                                       "arrivalCycle": order["arrivalCycle"], "waiting": order.get("partId") in waiting})
+        item["qty"] += order["qty"] if type(order.get("qty")) is int else 0
+    items = sorted(merged.values(), key=lambda item: (item["arrivalCycle"], item["name"]))
+    if not items:
+        return [], "준비할 예비품(가상): 도착 대기 중인 발주 없음"
+    texts = [f"{item['name']} {item['qty']}{item['unit']} · {item['arrivalCycle']}일째 도착 예정"
+             + (" [부품 대기]" if item["waiting"] else "") for item in items]
+    return items, "준비할 예비품(가상): " + "; ".join(texts)
+
+
 def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
     observations = [item for item in payload.get("observations") or []
                     if isinstance(item, dict) and type(item.get("cycle")) is int and isinstance(item.get("models"), dict)]
@@ -100,7 +124,9 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
     parts.sort(key=lambda item: (not item["failsBeforeInspection"], -item["riskScore"], item["component"]))
     for rank, item in enumerate(parts, start=1):
         item["reportRank"] = rank
+    spare_parts, spare_line = _spare_parts(payload, cycle)
     return {
+        "spareParts": spare_parts, "spareLine": spare_line,
         "runId": run_id, "generatedAt": _now(), "cycle": cycle, "nextInspection": next_inspection, "daysLeft": days_left,
         "inspectionIntervalCycles": INSPECTION_INTERVAL_CYCLES, "sourceCycle": source_cycle,
         "modelVersion": payload.get("modelVersion"), "policyVersion": payload.get("policyVersion"),
@@ -176,12 +202,14 @@ def render_mail(report: dict) -> tuple[str, str, str]:
             f"<tr><td>{item['reportRank']}</td><td>{cell}</td>"
             f"<td>{html.escape(item['stateText'] + label)}</td><td>{health}</td><td>{html.escape(item['rulText'])}</td>"
             f"<td>{html.escape(' / '.join(badges)) or '—'}</td><td>{html.escape(evidence)}</td></tr>")
-    lines += ["", report["dayNote"], report["disclaimer"]]
+    spare_line = report.get("spareLine") or ""
+    lines += ["", spare_line, report["dayNote"], report["disclaimer"]] if spare_line else ["", report["dayNote"], report["disclaimer"]]
     body_html = (
         f"<p>{html.escape(lines[0])}<br>{html.escape(lines[1])}</p>"
         "<table border='1' cellpadding='4' cellspacing='0'><tr><th>순서</th><th>부품</th><th>상태</th><th>건강 지수</th>"
         "<th>잔여 수명</th><th>배지</th><th>판단 근거 상위 3</th></tr>" + "".join(rows) + "</table>"
-        f"<p>{html.escape(report['dayNote'])}<br>{html.escape(report['disclaimer'])}</p>")
+        + (f"<p>{html.escape(spare_line)}</p>" if spare_line else "")
+        + f"<p>{html.escape(report['dayNote'])}<br>{html.escape(report['disclaimer'])}</p>")
     return subject, "\n".join(lines), body_html
 
 

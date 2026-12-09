@@ -227,7 +227,7 @@ GET  /api/reports?limit=50
 
 리포트 값은 프론트가 저장한 가상 운전 기록의 **마지막 관측 사이클 값을 그대로** 쓴다(대시보드와 같은 값, FR-26). 판단 근거 상위 3개만 같은 원본 사이클의 결과 파일 LDA 기여도에서 가져온다.
 
-미리보기 응답: `runId`, `generatedAt`, `cycle`(가상 일), `nextInspection`, `daysLeft`, `inspectionIntervalCycles`(14), `sourceCycle`, `modelVersion`, `policyVersion`, `orderRule`, `disclaimer`, `dayNote`, `components[]`. 부품 항목: `reportRank`(리포트 순서), `dashboardRank`(화면 순위), `component`, `name`, `state`, `stateText`, `label`, `labelSeverity`, `health`, `riskScore`, `rulCycles`, `rulLowerCycles`, `rulText`, `failsBeforeInspection`("점검 전 고장 가능"), `shortenInspection`("주기 단축 권장"), `held`, `lowConfidence`, `evidence[]`(`sensor`, `value`), `link`(부품 상세 `/equipment/{부품}`).
+미리보기 응답: `runId`, `generatedAt`, `cycle`(가상 일), `nextInspection`, `daysLeft`, `inspectionIntervalCycles`(14), `sourceCycle`, `modelVersion`, `policyVersion`, `orderRule`, `disclaimer`, `dayNote`, `components[]`. 부품 항목: `reportRank`(리포트 순서), `dashboardRank`(화면 순위), `component`, `name`, `state`, `stateText`, `label`, `labelSeverity`, `health`, `riskScore`, `rulCycles`, `rulLowerCycles`, `rulText`, `failsBeforeInspection`("점검 전 고장 가능"), `shortenInspection`("주기 단축 권장"), `held`, `lowConfidence`, `evidence[]`(`sensor`, `value`), `link`(부품 상세 `/equipment/{부품}`). 예비품(FR-36, 12/9): `spareLine`(메일에 넣는 한 줄, "준비할 예비품(가상): …"), `spareParts[]`(`partId`, `name`, `qty`, `unit`, `arrivalCycle`, `waiting`) — 가상 운전 기록의 정기점검 발주(`regularOrders`) 중 아직 도착 전인 것, 같은 부품으로 부품 대기(`partWaits`) 중이면 `waiting: true`.
 
 - 순서(FR-27): `failsBeforeInspection`(RUL ≤ `daysLeft`)인 부품 먼저, 나머지는 위험 점수 순. 보류 중인 축압기는 위험 점수 0이라 맨 뒤(D12).
 - 잔여 수명 문구: 이상 부품 `"N일"`, 정상 펌프·밸브 `"P-F 간격(N일) 이상 남음"`, 냉각기 `"검증 불가 (궤적 1개 …)"`, 축압기 `"검증 불가 (신뢰도 낮음·참고)"`, 보류 `"보류 (냉각기 위험 예측, 냉각기 먼저 점검)"`.
