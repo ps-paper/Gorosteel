@@ -1,0 +1,65 @@
+{
+ "engine": "new",
+ "policy": "manual",
+ "runs": 1000,
+ "completed": 1000,
+ "notCompleted": [],
+ "notCompletedCount": 0,
+ "errors": [],
+ "errorCount": 0,
+ "alertsPerRun": {
+  "0": 0,
+  "1": 150,
+  "2": 354,
+  "3+": 496
+ },
+ "zeroAlertPct": 0,
+ "runsWithRiskPct": 43.6,
+ "cautionEvents": {
+  "cooler": 624,
+  "valve": 618,
+  "pump": 1003,
+  "accumulator": 645
+ },
+ "riskEvents": {
+  "cooler": 21,
+  "valve": 378,
+  "pump": 0,
+  "accumulator": 78
+ },
+ "inspectionFailedEvents": 0,
+ "keptObserve": 767,
+ "waits": 1116,
+ "waitDays": 8186,
+ "waitRisk": 388,
+ "waitRiskDays": 4293,
+ "manualRepairs": 173,
+ "manualOrders": 289,
+ "retries": 0,
+ "byScenario": {
+  "stock-empty": {
+   "runs": 500,
+   "waits": 1116,
+   "waitDays": 8186,
+   "waitRisk": 388,
+   "waitRiskDays": 4293,
+   "valveRisk": 281
+  },
+  "stock-1": {
+   "runs": 500,
+   "waits": 0,
+   "waitDays": 0,
+   "waitRisk": 0,
+   "waitRiskDays": 0,
+   "valveRisk": 97
+  }
+ },
+ "alertTotal": 2503,
+ "heldAccObservations": 73,
+ "runsWithHeldAcc": 21,
+ "pumpPhysicalRiskObservations": 0,
+ "runsWithPumpPhysicalRisk": 0,
+ "pumpWaits": 301,
+ "pumpWaitRisk": 0,
+ "violations": []
+}
