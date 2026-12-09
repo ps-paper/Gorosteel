@@ -8,9 +8,9 @@ React가 발표 노트북의 FastAPI에 요청하는 주소와 JSON 형식을 �
 
 | 메서드와 경로 | 용도 | 상태 |
 | --- | --- | --- |
-| `GET /api/health` | 서버 연결 확인, 현재 모델 결과 버전 | 구현됨 (12/7 `modelVersion` 추가) |
-| `GET /api/components` | 네 부품의 등급 설명 | 구현됨 |
-| `GET /api/cycles/{cycle}/diagnosis` | 1500번 사이클 진단 | 고정 예시만 구현됨 |
+| `GET /api/health` | 서버·DB 연결·모델 결과 상태, 현재 모델 결과 버전, 인계물 요약 (FR-13) | 구현됨 (12/7 `modelVersion`, 12/8 `handoff`, 12/9 `database`·`modelFeed`) |
+| `GET /api/components` | 네 부품의 등급 설명과 등급별 상태 단계 (FR-14) | 구현됨 (12/9 `state`·`stateText` 추가) |
+| `GET /api/cycles/{cycle}/diagnosis` | 1500번 사이클 진단 | 고정 예시만 구현됨 (사이클별 진단은 아래 `model-feed`가 대신함, D11) |
 | `GET /api/rigs/{rig_id}/model-feed` | 2205개 UCI 사이클의 부품 판정·확률·위험 점수·순위·점검 권고·보류·RUL | 구현됨: 모델 결과 기반 (12/7, D11) |
 | `GET /api/rigs/{rig_id}/pf-curves` | 부품별 P-F 곡선 (부품 상세 그래프) | 구현됨 (12/7) |
 | `GET /api/diagnoses` | 진단 결과 이력 (FR-07) | 구현됨 (12/7): 정비 실행 저장 시 채워짐 |
@@ -30,8 +30,8 @@ Compose에서는 `VITE_API_BASE_URL=/api`, `VITE_SIMULATION_MODEL_ARTIFACT_URL=/
 
 ## 공통 조회
 
-- `GET /api/health` → `200`, `{"status":"ok","modelVersion":"lda-hi-v2-block5-rul-v2"}`. 결과 파일이 없으면 `modelVersion`은 `null`. 결과 파일을 바꾸면(재학습 파이프라인 배포) 다음 요청부터 새 버전이 보인다.
-- `GET /api/components` → `200`, 네 부품의 배열. 각 항목은 `key`, `name`, `label_column`, `unit`, `grades`를 가진다. `grades`의 각 항목은 `value`, `meaning`을 가진다. 예를 들어 `cooler`의 등급값은 `100`, `20`, `3`이다.
+- `GET /api/health` → `200`, `{"status":"ok","database":"ok","modelFeed":"ok","modelVersion":"lda-hi-v2-block5-rul-v2","handoff":{"version":"lda-hi-v2-block5-rul-v2","createdAt":"2026-12-08T02:00:34","models":8,"inputColumns":415,"manifestSha256":"47acd1fbdee6","matchesFeed":true}}`. 결과 파일이 없으면 `modelVersion`은 `null`, `modelFeed`는 `"unavailable"`. 결과 파일을 바꾸면(재학습 파이프라인 배포) 다음 요청부터 새 버전이 보인다. SQLite를 열 수 없으면 `database`가 `"error"`, `status`가 `"degraded"`가 된다(정비 기록 저장 불가). `manifestSha256`은 줄바꿈을 LF로 맞춰 계산하므로 Windows·Linux에서 같다.
+- `GET /api/components` → `200`, 네 부품의 배열. 각 항목은 `key`, `name`, `label_column`, `unit`, `grades`를 가진다. `grades`의 각 항목은 `value`, `meaning`, `state`(`normal`·`observe`·`caution`·`risk`, D15), `stateText`(정상·관찰·주의·위험)를 가진다. 예를 들어 `cooler`의 등급값은 `100`(정상), `20`(주의), `3`(위험)이다. 상태 단계 표는 모델 피드의 `labelSeverity`와 같다.
 
 ## 모델 결과 조회
 
@@ -39,7 +39,7 @@ Compose에서는 `VITE_API_BASE_URL=/api`, `VITE_SIMULATION_MODEL_ARTIFACT_URL=/
 GET /api/rigs/HYD-01/model-feed
 ```
 
-`200 OK` 응답 구조다. 아래 `cycles` 배열에는 실제 2205개 중 1601번 사이클만 발췌했고, `evidence`·`reference`는 생략했다.
+`Accept-Encoding: gzip` 요청(브라우저)에는 미리 압축해 둔 약 0.8 MB를 `Content-Encoding: gzip`으로 보낸다(결과 파일이 바뀔 때만 다시 압축). 판정 보류(`held`) 축압기는 순위에서 정상과 같은 긴급도로 다룬다(위험 점수 0). `200 OK` 응답 구조다. 아래 `cycles` 배열에는 실제 2205개 중 1601번 사이클만 발췌했고, `evidence`·`reference`는 생략했다.
 
 ```json
 {

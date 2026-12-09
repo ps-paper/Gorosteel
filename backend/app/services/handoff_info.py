@@ -40,7 +40,8 @@ def _summary(signature) -> dict | None:
             "createdAt": manifest.get("createdAt"),
             "models": len(manifest.get("files") or {}),
             "inputColumns": len(manifest.get("inputColumns") or []),
-            "manifestSha256": hashlib.sha256(raw).hexdigest()[:12],
+            # Windows 체크아웃(core.autocrlf)은 줄바꿈을 CRLF로 바꾸므로 LF 기준으로 해시해 배포판(Linux)과 같은 값을 낸다.
+            "manifestSha256": hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()[:12],
         }
     except (OSError, ValueError, AttributeError):
         logger.warning("Could not read model handoff manifest at %s", path, exc_info=True)

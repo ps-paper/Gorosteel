@@ -4,6 +4,8 @@ from pydantic import BaseModel
 class Grade(BaseModel):
     value: float
     meaning: str
+    state: str  # 상태 단계 (D15): normal · observe · caution · risk
+    stateText: str
 
 
 class Component(BaseModel):

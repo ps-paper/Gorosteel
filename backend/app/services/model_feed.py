@@ -11,6 +11,7 @@
 결과 파일이 없거나 형식이 틀리면 예전처럼 UCI 라벨만으로 피드를 만든다(version uci-label-v0).
 """
 import csv
+import gzip
 import json
 import logging
 import math
@@ -191,8 +192,10 @@ def judge_cycle(labels: dict[str, int], models: dict[str, dict]) -> dict[str, di
             component["riskScore"] = 0.0 if component.get("held") else round(
                 risk_score(part, component["health"], risk_probability), 4)
         # PM 결정(12/7): 정비 순위는 긴급도(위험 > 주의 > 관찰 > 정상) 먼저, 같은 긴급도 안에서 위험 점수 순.
+        # 판정 보류(D12)는 판정이 없는 상태라 긴급도를 정상과 같게 두고(위험 점수 0), 정상 부품 중 점수 높은 쪽보다 앞서지 않게 한다.
         ranked = sorted(components, key=lambda part: (
-            URGENCY[components[part]["predicted"]], -components[part]["riskScore"], part))
+            URGENCY["normal" if components[part].get("held") else components[part]["predicted"]],
+            -components[part]["riskScore"], part))
         for rank, part in enumerate(ranked, start=1):
             component = components[part]
             component["rank"] = rank
@@ -233,6 +236,19 @@ def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
 
 def model_feed_json() -> bytes:
     return _model_feed_json(_signature())
+
+
+def model_feed_gzip() -> bytes:
+    """압축한 피드(약 0.8 MB). 결과 파일이 바뀔 때만 다시 압축한다.
+
+    GZipMiddleware는 요청마다 11.5 MB를 압축 수준 9로 다시 압축해 Render 무료 서버에서 1초 넘게 걸렸다 (12/9 측정).
+    """
+    return _model_feed_gzip(_signature())
+
+
+@lru_cache(maxsize=1)
+def _model_feed_gzip(file_signature) -> bytes:
+    return gzip.compress(_model_feed_json(file_signature), compresslevel=6, mtime=0)
 
 
 def model_version() -> str | None:
