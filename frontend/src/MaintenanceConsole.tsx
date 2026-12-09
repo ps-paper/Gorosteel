@@ -4,7 +4,7 @@ import { alertRigPath, alertSnapshot } from "./alert-rig-path";
 import { ModelReference } from "./ModelReference";
 import { observationHealth } from "./simulation-model-feed";
 import { Link, useLocation, useSearchParams } from "react-router";
-import { InspectionHistory, MaintenanceReport } from "./MaintenanceReport";
+import { InspectionHistory, MaintenanceReport, inspectionWhen } from "./MaintenanceReport";
 import { Icon } from "./Icons";
 import { classify, equipment, statusText } from "./monitoring";
 import type { ComponentId } from "./monitoring";
@@ -32,7 +32,11 @@ const duration = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}�
 const sensorName = (metric: Indicator) => ({
   CE_mean: "평균 냉각 효율", CP_mean: "평균 냉각 능력", TS1_mean: "평균 온도 1", TS2_mean: "평균 온도 2",
 } as Partial<Record<Indicator, string>>)[metric] ?? indicators[metric].name;
-const percent = (value: number | undefined) => value === undefined ? "—" : `${value > 0 ? "+" : ""}${number(value)}%`;
+const percent = (value: number | undefined) => {
+  if (value === undefined) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  return rounded === 0 ? "±0%" : `${rounded > 0 ? "+" : ""}${rounded.toLocaleString("ko-KR")}%`;
+};
 const alertTarget = (id: string) => `/alerts#${id}`;
 
 function sensorComparison(part: ComponentId, metric: Indicator, value: number | undefined) {
@@ -63,7 +67,7 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
     </div>
     {intro}
   </>;
-  if (!run || !first) return <>{header}<p className="sim-muted">대상 없음</p></>;
+  if (!run || !first) return <>{header}<p className="sim-muted">{scheduled ? "예정되거나 보류된 점검 없음" : "지금 점검할 대상 없음"}</p></>;
   return <>{header}<div className="v3-queue">{ranked.map(({ event, rank }, index) => {
     const item = component(event.part);
     const snapshot = alertSnapshot(run, event);
@@ -78,7 +82,6 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
     const waiting = event.waitingParts;
     const waitDays = waiting ? Math.max(0, waiting.arrivalCycle - run.observations.length) : 0;
     const action = waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
-    const remaining = Math.max(0, run.nextInspection - run.observations.length);
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
     const reason = waiting ? `정기점검에서 ${waiting.partIds.map(id => sparePart(id)?.name ?? id).join(", ")} 재고가 없어 발주했습니다. ${waitDays}일 후 입고되면 정비할 수 있습니다.${risk ? " 입고 전까지 위험 상태로 대기합니다." : ""}`
@@ -89,12 +92,11 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
       : event.margin <= 0 ? "다음 정기점검까지 정비 여유가 부족합니다." : "운전 유지 조건을 충족하지 않아 조기점검이 필요합니다.";
     return <article tabIndex={-1} id={event.id} key={event.id} className="maintenance-card" aria-label={item.name}>
       <header className="maintenance-card-head">
-        <h3>{item.name} <small>{rank}순위</small></h3>
-        <span className={`ops-status ${event.level}`}>{statusText[event.level]}</span>
+        <h3>{item.name}<span className={`ops-status ${event.level}`}>{statusText[event.level]}</span><small>{rank}순위</small></h3>
       </header>
       <div className="maintenance-card-meta"><strong className={event.deferred ? "maintenance-deferred-label" : "maintenance-action-label"} data-level={event.level}>{action}</strong>
         <span>{event.cycle.toLocaleString("ko-KR")} Cycle 발생</span>
-        {!limit && <span>다음 정기점검까지 {remaining.toLocaleString("ko-KR")}일</span>}</div>
+        {!limit && <span>다음 정기점검 {inspectionWhen(run)}</span>}</div>
       {!limit && reference && <ModelReference reference={reference} showSource={false} />}
       {held && <p className="sim-muted">보류 시점 {held.before.cycle.toLocaleString("ko-KR")} Cycle · {clock(held.at)}</p>}
       {!limit && !event.scheduled && <div className="maintenance-metrics" aria-label="주요 상태 지표">
@@ -178,7 +180,7 @@ function RoutineInspection({ run, retry }: { run?: MaintenanceRun; retry?: () =>
     <strong>{after ? restored.length ? `정기점검 완료 · ${restored.length}개 자동 복구 · ${checked.length - restored.length}개 정상 유지`
       : "정기점검 완료 · 전체 구성품 정상 · 추가 가상 정비 없음"
       : run.status === "INSPECTION_FAILED" ? "자동 정기점검 · 복구 검증 실패" : "14일 주기 정기점검 도래 · 자동 가상 정비 중"}</strong>
-    <p>{inspection.cycle.toLocaleString("ko-KR")} Cycle · {checked.length} / 4개 확인{after && ` · 다음 점검 ${run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점`}</p>
+    <p>{inspection.cycle.toLocaleString("ko-KR")} Cycle · {checked.length} / 4개 확인{after && ` · 다음 정기점검 ${inspectionWhen(run)}`}</p>
     {!after && <progress aria-label="자동 정기점검 확인 구성품" max={equipment.length} value={checked.length} />}
     {run.status === "INSPECTION_FAILED" && <><p>{run.issue}</p>{retry && <button className="sim-button" onClick={retry}>자동 복구 다시 검증</button>}</>}
     <details className="maintenance-details"><summary>정기점검 전후 데이터</summary><div className="ops-table-wrap"><table className="ops-table">
@@ -223,6 +225,7 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
     <section className="panel sim-panel" ref={firstTask} tabIndex={-1}>
       <MaintenanceQueue controller={controller} heading="즉시점검" scheduled={false} showRigLink
         intro={<>
+          {current && <PartsWaitStatus run={current} />}
           {current?.issue && <p className="sim-cycle-error" role="alert">{current.issue}</p>}
           {current?.status === "MAINTENANCE_VERIFYING" && <p role="status">가상 복구 검증 중</p>}
         </>} />
@@ -232,8 +235,7 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
       {!current?.automaticInspection?.after && <RoutineInspection run={current} retry={current ? () => controller.retryInspection(current.id) : undefined} />}
     </section>
     <section className="panel sim-panel">
-      <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink
-        intro={current && <PartsWaitStatus run={current} />} />
+      <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink />
     </section>
     <section className="panel sim-panel"><div className="sim-head"><h2>완료 이력</h2></div>
       {!current?.automaticInspection?.after && !current?.repairs.length &&
@@ -546,7 +548,7 @@ export function MaintenanceRunResult({ run, actions }: { run: MaintenanceRun; ac
     <p>정기점검 시작 {run.events.filter(event => event.kind === "regular").length}회 · 자동 점검 완료 {run.automaticInspection?.after ? 4 : 0}개 · 자동 처리 {number((run.automaticInspection?.processingMs ?? 0) / 1000)}초 · 복구 {run.repairs.filter(repair => repair.result === "confirmed").length}건</p>
     <PartsWaitLine run={run} />
     <p>정기점검 연계 {run.events.filter(event => event.kind === "scheduled").length}건 · 즉시 예방점검 {run.alerts.filter(event => event.level === "caution" && event.scheduled === false && event.origin !== "regular").length}건</p>
-    <p>다음 정기점검 · {run.nextInspection / maintenanceConfig.cyclesPerDay}일 경과 시점 · 모델 {run.modelVersion ?? "미연동"} · 정책 {run.policyVersion ?? "이전 버전"}</p>
+    <p>다음 정기점검 · {inspectionWhen(run)} · 모델 {run.modelVersion ?? "미연동"} · 정책 {run.policyVersion ?? "이전 버전"}</p>
     {run.modelVersion && <p>실험상 주의에 도달했으나 해당 열화의 모델 경보 기록이 없는 구성품 · {
       run.episodes.filter(episode => episode.caution <= cycle && !run.alerts.some(alert => alert.episode === episode.id &&
         alert.origin === "model") && run.observations.some(frame => frame.cycle >= episode.caution &&
@@ -569,7 +571,7 @@ export function MaintenanceRunResult({ run, actions }: { run: MaintenanceRun; ac
     <ul>{run.alerts.map(event => <li key={event.id}>{component(event.part).name} · {event.cycle} Cycle ·
       {event.cycle < maintenanceConfig.inspectionInterval ? "첫 정기점검 전" : event.cycle === maintenanceConfig.inspectionInterval ? "첫 정기점검 당일" : "첫 정기점검 후"} ·
       {statusText[event.level]} · {event.resolvedAt !== undefined ? "복구 확인" : event.deferred ? "종료 시 미정비 · 작업자 보류" : event.scheduled
-        ? `${run.nextInspection / maintenanceConfig.cyclesPerDay}일 정기점검 예정` : "미완료 필수 작업"}</li>)}</ul>
+        ? `정기점검 예정 · ${inspectionWhen(run)}` : "미완료 필수 작업"}</li>)}</ul>
     {actions}
   </details>;
 }
