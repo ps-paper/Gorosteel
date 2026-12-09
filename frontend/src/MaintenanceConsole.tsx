@@ -103,7 +103,7 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
         {keyMetrics.map(({ metric, value, stats, change, outside }) => <div key={metric} className="maintenance-metric" data-outside={!!outside}>
           <span>{sensorName(metric)}</span><strong>{formatIndicator(metric, value)}</strong>
           {change !== undefined && <small title={stats ? `정상 평균 ${formatIndicator(metric, stats.mean)}` : undefined}>
-            정상 평균 대비 {percent(change)}{outside && " · 범위 이탈"}</small>}
+            정상 평균 대비 {percent(change)}{outside && " · 참고 범위 밖"}</small>}
         </div>)}
       </div>}
       <div className="maintenance-reason">

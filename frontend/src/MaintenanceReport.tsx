@@ -63,7 +63,7 @@ function FieldInspectionEvidence({ part, sourceId, checklist, checks }: {
     metric: componentIndicators[part].primary.find(id => check.id === `sensor-${id}`),
   }));
   return <>
-    <p className="sim-muted">경보 시점 측정값을 정상 표본의 평균 및 5~95백분위 범위와 비교합니다.</p>
+    <p className="sim-muted">경보 시점 측정값을 정상 표본의 평균 및 5~95백분위 참고 범위와 비교합니다. 범위 밖은 이상 확정이 아닌 참고 신호입니다.</p>
     <div className="ops-table-wrap"><table className="ops-table field-inspection-table" aria-label="항목별 점검 근거">
       <colgroup><col className="field-inspection-item" /><col /><col /><col /><col className="field-inspection-result" /></colgroup>
       <thead><tr><th scope="col">점검 항목</th><th scope="col">현재 측정값</th><th scope="col">정상 기준</th>
@@ -77,7 +77,7 @@ function FieldInspectionEvidence({ part, sourceId, checklist, checks }: {
         const delta = baseline && current !== undefined && Number.isFinite(current) ? current - baseline.mean : undefined;
         const difference = delta === undefined ? "미산출" : Number(delta.toFixed(decimals)) === 0 ? "변화 없음" :
           `${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(decimals)} ${unit === "%" ? "%p" : unit}`;
-        const label = result === "unknown" ? checkLabels[result] : result === "normal" ? "범위 내" : "범위 이탈";
+        const label = result === "unknown" ? checkLabels[result] : result === "normal" ? "범위 안" : "범위 밖";
         return <tr key={check.id}><th scope="row">{name}<small>{metric}</small></th>
           <td>{formatIndicator(metric, current)}</td>
           <td>{baseline ? <>{formatIndicator(metric, baseline.mean)}
@@ -124,7 +124,7 @@ function DiagnosticEvidence({ report, evidence, run, alert, controller }: {
     return <tr key={metric} data-outside={outside || undefined}><th scope="row">{indicators[metric].name}<small>{metric}</small></th>
       <td>{formatIndicator(metric, value)}</td><td>{stats ? `${number(stats.min)} ~ ${number(stats.max)} ${indicators[metric].unit}` : "—"}</td>
       <td>{stats && value !== undefined ? `${value - stats.mean > 0 ? "+" : ""}${formatIndicator(metric, value - stats.mean)}` : "—"}</td>
-      <td>{outside === undefined ? "—" : outside ? <span className="inspection-flag">범위 이탈</span> : "범위 내"}</td>
+      <td>{outside === undefined ? "—" : outside ? <span className="inspection-flag">범위 밖</span> : "범위 안"}</td>
       {showContribution && <td>{contribution ? number(contribution.value) : "—"}</td>}</tr>;
   });
   const outsideCount = primary.filter(metric => {
@@ -140,7 +140,7 @@ function DiagnosticEvidence({ report, evidence, run, alert, controller }: {
   const basis = isModelAlert(run, alert) ? undefined
     : "판정 기준 · 모델 판정 없이 UCI 실험 상태로 낸 경보입니다. 센서값이 정상 참고 범위 안이어도 실험 상태 기준 판정을 따릅니다.";
   const sensorTable = (keys: (keyof typeof indicators)[], withSwitch: boolean) => <div className="ops-table-wrap"><table className="ops-table inspection-table">
-    <thead><tr><th>센서</th><th>알림 시점</th><th>정상 범위</th><th>정상 평균 대비</th><th>판정</th>{showContribution && <th>건강지수 기여</th>}</tr></thead>
+    <thead><tr><th>센서</th><th>알림 시점</th><th>정상 참고 범위(5~95%)</th><th>정상 평균 대비</th><th>참고 범위</th>{showContribution && <th>건강지수 기여</th>}</tr></thead>
     <tbody>{withSwitch && switchPressure?.current !== undefined && <tr><th scope="row">{switchPressure.name}</th>
       <td>{number(switchPressure.current)} bar</td>
       <td>{switchPressure.minimum === undefined ? "—" : `${number(switchPressure.minimum)} ~ ${number(switchPressure.maximum)} bar`}</td>
@@ -162,8 +162,9 @@ function DiagnosticEvidence({ report, evidence, run, alert, controller }: {
     {reference?.evidence && !reference.explanation && <p>{reference.evidence}</p>}
     {reference && <p className="ops-panel-footnote">{stored ? "참고 근거" : "원본 센서값으로 사후 산출"} · 모델 {reference.version}</p>}
     <h3 className="inspection-subhead">주요 센서 <span className="inspection-subhead-count" data-alert={outsideCount > 0 || undefined}>
-      {outsideCount > 0 ? `${primary.length}개 중 ${outsideCount}개 범위 이탈` : `${primary.length}개 모두 정상 범위`}</span></h3>
+      {outsideCount > 0 ? `${primary.length}개 중 ${outsideCount}개 참고 범위 밖` : `${primary.length}개 모두 참고 범위 안`}</span></h3>
     <p className="sim-muted inspection-note">{detailSpecs[report.part].evidenceNote}</p>
+    <p className="sim-muted inspection-note">참고 범위는 정상 표본의 5~95% 구간이라 정상 운전에서도 센서마다 약 10%는 범위 밖으로 나옵니다. 범위 밖은 이상 확정이 아니라 모델 판정과 함께 보는 참고 신호입니다.</p>
     {sensorTable(primary, true)}
     {others.length > 0 && <details className="maintenance-details">
       <summary>관련 센서 {others.length}개 더 보기</summary>
