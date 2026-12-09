@@ -404,21 +404,150 @@
   background: #f4f4f5;
 }
 .execution-history-picker[data-selected="true"],
+.execution-history-picker[aria-expanded="true"],
 .alarm-audio-button[aria-pressed="true"] {
   color: var(--blue-text);
   background: #edf4ff;
 }
-.execution-history-picker:focus-within {
+.execution-history button:focus-visible {
   outline: 2px solid var(--blue-text);
   outline-offset: 2px;
 }
-.execution-history-picker select {
+.execution-history {
+  position: relative;
+}
+.execution-history-panel {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  cursor: pointer;
+  z-index: 45;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(338px, calc(100vw - 24px));
+  padding: 12px;
+  border: 1px solid #dce3ee;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 32px #142b5026, 0 2px 6px #142b5010;
+}
+.execution-history-panel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 2px 4px 4px;
+  font-size: 15px;
+}
+.execution-history-panel > header span,
+.execution-history-record span,
+.execution-history-confirm > span,
+.execution-history-empty {
+  color: var(--secondary);
+  font-size: 12px;
+}
+.execution-history-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border: 1px solid #dce3ee;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.execution-history-current[aria-current="true"],
+.execution-history-list li[data-selected="true"] {
+  background: var(--blue-soft);
+  color: var(--blue-text);
+}
+.execution-history-current span {
+  margin-left: auto;
+  font-size: 12px;
+}
+.execution-history-list {
+  display: grid;
+  gap: 3px;
+  max-height: min(320px, 36dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding: 3px;
+}
+.execution-history-list li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+  border-radius: 8px;
+}
+.execution-history-list li:hover {
+  background: #f3f6fb;
+}
+.execution-history-record {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+.execution-history-delete {
+  width: 34px;
+  height: 36px;
+  color: var(--secondary);
+}
+.execution-history-delete:hover {
+  background: #fff0f0;
+  color: #a62e36;
+}
+.execution-history-empty,
+.execution-history-error {
+  margin: 0;
+  padding: 6px 4px;
+}
+.execution-history-confirm {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #fff4f4;
+  font-size: 13px;
+}
+.execution-history-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 4px;
+}
+.execution-history-confirm-actions button {
+  padding: 5px 12px;
+  border: 1px solid #ead5d6;
+  border-radius: 6px;
+  background: #fff;
+}
+.execution-history-confirm-actions button:last-child {
+  border-color: #a62e36;
+  background: #a62e36;
+  color: #fff;
+}
+.execution-history button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+.execution-history-error {
+  color: #a62e36;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .execution-history-panel {
+    position: fixed;
+    top: auto;
+    right: 12px;
+    margin-top: 8px;
+  }
 }
 .notification-button .maintenance-unread-count {
   position: absolute;
@@ -2160,8 +2289,8 @@
 }
 .dashboard-monitor-split {
   display: grid;
-  grid-template-columns: minmax(0, 1.38fr) minmax(350px, 1fr);
-  gap: 14px;
+  grid-template-columns: minmax(0, 2.65fr) minmax(310px, 1fr);
+  gap: 12px;
   align-items: stretch;
 }
 .dashboard-3d-pane {
@@ -2178,14 +2307,14 @@
 .dashboard-right-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 .ops-component-panel {
-  padding: 14px;
+  padding: 10px;
 }
 .ops-component-panel .ops-panel-heading {
-  margin-bottom: 9px;
+  margin-bottom: 7px;
 }
 .ops-component-selection {
   color: #566980;
@@ -2195,7 +2324,7 @@
 .ops-component-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 9px;
+  gap: 6px;
 }
 .ops-component-metric {
   position: relative;
@@ -2217,8 +2346,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  padding: 9px 11px;
+  gap: 4px;
+  padding: 7px 8px;
   text-align: left;
   cursor: pointer;
 }
@@ -2230,11 +2359,13 @@
   gap: 6px;
 }
 .ops-component-metric .ops-metric-label {
-  font-size: 13px;
+  font-size: 12px;
+  gap: 4px;
   white-space: nowrap;
 }
 .ops-component-metric .ops-metric-value {
   margin-top: 0;
+  font-size: clamp(17px, 1.3vw, 21px);
 }
 .ops-component-detail-trigger {
   position: absolute;
@@ -2371,15 +2502,20 @@
 }
 .key-sensor-card {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
   border: 1px solid #d8e5f5;
   border-radius: 8px;
-  padding: 10px;
+  padding: 8px;
   color: var(--blue-text);
   background: #f1f5fb;
   text-align: left;
   cursor: pointer;
+}
+.key-sensor-card.normal {
+  border-color: #d3eadc;
+  color: #176b4b;
+  background: #eef8f3;
 }
 .key-sensor-card.caution {
   border-color: #ead9b8;
@@ -2391,8 +2527,8 @@
   color: #a42e36;
   background: #fff3f3;
 }
-.key-sensor-card:is(.caution, .risk) .ops-metric-label,
-.key-sensor-card:is(.caution, .risk) .ops-metric-label svg {
+.key-sensor-card:is(.normal, .caution, .risk) .ops-metric-label,
+.key-sensor-card:is(.normal, .caution, .risk) .ops-metric-label svg {
   color: inherit;
 }
 .key-sensor-card:hover { border-color: currentColor; }
@@ -2417,7 +2553,18 @@
 .key-sensor-health { min-height: 2lh; font-size: 12px; }
 .key-sensor-health small { display: block; }
 .key-sensor-card strong { font-size: 20px; font-variant-numeric: tabular-nums; }
-.key-sensor-card > svg { width: 100%; height: 44px; }
+.key-sensor-card > svg { width: 100%; height: 38px; }
+.key-sensor-card > svg path { d: var(--sensor-trend-path, none); }
+@media (prefers-reduced-motion: no-preference) {
+  .key-sensor-card {
+    transition: background-color 320ms ease-out, border-color 320ms ease-out,
+      color 320ms ease-out, box-shadow 320ms ease-out;
+  }
+  .key-sensor-card .ops-metric-label,
+  .key-sensor-card .ops-metric-label svg { transition: color 320ms ease-out; }
+  .key-sensor-card > svg path { transition: d 360ms ease-out; }
+  .key-sensor-card > svg circle { transition: cx 360ms ease-out, cy 360ms ease-out; }
+}
 .analysis-cycle-status {
   display: flex;
   align-items: center;
