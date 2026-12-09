@@ -350,11 +350,11 @@ function RigAlertPage() {
 }
 
 function DashboardHome() {
-  const { selectedRig, goTo, goToRig, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
+  const { selectedRig, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
   return <DashboardOverview rig={selectedRig} maintenance={maintenance}
     trendComponent={trendComponent} onPartSelect={setTrendComponent}
     onTrendComponent={component => { setTrendComponent(component); goTo("sensors"); }}
-    onDetail={openComponentDetail} onExpand3D={() => goToRig(rigId)} />;
+    onDetail={openComponentDetail} />;
 }
 
 function ComponentDetailPage() {

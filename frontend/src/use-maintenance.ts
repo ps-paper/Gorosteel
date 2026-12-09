@@ -245,11 +245,12 @@ export function useMaintenance(dashboardOpen: boolean) {
   }
 
   async function removeRecord(id: string) {
-    if (snapshot.current.current?.id === id) return;
-    if (!(await remote.remove(id))) return;
+    if (snapshot.current.current?.id === id) return false;
+    if (!(await remote.remove(id))) return false;
     setSession(previous => ({ ...previous, current: previous.current?.id === id ? undefined : previous.current,
       records: previous.records.filter(record => record.id !== id) }));
     select(previous => previous === id ? "" : previous);
+    return true;
   }
 
   function activateRecord(record: MaintenanceRun) {

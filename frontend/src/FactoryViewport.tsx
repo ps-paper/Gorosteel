@@ -561,7 +561,6 @@ export function FactoryViewport({
   onPartDetail,
   embedded = false,
   idle = false,
-  onExpand3D,
 }: {
   rig: RigData;
   pumpReference?: ReferenceReading;
@@ -576,7 +575,6 @@ export function FactoryViewport({
   onPartDetail: (id: ComponentId) => void;
   embedded?: boolean;
   idle?: boolean;
-  onExpand3D?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLButtonElement>(null);
@@ -618,6 +616,7 @@ export function FactoryViewport({
     cutaway,
     motionExample,
     embedded,
+    idle,
   });
   current.current = {
     running,
@@ -635,6 +634,7 @@ export function FactoryViewport({
     cutaway,
     motionExample,
     embedded,
+    idle,
   };
   const [renderMode, setRenderMode] = useState<"webgl" | "vector" | "unavailable">("webgl");
 
@@ -780,10 +780,17 @@ export function FactoryViewport({
     controls.maxPolarAngle = Math.PI * 0.48;
     let width = node.clientWidth || 1;
     let height = node.clientHeight || 1;
-    if (node.clientWidth && node.clientHeight) {
-      renderer.setSize(width, height);
+    function resizeViewport() {
+      if (renderer instanceof T.WebGLRenderer) {
+        renderer.setSize(width, height, false);
+      } else {
+        renderer.setSize(width, height);
+      }
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+    }
+    if (node.clientWidth && node.clientHeight) {
+      resizeViewport();
     }
     let frame = 0;
     let renderingFailed = false;
@@ -846,8 +853,11 @@ export function FactoryViewport({
     function pumpView(exploded = current.current.pumpExploded): HydraulicPumpView {
       return current.current.step !== "subpart" ? "assembly" : exploded ? "exploded" : "open";
     }
+    function usesHydraulicPump(exploded = current.current.pumpExploded) {
+      return !current.current.embedded || (current.current.step === "subpart" && exploded);
+    }
     function componentCamera(componentId: ComponentId, internalIndex?: number, exploded?: boolean) {
-      if (componentId === "pump" && hydraulic) {
+      if (componentId === "pump" && hydraulic && usesHydraulicPump(exploded)) {
         const view = pumpView(exploded);
         hydraulic.pose(view, gearAngle);
         const partNames = ["housing", "leftGear", "rightGear", "leftGear", "support", "housing", "seal", "housing"];
@@ -901,9 +911,7 @@ export function FactoryViewport({
       if (node.clientWidth === width && node.clientHeight === height) return;
       width = node.clientWidth;
       height = node.clientHeight;
-      renderer.setSize(width, height);
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      resizeViewport();
     });
     resize.observe(node);
 
@@ -951,9 +959,7 @@ export function FactoryViewport({
       if (focusedId && component?.userData.componentId) {
         const nextPart = component.userData.componentId as ComponentId;
         current.current.onPartSelect(nextPart);
-        if (current.current.embedded && current.current.step === "rig") {
-          return;
-        }
+        if (current.current.embedded && current.current.idle) return;
         setInternalPart(partIndex);
         setSubpartFocused(Boolean(detailTarget));
         const nextStep = detailTarget ? "subpart" : "component";
@@ -1202,17 +1208,20 @@ export function FactoryViewport({
           lastMotionComponents = undefined;
         }
         hydraulic.unit.userData.rigId = current.current.rig.rigId;
-        hydraulic.pump.visible = pumpFocused;
-        detailedRig.root.visible = componentFocus && !pumpFocused;
-        if (pumpFocused) {
+        const showHydraulicPump = pumpFocused && usesHydraulicPump();
+        hydraulic.pump.visible = showHydraulicPump;
+        detailedRig.root.visible = componentFocus && !showHydraulicPump;
+        if (showHydraulicPump) {
           const view = pumpView();
           if (view !== "open") gearAngle = 0;
           else if (current.current.pumpDriving) gearAngle = (gearAngle + delta * .00084) % (2 * Math.PI);
           hydraulic.pose(view, gearAngle);
           if (!displayedHydraulicPump || view !== lastPumpView) resetCamera.current(current.current.pumpExploded);
           lastPumpView = view;
+        } else if (pumpFocused && displayedHydraulicPump) {
+          resetCamera.current(false);
         }
-        displayedHydraulicPump = pumpFocused;
+        displayedHydraulicPump = showHydraulicPump;
       }
       const nextSeparation = pumpOpen && current.current.pumpExploded ? 1 : 0;
       separation = reducedMotion ? nextSeparation : T.MathUtils.clamp(
@@ -1464,7 +1473,273 @@ export function FactoryViewport({
     }
   }
 
+  const inspector = focusedRig && (
+    <aside
+      className="factory-inspector"
+      aria-label={`${focusedRig.rigId} ${focusedRig.rigName} 상세`}
+    >
+      <div className="factory-inspector-heading">
+        <div>
+          <h3>
+            {step === "rig"
+              ? focusedRig.rigName
+              : step === "component"
+                ? focusedPart?.name
+                : subpartFocused ? activeDetail?.name : `${focusedPart?.name ?? ""} 내부 구조`}
+          </h3>
+          {!embedded && <p>
+            <span>{focusedRig.rigId} · UCI 원본 Cycle {focusedRig.sourceCycleId + 1}</span>
+          </p>}
+        </div>
+        {!embedded && step !== "subpart" && <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
+          `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>}
+      </div>
+      {!embedded && focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
+        {focusedPart.name} 진단 상세 <Icon name="right" size={15} />
+      </button>}
+      {step === "rig" && (
+        <>
+          <p className="factory-inspector-lede">
+            구성품 상태를 선택해 센서 근거와 점검 권고를 확인하세요.
+          </p>
+          <ul className="factory-component-list">
+            {focusedRig.components.map((item) => (
+              <li key={item.id}>
+                <button
+                  className="factory-component-option"
+                  aria-pressed={activePart === item.id}
+                  onClick={() => selectComponent(item.id)}
+                >
+                  <span>{item.name}</span>
+                  <span className={`rig-status ${item.severity}`}>
+                    <i />
+                    {statusText[item.severity]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {priorityItem && (
+            <div className="factory-priority-note">
+              <strong>먼저 확인</strong>
+              <span>
+                {priorityItem.name} · {priorityItem.action}
+              </span>
+            </div>
+          )}
+          <details className="factory-sensor-disclosure">
+            <summary>센서 6개 요약 보기</summary>
+            <dl>
+              {(
+                Object.entries(sensors) as [
+                  keyof typeof sensors,
+                  (typeof sensors)[keyof typeof sensors],
+                ][]
+              ).map(([id, sensor]) => (
+                <div key={id}>
+                  <dt>
+                    {sensor.name} <small>{id}</small>
+                  </dt>
+                  <dd>
+                    {focusedRig.series[id].at(-1)?.toFixed(sensor.decimals)} {sensor.unit}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <small>60초 UCI 실험 사이클의 마지막 샘플</small>
+          </details>
+        </>
+      )}
+      {step === "component" && focusedPart && (
+        <>
+          <div className="factory-state-line">
+            <span className={`rig-status ${focusedPart.severity}`}>
+              <i />
+              {statusText[focusedPart.severity]}
+            </span>
+            <span>
+              {focusedPart.metric}: {focusedPart.value} {focusedPart.unit}
+            </span>
+          </div>
+          <dl className="factory-evidence-list">
+            <div>
+              <dt>
+                <TermHelp term="실험 라벨">
+                  UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은
+                  아닙니다.
+                </TermHelp>
+              </dt>
+              <dd>{focusedPart.description}</dd>
+            </div>
+            <div>
+              <dt>관련 센서 · 사이클 평균</dt>
+              <dd>
+                {focusedSensor?.name} ({focusedPart.sensor}) · {sensorValue}{" "}
+                {focusedSensor?.unit}
+              </dd>
+            </div>
+            <div>
+              <dt>권장 점검</dt>
+              <dd>{focusedPart.action}</dd>
+            </div>
+            {priority !== undefined && priority > 0 && <div>
+              <dt>점검 우선순위</dt><dd>{priority}위</dd>
+            </div>}
+          </dl>
+          {!embedded && focusedPart.id !== "pump" && <details className="factory-education-note">
+            <summary>교육용 열화 표현</summary>
+            <TermHelp term="열화">
+              구성품의 성능이나 상태 저하를 가리킵니다. 강조 부위는 실험 라벨에 연결한 교육용
+              메커니즘 예시이지, 실제 손상 위치 측정값이 아닙니다.
+            </TermHelp>
+            <p>
+              {degradedTargets?.labels.length
+                ? `이 상태에서 3D로 강조하는 예시: ${degradedTargets.labels.join(" · ")}`
+                : "현재 실험 라벨에서 교육용으로 강조할 열화 부위가 없습니다."}
+            </p>
+          </details>}
+          {!embedded && <button
+            className="primary-button factory-next-action"
+            onClick={() => setStep("subpart")}
+          >
+            {hydraulicReady && focusedPart.id === "pump" ? "커버 개방" : "내부 부품과 구조 보기"} <Icon name="forward" size={16} />
+          </button>}
+          {!embedded && <button className="factory-secondary-action" onClick={() => setStep("rig")}>
+            다른 구성품 선택
+          </button>}
+        </>
+      )}
+      {step === "subpart" && focusedPart && activeDetail && (
+        <>
+          {subpartFocused && <div className="factory-selected-part">
+            <strong>{activeDetail.name}</strong>
+              <span>{hydraulicReady && (!embedded || pumpExploded) && focusedPart.id === "pump" && internalPart === 7
+              ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
+              : activeDetail.desc}</span>
+            {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
+            <span
+              className={
+                degradedTargets?.partIndices.includes(internalPart)
+                  ? `part-condition ${focusedPart.severity}`
+                  : "part-condition neutral"
+              }
+            >
+              {degradedTargets?.partIndices.includes(internalPart)
+                ? "교육용 열화 표현"
+                : "구조 설명"}
+            </span>
+          </div>}
+          <p className="factory-list-label">내부 부품 선택</p>
+          <ul className="factory-part-list">
+            {partDetails.map((part, index) => {
+              const degraded = degradedTargets?.partIndices.includes(index) ?? false;
+              return (
+                <li key={part.name}>
+                  <button
+                    className="factory-part-option"
+                    aria-pressed={subpartFocused && internalPart === index}
+                    onClick={() => selectInternalPart(index)}
+                  >
+                    <span>{part.name}</span>
+                    <small>{degraded ? "열화 예시" : "구조"}</small>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <dl className="factory-evidence-list factory-subpart-evidence">
+            <div>
+              <dt>구성품 상태</dt>
+              <dd>
+                {focusedPart.name} · {statusText[focusedPart.severity]}
+              </dd>
+            </div>
+            <div>
+              <dt>관련 센서값</dt>
+              <dd>
+                {focusedSensor?.name} · {sensorValue} {focusedSensor?.unit}
+              </dd>
+            </div>
+            <div>
+              <dt>권장 점검</dt>
+              <dd>{focusedPart.action}</dd>
+            </div>
+          </dl>
+          <details className="factory-education-note">
+            <summary>상태 해석 안내</summary>
+            <p>
+              {focusedPart.description} 이 설명은 실험 라벨을 바탕으로 한 교육용 안내이며
+              원인을 확정하지 않습니다.
+            </p>
+          </details>
+          {!embedded && <button className="factory-secondary-action" onClick={() => { setSubpartFocused(false); setStep("component"); }}>
+            외형 보기
+          </button>}
+        </>
+      )}
+    </aside>
+  );
+  const motionNotes = showMotionNotes && <section className="factory-motion-notes" aria-labelledby="factory-motion-title">
+    <header>
+      <h3 id="factory-motion-title">구성품별 내부 동작 예시</h3>
+      <label>
+        열화 예시 비교
+        <select value={motionExample} onChange={event => setMotionExample(event.target.value as Severity | "current")}>
+          <option value="current">현재 운전 상태</option>
+          {(["normal", "observe", "caution", "risk"] as const).map(severity => (
+            <option key={severity} value={severity}>{statusText[severity]} 예시</option>
+          ))}
+        </select>
+      </label>
+    </header>
+    <p>현재 UCI 등급에 대응하는 교육용 동작입니다. 예시 선택과 재생은 가상 운전 상태에 영향을 주지 않습니다.</p>
+    <ul>
+      {rig.components.map(({ id, name, severity }) => {
+        const displayed = motionExample === "current" ? severity : motionExample;
+        return <li key={id}>
+          <strong>{name} <small>{statusText[displayed]}{motionExample !== "current" && " 예시"}</small></strong>
+          <span>{hydraulicMotionDescriptions[id][displayed]}</span>
+        </li>;
+      })}
+    </ul>
+  </section>;
+  const pumpAnalysis = pumpInternal && (
+    <PumpExplorer rig={rig} item={focusedPart} reference={pumpReference} retrospective={retrospective} hideStructure />
+  );
+  const cameraResetButton = (
+    <button
+      type="button"
+      className="factory-camera-reset factory-camera-reset-icon"
+      aria-label="시점 초기화"
+      title="시점 초기화"
+      onClick={() => {
+        setSubpartFocused(false);
+        resetCamera.current(pumpExploded);
+      }}
+    >
+      <Icon name="rotateBack" size={16} />
+    </button>
+  );
+
   if (embedded) {
+    const showInspector = !idle && step !== "rig";
+    const showingInterior = step === "subpart" || (step === "rig" && cutaway);
+    const showingExplodedPump = pumpInternal && pumpExploded;
+    function toggleInterior() {
+      if (step === "component") {
+        setSubpartFocused(false);
+        setStep("subpart");
+      } else if (step === "subpart") {
+        setPumpExploded(false);
+        setSubpartFocused(false);
+        setStep("component");
+      } else if (cutaway) {
+        showExteriorView();
+      } else {
+        setMotionExample("current");
+        setCutaway(true);
+      }
+    }
     const pinNames: Record<ComponentId, string> = {
       cooler: "냉각기",
       valve: "밸브",
@@ -1472,7 +1747,10 @@ export function FactoryViewport({
       accumulator: "축압기",
     };
     return (
-      <section className="factory-view factory-view-embedded" aria-label="HYD-01 실시간 3D 모니터링">
+      <section
+        className={`factory-view factory-view-embedded${showInspector ? " factory-view-with-inspector" : ""}`}
+        aria-label="HYD-01 실시간 3D 모니터링"
+      >
         <div className="factory-stage-wrap factory-stage-embedded">
           <div
             className="factory-stage"
@@ -1480,84 +1758,47 @@ export function FactoryViewport({
             aria-label="HYD-01 실시간 3D 모델. 드래그와 휠로 회전하거나 구성품 핀을 선택할 수 있습니다."
           />
           <div className="embedded-stage-topbar">
-            <span className="embedded-stage-chip">
-              <i
-                style={{
-                  background: idle ? "#94a3b8" : severityColors[rig.overallSeverity],
-                }}
-              />
-              {pumpInternal
-                ? `${rig.rigId} › 펌프 내부 분해`
-                : `${rig.rigId} 실시간 3D · ${idle ? "운전 대기" : "유압 시험장치"}`}
-            </span>
             <div className="embedded-stage-actions">
-              <button
-                type="button"
-                className="factory-camera-reset"
-                aria-pressed={!cutaway && !pumpInternal}
-                onClick={showExteriorView}
-              >
-                외부 보기
-              </button>
-              {!pumpInternal && hydraulicReady && (
+              {step !== "rig" && (
+                <button
+                  type="button"
+                  className="factory-camera-reset factory-camera-reset-icon"
+                  aria-label="설비 전체 보기"
+                  title="설비 전체 보기"
+                  onClick={showExteriorView}
+                >
+                  <Icon name="back" size={16} />
+                </button>
+              )}
+              {(step !== "rig" || hydraulicReady) && (
                 <button
                   type="button"
                   className="factory-camera-reset"
-                  aria-pressed={cutaway}
+                  onClick={toggleInterior}
+                >
+                  {showingInterior ? "외부 보기" : "내부 보기"}
+                </button>
+              )}
+              {showInspector && activePart === "pump" && (
+                <button
+                  type="button"
+                  className="factory-camera-reset factory-camera-reset-icon"
+                  aria-label="펌프 조립·분해"
+                  aria-pressed={showingExplodedPump}
+                  title={showingExplodedPump ? "펌프 조립" : "펌프 분해"}
                   onClick={() => {
-                    if (!cutaway) setMotionExample("current");
-                    setCutaway(!cutaway);
+                    if (showingExplodedPump) {
+                      setSubpartFocused(false);
+                      setStep("component");
+                    } else {
+                      openPumpExploded();
+                    }
                   }}
                 >
-                  내부 보기
+                  <Icon name="layers" size={16} />
                 </button>
               )}
-              {pumpInternal ? (
-                <>
-                  <button
-                    type="button"
-                    className="factory-camera-reset"
-                    aria-pressed={pumpExploded}
-                    onClick={() => {
-                      setPumpExploded(!pumpExploded);
-                      setPumpDriving(false);
-                      setSubpartFocused(false);
-                      resetCamera.current(!pumpExploded);
-                    }}
-                  >
-                    조립/분해
-                  </button>
-                  {hydraulicReady && (
-                    <button
-                      type="button"
-                      className="factory-camera-reset"
-                      aria-pressed={pumpDriving}
-                      disabled={pumpExploded}
-                      onClick={() => setPumpDriving(!pumpDriving)}
-                    >
-                      {pumpDriving ? "기어 정지" : "기어 구동"}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="factory-camera-reset"
-                  aria-pressed={false}
-                  onClick={openPumpExploded}
-                >
-                  펌프 분해
-                </button>
-              )}
-              {onExpand3D && (
-                <button
-                  type="button"
-                  className="factory-camera-reset embedded-expand-button"
-                  onClick={onExpand3D}
-                >
-                  전체 3D ↗
-                </button>
-              )}
+              {cameraResetButton}
             </div>
           </div>
           {renderMode !== "unavailable" && step === "rig" && rig.components.map((item) => (
@@ -1571,7 +1812,7 @@ export function FactoryViewport({
               data-selected={activePart === item.id}
               aria-pressed={activePart === item.id}
               style={{ visibility: "hidden" }}
-              onClick={() => onPartSelect(item.id)}
+              onClick={() => idle ? onPartSelect(item.id) : selectComponent(item.id)}
             >
               <i
                 style={{
@@ -1610,18 +1851,26 @@ export function FactoryViewport({
           )}
           <div className="embedded-stage-bottombar">
             <div className="embedded-stage-legend" aria-label="상태 범례">
-              {(["risk", "caution", "observe", "normal"] as const).map((severity) => (
+              {(["normal", "observe", "caution", "risk"] as const).map((severity) => (
                 <span key={severity}>
                   <i style={{ background: severityColors[severity] }} />
                   {statusText[severity]}
                 </span>
               ))}
             </div>
-            <span className="embedded-stage-chip embedded-hint-chip">
-              {pumpInternal ? "드래그 회전 · 기어·하우징·시일 분해 상태" : "클릭 시 우측 상태·센서 연동"}
-            </span>
           </div>
         </div>
+        {showInspector && (
+          <div className="embedded-component-details">
+            {inspector}
+            {pumpAnalysis && (
+              <details className="factory-education-note">
+                <summary>내부 누설 열화 분석</summary>
+                {pumpAnalysis}
+              </details>
+            )}
+          </div>
+        )}
       </section>
     );
   }
@@ -1747,10 +1996,7 @@ export function FactoryViewport({
                 {pumpDriving ? "기어 정지" : "기어 구동"}
               </button>
             </>}
-            <button type="button" className="factory-camera-reset" onClick={() => {
-              setSubpartFocused(false);
-              resetCamera.current(pumpExploded);
-            }}>기본 시점</button>
+            {cameraResetButton}
           </div>}
           <span className="factory-render-mode">
             {renderMode === "vector"
@@ -1764,238 +2010,10 @@ export function FactoryViewport({
                     : modelStatus === "ready" ? "UCI 사이클 기반 개념 모델" : ""}
           </span>
         </div>
-        {focusedRig && (
-          <aside
-            className="factory-inspector"
-            aria-label={`${focusedRig.rigId} ${focusedRig.rigName} 상세`}
-          >
-            <div className="factory-inspector-heading">
-              <div>
-                <h3>
-                  {step === "rig"
-                    ? focusedRig.rigName
-                    : step === "component"
-                      ? focusedPart?.name
-                      : subpartFocused ? activeDetail?.name : `${focusedPart?.name ?? ""} 내부 구조`}
-                </h3>
-                <p>
-                  <span>{focusedRig.rigId} · UCI 원본 Cycle {focusedRig.sourceCycleId + 1}</span>
-                </p>
-              </div>
-              {step !== "subpart" && <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
-                `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>}
-            </div>
-            {focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
-              {focusedPart.name} 진단 상세 <Icon name="right" size={15} />
-            </button>}
-            {step === "rig" && (
-              <>
-                <p className="factory-inspector-lede">
-                  구성품 상태를 선택해 센서 근거와 점검 권고를 확인하세요.
-                </p>
-                <ul className="factory-component-list">
-                  {focusedRig.components.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        className="factory-component-option"
-                        aria-pressed={activePart === item.id}
-                        onClick={() => selectComponent(item.id)}
-                      >
-                        <span>{item.name}</span>
-                        <span className={`rig-status ${item.severity}`}>
-                          <i />
-                          {statusText[item.severity]}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {priorityItem && (
-                  <div className="factory-priority-note">
-                    <strong>먼저 확인</strong>
-                    <span>
-                      {priorityItem.name} · {priorityItem.action}
-                    </span>
-                  </div>
-                )}
-                <details className="factory-sensor-disclosure">
-                  <summary>센서 6개 요약 보기</summary>
-                  <dl>
-                    {(
-                      Object.entries(sensors) as [
-                        keyof typeof sensors,
-                        (typeof sensors)[keyof typeof sensors],
-                      ][]
-                    ).map(([id, sensor]) => (
-                      <div key={id}>
-                        <dt>
-                          {sensor.name} <small>{id}</small>
-                        </dt>
-                        <dd>
-                          {focusedRig.series[id].at(-1)?.toFixed(sensor.decimals)} {sensor.unit}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <small>60초 UCI 실험 사이클의 마지막 샘플</small>
-                </details>
-              </>
-            )}
-            {step === "component" && focusedPart && (
-              <>
-                <div className="factory-state-line">
-                  <span className={`rig-status ${focusedPart.severity}`}>
-                    <i />
-                    {statusText[focusedPart.severity]}
-                  </span>
-                  <span>
-                    {focusedPart.metric}: {focusedPart.value} {focusedPart.unit}
-                  </span>
-                </div>
-                <dl className="factory-evidence-list">
-                  <div>
-                    <dt>
-                      <TermHelp term="실험 라벨">
-                        UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은
-                        아닙니다.
-                      </TermHelp>
-                    </dt>
-                    <dd>{focusedPart.description}</dd>
-                  </div>
-                  <div>
-                    <dt>관련 센서 · 사이클 평균</dt>
-                    <dd>
-                      {focusedSensor?.name} ({focusedPart.sensor}) · {sensorValue}{" "}
-                      {focusedSensor?.unit}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>권장 점검</dt>
-                    <dd>{focusedPart.action}</dd>
-                  </div>
-                  {priority !== undefined && priority > 0 && <div>
-                    <dt>점검 우선순위</dt><dd>{priority}위</dd>
-                  </div>}
-                </dl>
-                {focusedPart.id !== "pump" && <details className="factory-education-note">
-                  <summary>교육용 열화 표현</summary>
-                  <TermHelp term="열화">
-                    구성품의 성능이나 상태 저하를 가리킵니다. 강조 부위는 실험 라벨에 연결한 교육용
-                    메커니즘 예시이지, 실제 손상 위치 측정값이 아닙니다.
-                  </TermHelp>
-                  <p>
-                    {degradedTargets?.labels.length
-                      ? `이 상태에서 3D로 강조하는 예시: ${degradedTargets.labels.join(" · ")}`
-                      : "현재 실험 라벨에서 교육용으로 강조할 열화 부위가 없습니다."}
-                  </p>
-                </details>}
-                <button
-                  className="primary-button factory-next-action"
-                  onClick={() => setStep("subpart")}
-                >
-                  {hydraulicReady && focusedPart.id === "pump" ? "커버 개방" : "내부 부품과 구조 보기"} <Icon name="forward" size={16} />
-                </button>
-                <button className="factory-secondary-action" onClick={() => setStep("rig")}>
-                  다른 구성품 선택
-                </button>
-              </>
-            )}
-            {step === "subpart" && focusedPart && activeDetail && (
-              <>
-                {subpartFocused && <div className="factory-selected-part">
-                  <strong>{activeDetail.name}</strong>
-                  <span>{hydraulicReady && focusedPart.id === "pump" && internalPart === 7
-                    ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
-                    : activeDetail.desc}</span>
-                  {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
-                  <span
-                    className={
-                      degradedTargets?.partIndices.includes(internalPart)
-                        ? `part-condition ${focusedPart.severity}`
-                        : "part-condition neutral"
-                    }
-                  >
-                    {degradedTargets?.partIndices.includes(internalPart)
-                      ? "교육용 열화 표현"
-                      : "구조 설명"}
-                  </span>
-                </div>}
-                <p className="factory-list-label">내부 부품 선택</p>
-                <ul className="factory-part-list">
-                  {partDetails.map((part, index) => {
-                    const degraded = degradedTargets?.partIndices.includes(index) ?? false;
-                    return (
-                      <li key={part.name}>
-                        <button
-                          className="factory-part-option"
-                          aria-pressed={subpartFocused && internalPart === index}
-                          onClick={() => selectInternalPart(index)}
-                        >
-                          <span>{part.name}</span>
-                          <small>{degraded ? "열화 예시" : "구조"}</small>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <dl className="factory-evidence-list factory-subpart-evidence">
-                  <div>
-                    <dt>구성품 상태</dt>
-                    <dd>
-                      {focusedPart.name} · {statusText[focusedPart.severity]}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>관련 센서값</dt>
-                    <dd>
-                      {focusedSensor?.name} · {sensorValue} {focusedSensor?.unit}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>권장 점검</dt>
-                    <dd>{focusedPart.action}</dd>
-                  </div>
-                </dl>
-                <details className="factory-education-note">
-                  <summary>상태 해석 안내</summary>
-                  <p>
-                    {focusedPart.description} 이 설명은 실험 라벨을 바탕으로 한 교육용 안내이며
-                    원인을 확정하지 않습니다.
-                  </p>
-                </details>
-                <button className="factory-secondary-action" onClick={() => { setSubpartFocused(false); setStep("component"); }}>
-                  외형 보기
-                </button>
-              </>
-            )}
-          </aside>
-        )}
+        {inspector}
       </div>
-      {showMotionNotes && <section className="factory-motion-notes" aria-labelledby="factory-motion-title">
-        <header>
-          <h3 id="factory-motion-title">구성품별 내부 동작 예시</h3>
-          <label>
-            열화 예시 비교
-            <select value={motionExample} onChange={event => setMotionExample(event.target.value as Severity | "current")}>
-              <option value="current">현재 운전 상태</option>
-              {(["normal", "observe", "caution", "risk"] as const).map(severity => (
-                <option key={severity} value={severity}>{statusText[severity]} 예시</option>
-              ))}
-            </select>
-          </label>
-        </header>
-        <p>현재 UCI 등급에 대응하는 교육용 동작입니다. 예시 선택과 재생은 가상 운전 상태에 영향을 주지 않습니다.</p>
-        <ul>
-          {rig.components.map(({ id, name, severity }) => {
-            const displayed = motionExample === "current" ? severity : motionExample;
-            return <li key={id}>
-              <strong>{name} <small>{statusText[displayed]}{motionExample !== "current" && " 예시"}</small></strong>
-              <span>{hydraulicMotionDescriptions[id][displayed]}</span>
-            </li>;
-          })}
-        </ul>
-      </section>}
-      {pumpInternal && <PumpExplorer rig={rig} item={focusedPart} reference={pumpReference} retrospective={retrospective} hideStructure />}
+      {motionNotes}
+      {pumpAnalysis}
     </section>
   );
 }
