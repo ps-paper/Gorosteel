@@ -5,6 +5,7 @@
 3. /api/health에 DB 연결 상태(FR-13)가 있고, DB를 못 쓰면 degraded.
 4. /api/components 등급마다 상태 단계(FR-14)가 모델 피드 표와 같다.
 5. manifest 해시는 체크아웃 줄바꿈(CRLF/LF)과 무관하다.
+6. 피드와 리포트 판단 근거가 결과 파일을 한 번만 읽는다 (첫 리포트 미리보기 지연).
 """
 import gzip
 import json
@@ -20,6 +21,7 @@ import app.db as db
 import app.main as main
 from app.routers import components, rigs
 from app.services.handoff_info import handoff_summary
+from app.services import model_feed
 from app.services.model_feed import LABELS, judge_cycle, model_feed_gzip, model_feed_json
 
 
@@ -63,6 +65,19 @@ class ModelFeedGzipTest(unittest.TestCase):
         plain = rigs.get_model_feed("HYD-01", request(""))
         self.assertNotIn("content-encoding", plain.headers)
         self.assertEqual(plain.body, model_feed_json())
+
+
+class ReferenceCacheTest(unittest.TestCase):
+    def test_feed_and_report_evidence_share_one_parse_of_the_result_file(self):
+        model_feed._cached_reference.cache_clear()
+        model_feed._model_feed_json.cache_clear()
+        model_feed._model_feed_gzip.cache_clear()
+        model_feed_json()
+        before = model_feed._cached_reference.cache_info()
+        model_feed.top_evidence(1500, "valve")
+        after = model_feed._cached_reference.cache_info()
+        self.assertEqual(after.misses, before.misses)  # 리포트가 결과 파일을 다시 읽지 않는다
+        self.assertGreater(after.hits, before.hits)
 
 
 class HealthTest(unittest.TestCase):

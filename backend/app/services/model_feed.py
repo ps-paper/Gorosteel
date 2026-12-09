@@ -260,7 +260,9 @@ def model_version() -> str | None:
 
 @lru_cache(maxsize=1)
 def _model_feed_json(file_signature) -> bytes:
-    reference_version, reference = _reference_rows(file_signature)
+    # 리포트 판단 근거(top_evidence)와 같은 캐시를 써서 결과 파일(수십 MB JSON)을 한 번만 읽는다.
+    # 따로 읽으면 서버 시작 후 첫 리포트 미리보기가 Render에서 2.5초 걸렸다 (12/9 측정).
+    reference_version, reference = _cached_reference(file_signature)
     cycles = []
     try:
         with CYCLES_CSV.open(encoding="utf-8-sig", newline="") as file:
