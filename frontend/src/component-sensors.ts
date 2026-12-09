@@ -4,17 +4,17 @@ import type { ReplayCycle } from "./uci-mapping";
 export const indicators = {
   CE_mean: { name: "냉각 효율", unit: "%", decimals: 2 },
   CP_mean: { name: "냉각 동력", unit: "kW", decimals: 3 },
-  TS1_mean: { name: "온도", unit: "℃", decimals: 2 },
-  TS2_mean: { name: "온도", unit: "℃", decimals: 2 },
-  PS2_mean: { name: "평균 압력", unit: "bar", decimals: 2 },
-  PS2_std: { name: "압력 표준편차", unit: "bar", decimals: 2 },
+  TS1_mean: { name: "온도 1", unit: "℃", decimals: 2 },
+  TS2_mean: { name: "온도 2", unit: "℃", decimals: 2 },
+  PS2_mean: { name: "평균 압력 2", unit: "bar", decimals: 2 },
+  PS2_std: { name: "압력 표준편차 2", unit: "bar", decimals: 2 },
   FS1_mean: { name: "주 회로 유량", unit: "L/min", decimals: 2 },
   FS2_mean: { name: "냉각 회로 관련 유량", unit: "L/min", decimals: 2 },
   VS1_mean: { name: "진동", unit: "mm/s", decimals: 2 },
   SE_mean: { name: "시스템 효율", unit: "%", decimals: 2 },
   EPS1_mean: { name: "모터 소비전력", unit: "W", decimals: 1 },
-  PS1_mean: { name: "평균 압력", unit: "bar", decimals: 2 },
-  PS1_std: { name: "압력 표준편차", unit: "bar", decimals: 2 },
+  PS1_mean: { name: "평균 압력 1", unit: "bar", decimals: 2 },
+  PS1_std: { name: "압력 표준편차 1", unit: "bar", decimals: 2 },
 };
 
 export type Indicator = keyof typeof indicators & keyof ReplayCycle["features"];
