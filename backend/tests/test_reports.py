@@ -90,6 +90,26 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(next(item for item in report_service.build_report("r1", payload)["components"]
                               if item["component"] == "pump")["rulText"], "P-F 간격(41일) 이상 남음")
 
+    def test_spare_line_lists_orders_not_yet_arrived_fr36(self):
+        payload = run(cycle=30)
+        payload["regularOrders"] = [
+            {"partId": "accumulator-charging-kit", "name": "축압기 질소 충전·측정 키트", "unit": "세트", "qty": 1, "arrivalCycle": 35},
+            {"partId": "accumulator-charging-kit", "name": "축압기 질소 충전·측정 키트", "unit": "세트", "qty": 1, "arrivalCycle": 35},
+            {"partId": "valve-kit", "name": "비례 방향 제어 밸브", "unit": "개", "qty": 1, "arrivalCycle": 21},   # already arrived
+        ]
+        payload["partWaits"] = [{"part": "accumulator", "partIds": ["accumulator-charging-kit"], "from": 28, "arrivalCycle": 35}]
+        report = report_service.build_report("r1", payload)
+        self.assertEqual([(item["partId"], item["qty"], item["waiting"]) for item in report["spareParts"]],
+                         [("accumulator-charging-kit", 2, True)])
+        self.assertEqual(report["spareLine"], "준비할 예비품(가상): 축압기 질소 충전·측정 키트 2세트 · 35일째 도착 예정 [부품 대기]")
+        subject, text, body = report_service.render_mail(report)
+        self.assertIn(report["spareLine"], text)
+        self.assertIn("35일째 도착 예정", body)
+
+    def test_spare_line_without_pending_orders(self):
+        report = report_service.build_report("r1", run(cycle=4))
+        self.assertEqual((report["spareParts"], report["spareLine"]), ([], "준비할 예비품(가상): 도착 대기 중인 발주 없음"))
+
     def test_preview_uses_the_latest_saved_run_and_404_without_one(self):
         with self.assertRaises(HTTPException) as empty:
             reports.preview()
