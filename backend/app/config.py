@@ -26,3 +26,6 @@ RISK_WEIGHTS = {"health": 0.6, "risk_probability": 0.4}
 COMPONENT_IMPORTANCE = {"cooler": 1, "valve": 3, "pump": 4, "accumulator": 2}
 INSPECTION_RISK_PROBABILITY = 0.5
 PF_CURVES_FILE = MODEL_DIR / "pf-curves.json"
+
+# 정기점검 주기(FR-27·29): 14일 = 14사이클 (1 Cycle = 1일, D13). 프론트 maintenanceConfig.inspectionInterval과 같아야 한다.
+INSPECTION_INTERVAL_CYCLES = 14

@@ -39,7 +39,7 @@ function surfaceTexture(brushed: boolean) {
   return texture;
 }
 
-export async function loadHydraulicModel() {
+async function buildHydraulicModel() {
   const { scene } = await new GLTFLoader().loadAsync(
     import.meta.env.BASE_URL + "assets/hydraulic-monitor.glb",
   );
@@ -136,10 +136,48 @@ export async function loadHydraulicModel() {
     gears.right.rotation.z = phase - angle;
   }
 
+  function reset() {
+    revealInternals(false);
+    pose("assembly", 0);
+    unit.visible = false;
+    pump.visible = false;
+    if (fan) fan.rotation.z = 0;
+  }
+
   function dispose() {
     motion.dispose();
     for (const resource of resources) resource.dispose();
   }
   pose("assembly", 0);
-  return { unit, pump, fan, pose, dispose, revealInternals, animateInternals, internals: motion.root };
+  return { unit, pump, fan, pose, reset, dispose, revealInternals, animateInternals, internals: motion.root };
+}
+
+export type HydraulicModel = Awaited<ReturnType<typeof buildHydraulicModel>>;
+
+let cachedModel: HydraulicModel | undefined;
+let pendingLoad: Promise<HydraulicModel> | undefined;
+
+export function getCachedHydraulicModel(): HydraulicModel | undefined {
+  return cachedModel;
+}
+
+export function loadHydraulicModel(): Promise<HydraulicModel> {
+  if (cachedModel) return Promise.resolve(cachedModel);
+  if (!pendingLoad) {
+    pendingLoad = buildHydraulicModel()
+      .then(model => {
+        cachedModel = model;
+        return model;
+      })
+      .catch(error => {
+        pendingLoad = undefined;
+        throw error;
+      });
+  }
+  return pendingLoad;
+}
+
+export function preloadHydraulicModel() {
+  if (cachedModel || pendingLoad) return;
+  void loadHydraulicModel().catch(() => {});
 }

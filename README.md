@@ -56,7 +56,7 @@ Gorosteel/
 
 세 영역은 두 가지 약속으로 이어집니다. 담당자끼리 먼저 맞춰 주세요.
 
-- **ML → 백엔드**: 모델을 `ml/models/{cooler|valve|pump|accumulator}.joblib`으로 저장합니다. 입력 컬럼은 `hyd_cycles.csv`에서 라벨을 뺀 특징입니다.
+- **ML → 백엔드** (12/8 확정, 배치 예측 구조): 모델 8개(분류 4 + 건강 지수 회귀 4)와 manifest는 `ml/models/handoff/`에 있습니다. 파이프라인(`ml/pipeline`)이 이 모델로 예측해 결과 파일 `ml/models/uci-lda-health.json`을 만들고, 백엔드는 그 결과 파일만 읽습니다(파일이 바뀌면 자동으로 다시 읽음). 입력 열은 D8 특징 415개이며 순서는 manifest의 `inputColumns`입니다.
 - **백엔드 → 프론트엔드**: API 경로와 응답 형식입니다. 초안은 [backend/README.md](backend/README.md)에 있습니다.
 
 ## 빠른 시작
@@ -72,7 +72,8 @@ uvicorn app.main:app --reload          # http://localhost:8000/docs 에서 API �
 # 2) 프론트엔드 (터미널 2)
 cd frontend
 npm install
-npm run dev                            # http://localhost:5173
+cp .env.example .env.local             # 처음 한 번, 기존 설정이 없을 때
+npm run dev                            # http://localhost:8443
 
 # 3) 분석·학습
 pip install -r ml/requirements.txt
@@ -80,6 +81,64 @@ jupyter notebook ml/notebooks
 ```
 
 프론트엔드가 `/api`로 보내는 요청은 개발 서버가 백엔드(8000번 포트)로 전달합니다. 화면에 "백엔드: 연결됨"이 보이면 둘이 제대로 이어진 것입니다.
+
+## 재현 절차 (WBS 4.4.7, 12/8)
+
+같은 데이터에서 같은 모델·같은 화면 결과가 나오도록 아래를 지킵니다.
+
+### 1) 기준 환경: Python 3.10 + 고정 버전
+
+| 라이브러리 | 버전 | 어디에 고정했나 |
+|---|---|---|
+| Python | 3.10 | `backend/Dockerfile`, `deploy/Dockerfile`, CI(`.github/workflows/ci.yml`) |
+| scikit-learn | 1.7.2 | `backend/requirements.txt`, `ml/pipeline/requirements-airflow.txt` |
+| numpy | 2.2.6 | 〃 |
+| pandas | 2.3.3 | 〃 |
+| scipy | 1.15.3 | 〃 |
+| joblib | 1.6.0 | 〃 |
+
+- 이 버전은 모델 인계물을 만든 환경과 같습니다(`ml/models/handoff/manifest.json`의 `libraries`). 모델 파일(.joblib)은 만든 환경과 같은 scikit-learn·numpy에서만 안전하게 불러올 수 있습니다.
+- Airflow 이미지는 Airflow 2.10.5 공식 이미지라 Python 3.12지만, 학습·예측 라이브러리는 위와 같은 버전입니다.
+- numpy 2.2.6은 Python 3.10~3.13만 지원합니다. 내 PC가 Python 3.14면 Docker(`docker compose up`)로 실행합니다.
+- `ml/requirements.txt`는 노트북·분석용이라 범위(`>=`)로 둡니다. 분석 숫자를 공식으로 다시 낼 때는 위 기준 환경을 씁니다.
+
+### 2) 난수 시드
+
+| 어디 | 시드 |
+|---|---|
+| RandomForest (밸브·펌프 건강 지수, 비교 실험) | `random_state=0` (`ml/pipeline/handoff.py`, `ml/experiments/soa/*.py`) |
+| 무작위 교차 검증 (비교용) | `StratifiedKFold(5, shuffle=True, random_state=0)` |
+| 공식 평가 (시간 순서 블록 5-fold, D3) | 섞지 않음 → 난수 없음 |
+| 파이프라인 데이터 오류 시나리오 | `np.random.default_rng(0)` (`ml/pipeline/steps.py`) |
+| LDA·Ridge·StandardScaler | 난수를 쓰지 않음 |
+
+### 3) 처음부터 다시 만들기
+
+```bash
+# (1) 원본 받기: data/raw (3절)
+# (2) 특징 415개(D8)는 ml/experiments/soa/features.py가 원본에서 계산 (캐시는 ml/experiments/soa/cache, git 제외)
+#     캐시(pickle)는 만든 환경의 pandas 버전에 묶입니다. 다른 환경에서 읽기 오류가 나면 cache 폴더를 지우면 원본에서 다시 계산합니다.
+# (3) 인계 모델 8개 + manifest를 기준 환경에서 만들기 (Git Bash는 앞에 MSYS_NO_PATHCONV=1)
+docker run --rm -v "$PWD:/repo:ro" -v "$PWD/ml/models/handoff:/out" python:3.10-slim sh /repo/ml/pipeline/handoff_docker.sh
+# (4) 받은 쪽 검증: 파일 해시 8개, 라이브러리 버전, 입력 열 415개, 기준 사이클 16개 예측이 manifest와 같은지
+python -m ml.pipeline.handoff --verify
+# (5) 화면 결과 파일 다시 만들기 (블록 5-fold 예측 + RUL·P-F, 게이트 통과 시 배포)
+python -m ml.pipeline --blocks 5
+```
+
+### 4) 자동 확인
+
+- PR마다 CI가 Python 3.10에서 백엔드 시험, 파이프라인 게이트 시험, 프론트 시험·타입 검사·빌드를 돌립니다.
+- `/api/health`의 `handoff.matchesFeed`가 `true`면 배포된 인계 모델과 화면 결과 파일이 같은 모델 버전입니다.
+
+## 운영: 로그·응답 시간 (WBS 6.2·5.2, 12/8)
+
+자세한 내용은 `문서/04_설계/고로쇠_시스템운영가이드_v1.0.pdf`.
+
+- 백엔드는 모든 `/api` 요청을 한 줄씩 남깁니다(NFR-10): `시각 수준 app.request GET /api/... -> 상태 (처리 ms)`. 4xx는 WARNING, 5xx·예외는 ERROR.
+- 보기: `docker compose logs -f backend` · 오류만: `docker compose logs backend | grep -E "WARNING|ERROR"`
+- 설정(`backend/.env`): `LOG_LEVEL`(기본 INFO), `LOG_FILE`(지정 시 파일에도 저장, 5 MB마다 새 파일·3개 보관). 예시는 `backend/env.example`.
+- 응답 헤더 `X-Process-Time-Ms`에 서버 처리 시간이 들어갑니다. 응답 시간 측정(NFR-01, 2초 이내): `python backend/scripts/measure_response.py --base http://127.0.0.1:8000`
 
 ---
 

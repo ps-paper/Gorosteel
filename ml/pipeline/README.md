@@ -48,5 +48,11 @@ http://localhost:18080/ 에서 DAG `gorosteel_retrain` → Trigger DAG w/ config
 | 5 + 라벨 오류 | 차단 | 밸브 0.246, 펌프 0.327 |
 | 5 | 통과 · 배포 | 블록 5-fold F1: 냉각기 0.981, 밸브 1.000, 펌프 0.995, 축압기 0.742 (참고) |
 
+**Airflow(Docker) 블록 5 배포 실행 (12/8, WBS 4.5.2)**: `{"blocks": 5, "corrupt": null}`로 DAG를 실행해
+7단계(ingest → quality → train_evaluate → gate → export → deploy → check_backend)가 모두 성공했다(약 1시간 30분, SequentialExecutor).
+새로 만든 결과 파일을 커밋된 파일과 비교하면 2,205 사이클 × 4부품 = 8,820개 판정이 하나도 바뀌지 않았고,
+건강 지수·RUL·P-F 곡선 파일도 같다. 차이는 판단 근거 기여도 숫자의 소수점과 등급 확률 최대 0.0009뿐이라
+(Docker 리눅스와 로컬 Windows의 부동소수점 차이) 커밋된 결과 파일을 그대로 둔다.
+
 블록 2와 4에서 학습에 없던 냉각기 상태가 나타나 막히는 것은 의도한 동작이다. 실제 현장이라면 "처음 보는 상태가
 들어왔으니 그 상태의 데이터가 쌓일 때까지 기존 모델을 유지한다"는 판단에 해당한다.

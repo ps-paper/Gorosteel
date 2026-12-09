@@ -1,0 +1,281 @@
+"""FR-26~30: 2주 점검 리포트 (미리보기·메일 발송·발송 이력).
+
+리포트 값은 "같은 시점의 대시보드 값"이어야 한다(FR-26). 그래서 백엔드가 따로 다시 판정하지 않고, 프론트가 저장한
+가상 운전 기록(maintenance_runs.payload)의 마지막 관측 사이클 값(모델 판정·건강 지수·위험 점수·이력 RUL D14)을 그대로 쓴다.
+판단 근거 상위 3개만 같은 원본 사이클의 결과 파일 설명값에서 가져온다.
+
+리포트 순서(FR-27): ① 다음 점검 전 고장(위험 진입) 도달 예상 부품(RUL ≤ 다음 점검까지 남은 일수) 먼저, ② 나머지는 위험 점수 순.
+RUL을 쓸 수 없는 부품(냉각기, 축압기)은 위험 점수로만 정한다. 보류 중인 축압기는 위험 점수 0이라 맨 뒤로 간다(D12).
+주기 단축 권장(FR-29): 평균 P-F 간격 ÷ 2 < 점검 주기(14일)인 부품 (현재 밸브 20 ÷ 2 = 10일).
+
+메일 계정은 환경 변수(.env)에만 둔다(NFR-11). 수신자는 설정된 팀원 주소만 쓰고, 요청 본문으로 받지 않는다.
+"""
+import html
+import json
+import os
+import re
+import smtplib
+import ssl
+import threading
+import logging
+from email.message import EmailMessage
+from time import time_ns
+
+from app.config import INSPECTION_INTERVAL_CYCLES
+from app.db import maintenance_connection
+from app.services.model_feed import top_evidence
+
+logger = logging.getLogger(__name__)
+COMPONENTS = ("cooler", "valve", "pump", "accumulator")
+NAMES = {"cooler": "냉각기", "valve": "제어 밸브", "pump": "유압 펌프", "accumulator": "축압기"}
+STATE_TEXT = {"normal": "정상", "observe": "관찰", "caution": "주의", "risk": "위험"}
+DISCLAIMER = "UCI 실험 장치 데이터 기반, 실제 설비 검증 전"
+DAY_NOTE = "잔여 수명은 1 Cycle = 하루 1회 측정을 가정한 가상 일수입니다 (D13)"
+
+
+class ReportUnavailable(Exception):
+    pass
+
+
+class MailError(Exception):
+    pass
+
+
+def _now() -> int:
+    return time_ns() // 1_000_000
+
+
+def _number(value):
+    return float(value) if type(value) in (int, float) else None
+
+
+def _rul(part: str, reading: dict) -> tuple[float | None, str]:
+    if reading.get("held"):
+        return None, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)"
+    if part == "cooler":
+        return None, "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)"
+    pf = _number(reading.get("rulPfCycles"))
+    if reading.get("rulValidated") is not True or pf is None:
+        return None, "검증 불가 (신뢰도 낮음·참고)" if part == "accumulator" else "검증 불가"
+    rul = _number(reading.get("rulCycles"))
+    if rul is None:
+        return None, f"P-F 간격({pf:g}일) 이상 남음"
+    return rul, f"{rul:g}일"
+
+
+def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
+    observations = [item for item in payload.get("observations") or []
+                    if isinstance(item, dict) and type(item.get("cycle")) is int and isinstance(item.get("models"), dict)]
+    if not observations:
+        raise ReportUnavailable("리포트를 만들 가상 운전 관측이 아직 없습니다")
+    last = max(observations, key=lambda item: item["cycle"])
+    cycle = last["cycle"]
+    next_inspection = payload.get("nextInspection")
+    if type(next_inspection) is not int:
+        next_inspection = cycle + INSPECTION_INTERVAL_CYCLES
+    days_left = max(0, next_inspection - cycle)
+    source_cycle = last["source"] + 1 if type(last.get("source")) is int else None
+    base = (public_url or "").rstrip("/")
+    parts = []
+    for part in COMPONENTS:
+        reading = last["models"].get(part)
+        if not isinstance(reading, dict):
+            continue
+        rul, rul_text = _rul(part, reading)
+        pf = _number(reading.get("rulPfCycles")) if reading.get("rulValidated") is True else None
+        state = reading.get("predicted")
+        parts.append({
+            "component": part, "name": NAMES[part], "state": state, "stateText": STATE_TEXT.get(state, "판정 없음"),
+            "label": reading.get("label"), "labelSeverity": reading.get("labelSeverity"),
+            "health": _number(reading.get("health")),
+            "riskScore": 0.0 if reading.get("held") else (_number(reading.get("riskScore")) or 0.0),
+            "dashboardRank": reading.get("rank") if type(reading.get("rank")) is int else None,
+            "rulCycles": rul, "rulLowerCycles": _number(reading.get("rulLowerCycles")), "rulText": rul_text,
+            "failsBeforeInspection": rul is not None and rul <= days_left,
+            "shortenInspection": pf is not None and pf / 2 < INSPECTION_INTERVAL_CYCLES,
+            "held": bool(reading.get("held")), "lowConfidence": bool(reading.get("lowConfidence")),
+            "evidence": top_evidence(source_cycle, part) if source_cycle else [],
+            "link": f"{base}/equipment/{part}",
+        })
+    parts.sort(key=lambda item: (not item["failsBeforeInspection"], -item["riskScore"], item["component"]))
+    for rank, item in enumerate(parts, start=1):
+        item["reportRank"] = rank
+    return {
+        "runId": run_id, "generatedAt": _now(), "cycle": cycle, "nextInspection": next_inspection, "daysLeft": days_left,
+        "inspectionIntervalCycles": INSPECTION_INTERVAL_CYCLES, "sourceCycle": source_cycle,
+        "modelVersion": payload.get("modelVersion"), "policyVersion": payload.get("policyVersion"),
+        "orderRule": "다음 점검 전 고장 가능 부품 먼저, 나머지는 위험 점수 순 (FR-27)",
+        "components": parts, "disclaimer": DISCLAIMER, "dayNote": DAY_NOTE,
+    }
+
+
+def _day_based(payload: dict) -> bool:
+    """1 Cycle = 1일(D13) 기록만 리포트한다. 12분 = 1 Cycle 시절(policy v7 이전) 기록은 남은 일수가 맞지 않는다."""
+    timing = payload.get("timing")
+    return not isinstance(timing, dict) or timing.get("cyclesPerDay", 1) == 1
+
+
+def latest_run(run_id: str | None) -> tuple[str, dict]:
+    """run_id가 없으면 1 Cycle = 1일 기준으로 저장된 가장 최근 가상 운전을 쓴다."""
+    with maintenance_connection() as connection:
+        if run_id:
+            rows = connection.execute("SELECT id, payload FROM maintenance_runs WHERE id = ?", (run_id,)).fetchall()
+        else:
+            rows = connection.execute("SELECT id, payload FROM maintenance_runs ORDER BY updated_at DESC, rowid DESC").fetchall()
+    if run_id and not rows:
+        raise ReportUnavailable(f"가상 운전 기록 {run_id}을(를) 찾을 수 없습니다")
+    for row in rows:
+        payload = json.loads(row["payload"])
+        if _day_based(payload):
+            return row["id"], payload
+    if run_id:
+        raise ReportUnavailable("이전 정책(1 Cycle = 12분) 기록이라 리포트를 만들 수 없습니다. 새 가상 운전을 시작해 주세요")
+    raise ReportUnavailable("저장된 가상 운전 기록이 없습니다")
+
+
+# ---------------------------------------------------------------- 메일
+def mail_settings() -> dict:
+    env = os.environ.get
+    port = int(env("GOROSTEEL_SMTP_PORT") or 587)
+    recipients = [item.strip() for item in (env("GOROSTEEL_REPORT_TO") or "").split(",") if item.strip()]
+    return {
+        "host": env("GOROSTEEL_SMTP_HOST"), "port": port, "user": env("GOROSTEEL_SMTP_USER"),
+        "password": env("GOROSTEEL_SMTP_PASSWORD"), "sender": env("GOROSTEEL_MAIL_FROM") or env("GOROSTEEL_SMTP_USER"),
+        "security": (env("GOROSTEEL_SMTP_SECURITY") or ("ssl" if port == 465 else "starttls")).lower(),
+        "recipients": recipients, "public_url": env("GOROSTEEL_PUBLIC_URL"),
+        "auto_days": int(env("GOROSTEEL_REPORT_AUTO_DAYS")) if (env("GOROSTEEL_REPORT_AUTO_DAYS") or "").strip() else None,
+    }
+
+
+def mask(address: str) -> str:
+    """발송 이력에 주소를 그대로 노출하지 않는다 (배포 화면은 외부에서도 열린다)."""
+    name, _, domain = address.partition("@")
+    return f"{name[:2]}***@{domain}" if domain else "***"
+
+
+def render_mail(report: dict) -> tuple[str, str, str]:
+    subject = f"[고로쇠] 2주 점검 리포트 · 가상 운전 {report['cycle']}일째 · 다음 점검 {report['nextInspection']}일째"
+    lines = [f"생성: 가상 운전 {report['cycle']}일째 · 다음 점검 {report['nextInspection']}일째 ({report['daysLeft']}일 남음)",
+             f"순서: {report['orderRule']}", ""]
+    rows = []
+    for item in report["components"]:
+        badges = [text for flag, text in ((item["failsBeforeInspection"], "점검 전 고장 가능"),
+                                          (item["shortenInspection"], "주기 단축 권장"),
+                                          (item["lowConfidence"], "신뢰도 낮음·참고")) if flag]
+        health = "—" if item["health"] is None else f"{item['health']:.2f}"
+        label = "" if item["labelSeverity"] is None else f" (실험 정답 {STATE_TEXT.get(item['labelSeverity'], item['labelSeverity'])})"
+        evidence = ", ".join(f"{e['sensor']} {e['value']:+g}" for e in item["evidence"]) or "—"
+        lines += [f"{item['reportRank']}. {item['name']} · {item['stateText']}{label} · 건강 지수 {health} · 잔여 수명 {item['rulText']}"
+                  + (f" · [{' / '.join(badges)}]" if badges else ""),
+                  f"   판단 근거: {evidence}" + (f" · {item['link']}" if item["link"].startswith("http") else "")]
+        name = html.escape(item["name"])
+        link = html.escape(item["link"])
+        # Python 3.10(Docker·배포판)은 f-string 식 안에 역슬래시를 허용하지 않으므로 링크를 먼저 만든다.
+        cell = '<a href="' + link + '">' + name + "</a>" if item["link"].startswith("http") else name
+        rows.append(
+            f"<tr><td>{item['reportRank']}</td><td>{cell}</td>"
+            f"<td>{html.escape(item['stateText'] + label)}</td><td>{health}</td><td>{html.escape(item['rulText'])}</td>"
+            f"<td>{html.escape(' / '.join(badges)) or '—'}</td><td>{html.escape(evidence)}</td></tr>")
+    lines += ["", report["dayNote"], report["disclaimer"]]
+    body_html = (
+        f"<p>{html.escape(lines[0])}<br>{html.escape(lines[1])}</p>"
+        "<table border='1' cellpadding='4' cellspacing='0'><tr><th>순서</th><th>부품</th><th>상태</th><th>건강 지수</th>"
+        "<th>잔여 수명</th><th>배지</th><th>판단 근거 상위 3</th></tr>" + "".join(rows) + "</table>"
+        f"<p>{html.escape(report['dayNote'])}<br>{html.escape(report['disclaimer'])}</p>")
+    return subject, "\n".join(lines), body_html
+
+
+def deliver(report: dict, settings: dict) -> None:
+    if not settings["host"] or not settings["sender"] or not settings["recipients"]:
+        raise MailError("메일 설정이 없습니다 (.env의 GOROSTEEL_SMTP_HOST·GOROSTEEL_SMTP_USER·GOROSTEEL_REPORT_TO 확인)")
+    subject, text, body_html = render_mail(report)
+    message = EmailMessage()
+    message["Subject"], message["From"], message["To"] = subject, settings["sender"], ", ".join(settings["recipients"])
+    message.set_content(text)
+    message.add_alternative(body_html, subtype="html")
+    try:
+        if settings["security"] == "ssl":
+            server = smtplib.SMTP_SSL(settings["host"], settings["port"], timeout=15, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(settings["host"], settings["port"], timeout=15)
+        with server:
+            if settings["security"] == "starttls":
+                server.starttls(context=ssl.create_default_context())
+            if settings["user"] and settings["password"]:
+                server.login(settings["user"], settings["password"])
+            server.send_message(message)
+    except (OSError, smtplib.SMTPException) as error:
+        # 오류 문구에 계정 정보가 섞일 수 있어 종류와 서버 응답 코드만 남긴다.
+        code = getattr(error, "smtp_code", None)
+        raise MailError(f"메일 발송 실패: {type(error).__name__}" + (f" (SMTP {code})" if code else "")) from error
+
+
+def _record(connection, report: dict, trigger: str, recipients: list[str], success: bool | None, detail: str) -> int:
+    cursor = connection.execute(
+        """INSERT INTO reports (created_at, run_id, cycle, next_inspection, trigger, recipients, success, detail, report_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (_now(), report["runId"], report["cycle"], report["nextInspection"], trigger, ",".join(mask(r) for r in recipients),
+         None if success is None else int(success), detail, json.dumps(report, ensure_ascii=False)))
+    return cursor.lastrowid
+
+
+def send_report(run_id: str | None, trigger: str = "manual") -> dict:
+    run_id, payload = latest_run(run_id)
+    settings = mail_settings()
+    report = build_report(run_id, payload, settings["public_url"])
+    try:
+        deliver(report, settings)
+        success, detail = True, "발송 완료"
+    except MailError as error:
+        success, detail = False, str(error)
+    with maintenance_connection() as connection:
+        report_id = _record(connection, report, trigger, settings["recipients"], success, detail)
+    if not success:
+        raise MailError(detail)
+    return {"id": report_id, "success": True, "detail": detail, "recipients": [mask(r) for r in settings["recipients"]],
+            "sentAt": report["generatedAt"], "report": report}
+
+
+def list_reports(limit: int) -> list[dict]:
+    with maintenance_connection() as connection:
+        rows = connection.execute(
+            """SELECT id, created_at, run_id, cycle, next_inspection, trigger, recipients, success, detail
+               FROM reports ORDER BY id DESC LIMIT ?""", (limit,)).fetchall()
+    return [{"id": row["id"], "sentAt": row["created_at"], "runId": row["run_id"], "cycle": row["cycle"],
+             "nextInspection": row["next_inspection"], "trigger": row["trigger"],
+             "recipients": [r for r in (row["recipients"] or "").split(",") if r],
+             "success": None if row["success"] is None else bool(row["success"]), "detail": row["detail"]} for row in rows]
+
+
+# ---------------------------------------------------------------- 자동 발송 (FR-28, 설정값)
+def maybe_auto_send(run_id: str, payload: dict) -> None:
+    """GOROSTEEL_REPORT_AUTO_DAYS=N이면 다음 점검 N일 전부터 점검 전까지 실행·점검 회차마다 한 번 자동 발송한다.
+    정비 기록 저장 응답을 늦추지 않도록 발송은 별도 스레드에서 한다. 설정이 없으면 아무것도 하지 않는다."""
+    settings = mail_settings()
+    days = settings["auto_days"]
+    if days is None or not settings["host"] or not settings["recipients"]:
+        return
+    cycles = [item.get("cycle") for item in payload.get("observations") or [] if isinstance(item, dict)]
+    cycle = max((c for c in cycles if type(c) is int), default=None)
+    next_inspection = payload.get("nextInspection")
+    if cycle is None or type(next_inspection) is not int or not next_inspection - days <= cycle < next_inspection:
+        return
+    report = build_report(run_id, payload, settings["public_url"])
+    with maintenance_connection() as connection:
+        exists = connection.execute(
+            "SELECT 1 FROM reports WHERE run_id = ? AND next_inspection = ? AND trigger = 'auto'",
+            (run_id, next_inspection)).fetchone()
+        if exists:
+            return
+        report_id = _record(connection, report, "auto", settings["recipients"], None, "발송 중")
+
+    def work():
+        try:
+            deliver(report, settings)
+            success, detail = True, "자동 발송 완료"
+        except MailError as error:
+            success, detail = False, str(error)
+        with maintenance_connection() as connection:
+            connection.execute("UPDATE reports SET success = ?, detail = ? WHERE id = ?", (int(success), detail, report_id))
+
+    threading.Thread(target=work, daemon=True).start()

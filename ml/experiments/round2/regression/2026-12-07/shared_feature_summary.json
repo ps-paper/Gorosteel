@@ -1,0 +1,524 @@
+{
+  "method": "D8 415 features, shared PR #40 candidate_frames, StandardScaler + Ridge(alpha=1, solver=svd)",
+  "evaluation": "5 ordered contiguous held-out blocks; inner 4 blocks choose minimum MAE; not forward-only",
+  "candidate_widths": {
+    "v2": 415,
+    "rates": 475,
+    "relative": 487,
+    "rates_relative": 547
+  },
+  "previous_baseline_max_prediction_difference": 0.0,
+  "fixed": {
+    "v2": {
+      "overall": {
+        "R2": 0.6903,
+        "MAE": 0.15176
+      },
+      "blocks": [
+        {
+          "fold": 1,
+          "R2": -6.09447,
+          "MAE": 0.32605,
+          "cooler_conditions": [
+            3
+          ]
+        },
+        {
+          "fold": 2,
+          "R2": 0.54021,
+          "MAE": 0.0827,
+          "cooler_conditions": [
+            3,
+            20
+          ]
+        },
+        {
+          "fold": 3,
+          "R2": 0.9276,
+          "MAE": 0.08052,
+          "cooler_conditions": [
+            20
+          ]
+        },
+        {
+          "fold": 4,
+          "R2": 0.90627,
+          "MAE": 0.09178,
+          "cooler_conditions": [
+            20,
+            100
+          ]
+        },
+        {
+          "fold": 5,
+          "R2": 0.60292,
+          "MAE": 0.17774,
+          "cooler_conditions": [
+            100
+          ]
+        }
+      ],
+      "by_cooler": [
+        {
+          "cooler_pct": 3,
+          "n": 732,
+          "R2": 0.26331,
+          "MAE": 0.23473
+        },
+        {
+          "cooler_pct": 20,
+          "n": 732,
+          "R2": 0.95235,
+          "MAE": 0.06963
+        },
+        {
+          "cooler_pct": 100,
+          "n": 741,
+          "R2": 0.78417,
+          "MAE": 0.15093
+        }
+      ],
+      "target_met": false
+    },
+    "rates": {
+      "overall": {
+        "R2": 0.68552,
+        "MAE": 0.1521
+      },
+      "blocks": [
+        {
+          "fold": 1,
+          "R2": -6.32958,
+          "MAE": 0.32822,
+          "cooler_conditions": [
+            3
+          ]
+        },
+        {
+          "fold": 2,
+          "R2": 0.60438,
+          "MAE": 0.08042,
+          "cooler_conditions": [
+            3,
+            20
+          ]
+        },
+        {
+          "fold": 3,
+          "R2": 0.91898,
+          "MAE": 0.08401,
+          "cooler_conditions": [
+            20
+          ]
+        },
+        {
+          "fold": 4,
+          "R2": 0.91095,
+          "MAE": 0.0909,
+          "cooler_conditions": [
+            20,
+            100
+          ]
+        },
+        {
+          "fold": 5,
+          "R2": 0.60782,
+          "MAE": 0.17696,
+          "cooler_conditions": [
+            100
+          ]
+        }
+      ],
+      "by_cooler": [
+        {
+          "cooler_pct": 3,
+          "n": 732,
+          "R2": 0.24615,
+          "MAE": 0.23603
+        },
+        {
+          "cooler_pct": 20,
+          "n": 732,
+          "R2": 0.94842,
+          "MAE": 0.07086
+        },
+        {
+          "cooler_pct": 100,
+          "n": 741,
+          "R2": 0.7902,
+          "MAE": 0.14945
+        }
+      ],
+      "target_met": false
+    },
+    "relative": {
+      "overall": {
+        "R2": 0.66447,
+        "MAE": 0.15953
+      },
+      "blocks": [
+        {
+          "fold": 1,
+          "R2": -6.76146,
+          "MAE": 0.3482,
+          "cooler_conditions": [
+            3
+          ]
+        },
+        {
+          "fold": 2,
+          "R2": 0.4463,
+          "MAE": 0.0957,
+          "cooler_conditions": [
+            3,
+            20
+          ]
+        },
+        {
+          "fold": 3,
+          "R2": 0.92859,
+          "MAE": 0.0792,
+          "cooler_conditions": [
+            20
+          ]
+        },
+        {
+          "fold": 4,
+          "R2": 0.90149,
+          "MAE": 0.0943,
+          "cooler_conditions": [
+            20,
+            100
+          ]
+        },
+        {
+          "fold": 5,
+          "R2": 0.59213,
+          "MAE": 0.18025,
+          "cooler_conditions": [
+            100
+          ]
+        }
+      ],
+      "by_cooler": [
+        {
+          "cooler_pct": 3,
+          "n": 732,
+          "R2": 0.1891,
+          "MAE": 0.25512
+        },
+        {
+          "cooler_pct": 20,
+          "n": 732,
+          "R2": 0.95223,
+          "MAE": 0.06909
+        },
+        {
+          "cooler_pct": 100,
+          "n": 741,
+          "R2": 0.77605,
+          "MAE": 0.15444
+        }
+      ],
+      "target_met": false
+    },
+    "rates_relative": {
+      "overall": {
+        "R2": 0.67804,
+        "MAE": 0.15642
+      },
+      "blocks": [
+        {
+          "fold": 1,
+          "R2": -6.44963,
+          "MAE": 0.33834,
+          "cooler_conditions": [
+            3
+          ]
+        },
+        {
+          "fold": 2,
+          "R2": 0.52553,
+          "MAE": 0.09114,
+          "cooler_conditions": [
+            3,
+            20
+          ]
+        },
+        {
+          "fold": 3,
+          "R2": 0.92067,
+          "MAE": 0.08247,
+          "cooler_conditions": [
+            20
+          ]
+        },
+        {
+          "fold": 4,
+          "R2": 0.9074,
+          "MAE": 0.09213,
+          "cooler_conditions": [
+            20,
+            100
+          ]
+        },
+        {
+          "fold": 5,
+          "R2": 0.6025,
+          "MAE": 0.17803,
+          "cooler_conditions": [
+            100
+          ]
+        }
+      ],
+      "by_cooler": [
+        {
+          "cooler_pct": 3,
+          "n": 732,
+          "R2": 0.22687,
+          "MAE": 0.2477
+        },
+        {
+          "cooler_pct": 20,
+          "n": 732,
+          "R2": 0.94912,
+          "MAE": 0.06997
+        },
+        {
+          "cooler_pct": 100,
+          "n": 741,
+          "R2": 0.78475,
+          "MAE": 0.15165
+        }
+      ],
+      "target_met": false
+    }
+  },
+  "nested": {
+    "overall": {
+      "R2": 0.68707,
+      "MAE": 0.15315
+    },
+    "blocks": [
+      {
+        "fold": 1,
+        "R2": -6.09447,
+        "MAE": 0.32605,
+        "cooler_conditions": [
+          3
+        ]
+      },
+      {
+        "fold": 2,
+        "R2": 0.54021,
+        "MAE": 0.0827,
+        "cooler_conditions": [
+          3,
+          20
+        ]
+      },
+      {
+        "fold": 3,
+        "R2": 0.92067,
+        "MAE": 0.08247,
+        "cooler_conditions": [
+          20
+        ]
+      },
+      {
+        "fold": 4,
+        "R2": 0.90149,
+        "MAE": 0.0943,
+        "cooler_conditions": [
+          20,
+          100
+        ]
+      },
+      {
+        "fold": 5,
+        "R2": 0.59213,
+        "MAE": 0.18025,
+        "cooler_conditions": [
+          100
+        ]
+      }
+    ],
+    "by_cooler": [
+      {
+        "cooler_pct": 3,
+        "n": 732,
+        "R2": 0.26331,
+        "MAE": 0.23473
+      },
+      {
+        "cooler_pct": 20,
+        "n": 732,
+        "R2": 0.94945,
+        "MAE": 0.07027
+      },
+      {
+        "cooler_pct": 100,
+        "n": 741,
+        "R2": 0.77605,
+        "MAE": 0.15444
+      }
+    ],
+    "target_met": false,
+    "choices": [
+      {
+        "fold": 1,
+        "chosen": "v2",
+        "inner_scores": [
+          {
+            "features": "v2",
+            "R2": -224.25227,
+            "MAE": 1.79229
+          },
+          {
+            "features": "rates",
+            "R2": -258.0111,
+            "MAE": 1.91575
+          },
+          {
+            "features": "relative",
+            "R2": -263.54419,
+            "MAE": 1.93555
+          },
+          {
+            "features": "rates_relative",
+            "R2": -314.29409,
+            "MAE": 2.10519
+          }
+        ],
+        "outer": {
+          "R2": -6.09447,
+          "MAE": 0.32605
+        }
+      },
+      {
+        "fold": 2,
+        "chosen": "v2",
+        "inner_scores": [
+          {
+            "features": "v2",
+            "R2": -70.57796,
+            "MAE": 0.85855
+          },
+          {
+            "features": "rates",
+            "R2": -81.79151,
+            "MAE": 0.91451
+          },
+          {
+            "features": "relative",
+            "R2": -83.4456,
+            "MAE": 0.9409
+          },
+          {
+            "features": "rates_relative",
+            "R2": -100.26175,
+            "MAE": 1.01349
+          }
+        ],
+        "outer": {
+          "R2": 0.54021,
+          "MAE": 0.0827
+        }
+      },
+      {
+        "fold": 3,
+        "chosen": "rates_relative",
+        "inner_scores": [
+          {
+            "features": "v2",
+            "R2": -0.46038,
+            "MAE": 0.29842
+          },
+          {
+            "features": "rates",
+            "R2": -0.39818,
+            "MAE": 0.2884
+          },
+          {
+            "features": "relative",
+            "R2": -0.30861,
+            "MAE": 0.2849
+          },
+          {
+            "features": "rates_relative",
+            "R2": -0.27821,
+            "MAE": 0.28002
+          }
+        ],
+        "outer": {
+          "R2": 0.92067,
+          "MAE": 0.08247
+        }
+      },
+      {
+        "fold": 4,
+        "chosen": "relative",
+        "inner_scores": [
+          {
+            "features": "v2",
+            "R2": 0.31471,
+            "MAE": 0.24145
+          },
+          {
+            "features": "rates",
+            "R2": 0.22048,
+            "MAE": 0.25464
+          },
+          {
+            "features": "relative",
+            "R2": 0.32756,
+            "MAE": 0.23596
+          },
+          {
+            "features": "rates_relative",
+            "R2": 0.25722,
+            "MAE": 0.24737
+          }
+        ],
+        "outer": {
+          "R2": 0.90149,
+          "MAE": 0.0943
+        }
+      },
+      {
+        "fold": 5,
+        "chosen": "relative",
+        "inner_scores": [
+          {
+            "features": "v2",
+            "R2": 0.4045,
+            "MAE": 0.22603
+          },
+          {
+            "features": "rates",
+            "R2": 0.35282,
+            "MAE": 0.23259
+          },
+          {
+            "features": "relative",
+            "R2": 0.41391,
+            "MAE": 0.22408
+          },
+          {
+            "features": "rates_relative",
+            "R2": 0.38287,
+            "MAE": 0.22854
+          }
+        ],
+        "outer": {
+          "R2": 0.59213,
+          "MAE": 0.18025
+        }
+      }
+    ]
+  },
+  "target": {
+    "R2_at_least": 0.8,
+    "MAE_at_most": 0.1
+  }
+}

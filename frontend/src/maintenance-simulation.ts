@@ -151,7 +151,7 @@ export function canDeferMaintenance(run: MaintenanceRun, alert: MaintenanceAlert
   const frame = currentObservation(run);
   const index = equipment.findIndex(item => item.id === alert.part);
   return ["RUNNING", "PAUSED", "MAINTENANCE_REQUIRED"].includes(run.status) && !run.issue && alert.level === "caution" &&
-    requiresMaintenance(alert) && !alert.waitingParts && !!frame &&
+    alert.resolvedAt === undefined && !alert.deferred && !alert.waitingParts && !!frame &&
     observedStatus(run, frame, index) === "caution" &&
     !frame.models[alert.part]?.safetyStop &&
     !run.repairs.some(repair => repair.alertId === alert.id && repair.result !== "confirmed") &&
@@ -214,7 +214,7 @@ export function rankMaintenance(run: MaintenanceRun) {
   const result: { event: MaintenanceAlert; rank: number; reasons: string[]; comparison?: string }[] = [];
   for (const peers of [active.filter(e => e.level === "risk"),
     active.filter(e => e.level === "caution" && requiresMaintenance(e)),
-    active.filter(e => e.scheduled && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
+    active.filter(e => e.scheduled && !e.deferred && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
     const comparable = peers.every(event => event.deadline !== undefined);
     // Decision (12/7): within an urgency group, order by the FR-04 risk score, which already includes part importance.
     const scored = peers.every(event => riskScore(event) !== undefined);
@@ -331,6 +331,14 @@ export function partsWaitSummary(run: MaintenanceRun) {
   return { count: waits.length, days: waits.reduce((total, entry) => total + Math.max(0, end(entry) - entry.from), 0),
     risk: waits.filter(entry => entry.riskAt !== undefined).length,
     riskDays: waits.reduce((total, entry) => total + (entry.riskAt === undefined ? 0 : Math.max(0, end(entry) - entry.riskAt)), 0) };
+}
+
+/** Parts waits still open right now (ordered, not yet arrived), for the live screen. */
+export function partsWaitingNow(run: MaintenanceRun) {
+  const cycle = cycleOf(run);
+  return run.alerts.flatMap(alert => alert.resolvedAt === undefined && alert.waitingParts
+    ? [{ part: alert.part, level: alert.level, arrivalCycle: alert.waitingParts.arrivalCycle,
+      daysLeft: Math.max(0, alert.waitingParts.arrivalCycle - cycle) }] : []);
 }
 
 const waitingText = (level: AlertLevel, arrivalCycle: number, cycle: number) =>
