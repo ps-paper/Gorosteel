@@ -1,0 +1,10 @@
+# Airflow 컨테이너에 추가로 설치 (ml/requirements.txt 중 파이프라인에 필요한 것만)
+# 재현성 (WBS 4.4.7, 12/8): 학습·예측 라이브러리는 모델 인계물·백엔드와 같은 버전으로 고정한다
+# (backend/requirements.txt, ml/models/handoff/manifest.json libraries). 버전이 다르면 같은 데이터로도 소수점이 달라진다.
+numpy==2.2.6
+pandas==2.3.3
+scikit-learn==1.7.2
+scipy==1.15.3
+joblib==1.6.0
+matplotlib>=3.9
+threadpoolctl>=3.5

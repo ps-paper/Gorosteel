@@ -30,6 +30,13 @@ docker compose stop               # 종료 (정비 기록은 sqlite_data 볼륨�
 - `docker compose down -v`는 정비 기록 볼륨까지 지우므로 쓰지 않습니다.
 - Windows에서 빌드가 `additional privileges requested`로 멈추면 Compose v5(buildx) 경로 처리 문제입니다. PowerShell에서 `$env:BUILDX_BAKE_ENTITLEMENTS_FS=0`을 먼저 실행하세요(영구 설정: `setx BUILDX_BAKE_ENTITLEMENTS_FS 0`).
 
+### 2주 점검 리포트 메일 (12/8, WBS 4.2.7)
+
+- `backend/env.example`을 `backend/.env`로 복사해 SMTP 계정과 수신자(팀원 주소만)를 채웁니다. `.env`는 Git에 올라가지 않고, Compose가 자동으로 읽습니다. Docker 없이 실행할 때는 같은 이름의 환경 변수를 설정합니다.
+- 설정이 없으면 `POST /api/reports/send`가 `502`와 안내 문구를 돌려주고, 미리보기(`GET /api/reports/preview`)는 그대로 동작합니다. 시연은 미리보기 화면이 우선입니다.
+- 형식은 `docs/api-interface.md`의 「2주 점검 리포트」 절, 열화 시나리오 API는 「열화 시나리오와 RUL」 절을 봅니다.
+- 테스트: `cd backend` 후 `python -m unittest discover -s tests` (19개).
+
 ### D8 특징 CSV 적재 (12/7 결정)
 
 - 기존 화면용 `uci-label-v0` 피드는 `data/processed/hyd_cycles.csv`를 계속 읽습니다. 모델 학습·추론용 `data/processed/hyd_cycles_v2.csv`는 별도로 검증해 SQLite에 적재합니다. 모델 8개와 `manifest.json`의 입력 순서가 전달되는 12/9 이후에만 모델 피드의 출처를 바꿉니다.

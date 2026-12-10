@@ -922,3 +922,107 @@
   .inspection-layout { grid-template-columns: minmax(0, 1fr); }
   .inspection-aside { position: static; }
 }
+
+/* 12/9 점검 리포트·알림센터 정리 */
+.maintenance-section-count { padding: 2px 8px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.maintenance-card { padding: 14px 16px; margin-block-start: 10px; border: 1px solid var(--line); border-radius: 10px; }
+.maintenance-card:last-child { padding-block-end: 14px; }
+.maintenance-card + .maintenance-card { border-block-start: 1px solid var(--line); }
+.maintenance-card-meta .maintenance-action-label { padding: 3px 8px; border-radius: 5px; background: var(--blue-soft); color: var(--blue-text); }
+.maintenance-card-meta .maintenance-action-label[data-level="risk"] { background: #fff3f3; color: #a42e36; }
+.maintenance-card-meta .maintenance-action-label[data-level="caution"] { background: #fff7e8; color: #8d4d08; }
+.maintenance-card-meta span + span::before { content: "·"; margin-inline-end: 12px; color: var(--muted); }
+.maintenance-metrics { padding: 10px 12px; border: 0; border-radius: 8px; background: var(--surface, #f6f8fa); }
+.maintenance-reason .ops-panel-footnote { margin-top: 6px; }
+
+.inspection-report .sim-head { margin-bottom: 4px; }
+.inspection-main > h2 { margin: 18px 0 12px; }
+.inspection-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 8px; margin: 0 0 12px; }
+.inspection-facts > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.inspection-facts dt { color: var(--muted); font-size: 12px; }
+.inspection-facts dd { margin: 4px 0 0; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.inspection-facts dd small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.inspection-subhead { margin: 18px 0 4px; font-size: 1rem; font-weight: 700; }
+.inspection-table tr[data-outside] td { color: #8d4d08; }
+.inspection-flag { padding: 2px 6px; border-radius: 4px; background: #fff7e8; color: #8d4d08; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.inspection-main .maintenance-details { margin-block: 10px; }
+.inspection-verdict h3 { margin: 2px 0 6px; font-size: 1.05rem; font-weight: 700; }
+.inspection-verdict p { margin: 6px 0 0; line-height: 1.55; }
+.inspection-verdict b { margin-inline-end: 6px; font-weight: 700; }
+.inspection-kicker { color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.inspection-verdict-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.inspection-state { padding: 3px 10px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-text); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.inspection-stock-note { margin: 10px 0; }
+.inspection-side h3 { margin: 0 0 8px; font-size: 14px; font-weight: 700; }
+.inspection-side p { margin: 4px 0; }
+.inspection-side-lead { font-weight: 650; line-height: 1.45; }
+.inspection-side-lead small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; font-weight: 400; }
+.inspection-side .inspection-summary-values { margin: 6px 0; }
+.inspection-side .inspection-summary-values div { border-top: 1px solid var(--line); }
+.inspection-side .inspection-summary-values dt { color: var(--muted); }
+.inspection-cost-total { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 10px 0 6px; padding: 10px 12px; border-radius: 8px; background: var(--blue-soft); }
+.inspection-cost-total span { color: var(--blue-text); font-size: 12px; font-weight: 700; }
+.inspection-cost-total strong { font-size: 20px; font-variant-numeric: tabular-nums; }
+.inspection-main fieldset > .ops-table-wrap { margin-top: 12px; }
+.inspection-pf[open] > summary { margin-bottom: 4px; }
+
+/* 12/9 디자인 보완: 포커스 테두리, 단위·비용 이름, 표 정렬, 부족·지연 강조 */
+/* 단계 전환·페이지 진입 때 스크립트로 포커스만 옮기는 요소(제목·패널)에는 입력창 같은 테두리를 그리지 않는다. */
+.inspection-step-title:focus, .alerts-page > .panel:focus { outline: none; }
+
+.inspection-head { margin: 8px 0 2px; }
+.inspection-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0; font-size: clamp(1.3rem, 2.6vw, 1.6rem); font-weight: 700; }
+.inspection-title .ops-status, .maintenance-card-head h3 .ops-status { font-size: 12px; padding: 3px 10px; }
+.inspection-head p { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.inspection-steps button[data-done]::before { content: "✓"; margin-inline-end: 5px; color: var(--green); }
+.inspection-main > .inspection-step-title { margin: 18px 0 12px; font-size: 1.15rem; font-weight: 700; }
+
+.inspection-callout { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--blue-text); border-radius: 6px; background: var(--blue-soft); line-height: 1.55; }
+.inspection-callout p { margin: 0; }
+.inspection-callout p + p { margin-top: 4px; }
+.inspection-callout[data-tone="wait"] { border-left-color: var(--amber); background: var(--amber-soft); }
+.inspection-callout b { display: block; margin-bottom: 2px; }
+.inspection-note { margin: 2px 0 8px; font-size: 13px; }
+
+.inspection-subhead { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.inspection-subhead-count { padding: 2px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 12px; font-weight: 700; }
+.inspection-subhead-count[data-alert] { background: var(--amber-soft); color: #8d4d08; }
+
+/* 표: 숫자 열은 제목도 오른쪽 정렬, 첫 열 회색 배경 제거 */
+.inspection-table thead th:not(:first-child) { text-align: right; }
+.inspection-table tbody th { background: none; border-radius: 0; border-bottom: 1px solid #e8edf2; color: var(--ink); font-size: 12px; font-weight: 600; white-space: normal; }
+.inspection-table tbody tr:last-child th { border-bottom: 0; }
+.inspection-table th small { margin-top: 2px; color: var(--muted); font-weight: 400; }
+.inspection-table td small { font-size: 11px; }
+.inspection-table tr[data-selected] :is(th, td) { background: #f6f9ff; }
+.inspection-parts td { vertical-align: top; }
+.inspection-parts tr[data-short] th { box-shadow: inset 3px 0 0 var(--red); padding-left: 12px; }
+.inspection-flag[data-tone="risk"] { background: var(--red-soft); color: #a42e36; }
+.inspection-flag[data-tone="info"] { background: var(--blue-soft); color: var(--blue-text); }
+
+.inspection-action-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.inspection-action-bar p { margin: 0; }
+.inspection-action-bar small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+
+.inspection-readiness { display: grid; gap: 6px; margin: 12px 0; padding: 0; list-style: none; }
+.inspection-readiness li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.inspection-readiness strong { font-size: 13px; color: #8d4d08; }
+.inspection-readiness li[data-ready="true"] strong { color: var(--green); }
+.inspection-readiness li[data-ready="true"] strong::before { content: "✓"; margin-inline-end: 4px; }
+.inspection-state[data-tone="wait"] { background: var(--amber-soft); color: #8d4d08; }
+
+.inspection-side-lead[data-level="risk"] { color: #a42e36; }
+.inspection-side-lead[data-level="caution"] { color: #80500a; }
+.inspection-summary-values dt small { display: block; margin-top: 1px; color: var(--muted); font-size: 11px; line-height: 1.4; }
+.inspection-summary-values dd { align-self: start; font-weight: 600; }
+.inspection-cost-total span small { display: block; margin-top: 1px; color: var(--muted); font-weight: 400; font-size: 11px; }
+
+/* 알림센터 카드 */
+.maintenance-card-head h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.maintenance-card-head h3 small { margin-inline-start: 0; }
+.maintenance-metrics { grid-template-columns: repeat(auto-fill, minmax(150px, 230px)); justify-content: start; gap: 10px 32px; }
+.maintenance-reason p { max-width: 62em; }
+/* 부품 표는 글자 위주라 왼쪽 정렬, 수량 열만 가운데 */
+.inspection-parts :is(th, td), .inspection-parts thead th:not(:first-child) { text-align: left; }
+.inspection-parts th:first-child { width: 34%; }
+.inspection-parts :is(td, thead th):nth-child(2) { text-align: center; }

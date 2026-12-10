@@ -6,6 +6,9 @@ data/processed/hyd_1hz.csv
 ml/models/*
 !ml/models/.gitkeep
 !ml/models/uci-lda-health.json
+!ml/models/pf-curves.json
+!ml/models/manifest.json
+!ml/models/handoff/
 
 # Python
 __pycache__/

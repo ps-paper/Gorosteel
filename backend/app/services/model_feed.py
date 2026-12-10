@@ -1,26 +1,47 @@
+"""화면용 모델 피드 (/api/rigs/HYD-01/model-feed).
+
+결정 D11 (12/7): 화면의 정상·관찰·주의·위험 판정은 **모델 결과**로 한다.
+- 모델 결과는 ml/models/uci-lda-health.json 이다. 각 사이클을 그 사이클이 속한 시간 블록을 학습에서 뺀
+  모델로 예측한 값(블록 5-fold)이라, 같은 UCI 사이클을 재생해도 이미 본 문제를 푸는 착시가 없다.
+- UCI 실험 라벨은 비교용으로 label·labelSeverity에 함께 싣는다.
+- 결정 D12: 냉각기가 위험(3%)으로 예측된 사이클에서는 축압기 판정을 보류한다(held). 축압기는 목표 미달이라
+  lowConfidence(신뢰도 낮음·참고)로 표시한다.
+- FR-02 등급별 확률, FR-04 위험 점수·순위, FR-05 점검 권고를 사이클마다 계산해 싣는다.
+  순위는 긴급도 먼저, 같은 긴급도 안에서 위험 점수 순이다.
+결과 파일이 없거나 형식이 틀리면 예전처럼 UCI 라벨만으로 피드를 만든다(version uci-label-v0).
+"""
 import csv
+import gzip
 import json
 import logging
 import math
 from functools import lru_cache
 
-from app.config import CYCLES_CSV, MODEL_DIR
+from app.config import (
+    COMPONENT_IMPORTANCE,
+    CYCLES_CSV,
+    INSPECTION_RISK_PROBABILITY,
+    MODEL_DIR,
+    RISK_WEIGHTS,
+)
 
 RIG_ID = "HYD-01"
 UCI_CYCLE_COUNT = 2205
 REFERENCE_FILE = MODEL_DIR / "uci-lda-health.json"
 logger = logging.getLogger(__name__)
 
-# Keep these experiment grades in step with frontend/src/monitoring.ts.
+# Keep these experiment grades in step with frontend/src/monitoring.ts and ml/experiments/soa/export_lda_health.py.
 LABELS = {
     "cooler": ("cooler_pct", {100: "normal", 20: "caution", 3: "risk"}),
     "valve": ("valve_pct", {100: "normal", 90: "observe", 80: "caution", 73: "risk"}),
     "pump": ("pump_leak", {0: "normal", 1: "caution", 2: "risk"}),
     "accumulator": ("accumulator_bar", {130: "normal", 115: "observe", 100: "caution", 90: "risk"}),
 }
+LOW_CONFIDENCE = {"accumulator"}
+URGENCY = {"risk": 0, "caution": 1, "observe": 2, "normal": 3}
+HOLD_REASON = "냉각기 위험(3%) 예측 사이클 · 축압기 판정 보류, 냉각기 먼저 점검 (D12)"
 
-
-RUL_NUMBERS = ("rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes")
+RUL_NUMBERS = ("rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes", "rulPfCycles", "rulDetectDelayCycles")
 RUL_FLAGS = ("rulValidated", "continuedOperationAllowed")
 RUL_TEXT = {"rulUnit": ("virtual-minutes",), "rulLimit": ("risk-entry", "functional-failure")}
 
@@ -29,13 +50,17 @@ class ModelFeedUnavailable(Exception):
     pass
 
 
+def _finite(value) -> bool:
+    return type(value) in (int, float) and math.isfinite(value)
+
+
 def _rul(reading):
     """Optional RUL fields from the ML artifact, copied to the component as the frontend expects."""
     rul = {}
     for key in RUL_NUMBERS:
         value = reading.get(key)
         if value is not None:
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            if not _finite(value) or value < 0:
                 raise ValueError(f"Invalid {key}")
             rul[key] = value
     for key in RUL_FLAGS:
@@ -57,10 +82,20 @@ def _contributions(value):
     scores = value["contributions"]
     numbers = [value["baseline"], value["total"], *(score["value"] for score in scores)]
     if (not 1 <= len(scores) <= 17 or
-        any(type(number) not in (int, float) or not math.isfinite(number) for number in numbers) or
+        any(not _finite(number) for number in numbers) or
         any(not isinstance(score["sensor"], str) or not score["sensor"].strip() for score in scores)):
         raise ValueError("Invalid model contribution data")
     return {key: value[key] for key in ("baseline", "total", "contributions")}
+
+
+def _probabilities(part, value):
+    if value is None:
+        return None
+    grades = set(LABELS[part][1].values())
+    if (not isinstance(value, dict) or set(value) != grades or
+            any(not _finite(p) or not 0 <= p <= 1 for p in value.values()) or abs(sum(value.values()) - 1) > 1e-3):
+        raise ValueError("Invalid grade probabilities")
+    return {grade: float(p) for grade, p in value.items()}
 
 
 def _reference_rows(file_signature):
@@ -82,10 +117,13 @@ def _reference_rows(file_signature):
                 predicted, health = reading["predicted"], reading["health"]
                 evidence = reading.get("evidence")
                 if (part not in LABELS or predicted not in LABELS[part][1].values()
-                    or type(health) not in (int, float) or not 0 <= health <= 1
+                    or not _finite(health) or not 0 <= health <= 1
                     or (evidence is not None and not isinstance(evidence, str))):
                     raise ValueError("Invalid LDA or health result")
                 components[part] = {"version": version, "predicted": predicted, "health": health}
+                probabilities = _probabilities(part, reading.get("probabilities"))
+                if probabilities:
+                    components[part]["probabilities"] = probabilities
                 rul = _rul(reading)
                 if rul:
                     components[part]["rul"] = rul
@@ -102,58 +140,153 @@ def _reference_rows(file_signature):
                         "health": {**_contributions(hi), "method": hi["method"]},
                     }
             rows[cycle] = components
-        if not any(rows.values()):
-            raise ValueError("Reference artifact is empty")
+        if len(rows) != UCI_CYCLE_COUNT or any(set(parts) != set(LABELS) for parts in rows.values()):
+            raise ValueError("Reference artifact must cover every cycle and component")
         return version, rows
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         logger.warning("Ignoring invalid LDA/health artifact at %s", REFERENCE_FILE, exc_info=True)
         return None, {}
 
 
-def model_feed_json() -> bytes:
+def risk_score(part: str, health: float, risk_probability: float) -> float:
+    """FR-04: 부품 중요도 × (0.6 × (1 − 건강 지수) + 0.4 × P(위험 등급))."""
+    return COMPONENT_IMPORTANCE[part] * (
+        RISK_WEIGHTS["health"] * (1 - health) + RISK_WEIGHTS["risk_probability"] * risk_probability
+    )
+
+
+def judge_cycle(labels: dict[str, int], models: dict[str, dict]) -> dict[str, dict]:
+    """한 사이클의 네 부품 판정. models가 비어 있으면 라벨만으로 판정한다."""
+    components = {}
+    for part, (column, severities) in LABELS.items():
+        label = labels[part]
+        component = {"label": label, "labelSeverity": severities[label]}
+        model = models.get(part)
+        if model is None:
+            component.update(predicted=severities[label], evidence=f"UCI 실험 라벨 {column}={label}")
+            components[part] = component
+            continue
+        model = dict(model)
+        rul = model.pop("rul", {})
+        component.update(predicted=model["predicted"], health=model["health"], **rul)
+        component["evidence"] = model.get("evidence") or f"모델 판정 {model['predicted']}"
+        probabilities = model.get("probabilities")
+        if probabilities:
+            component["probabilities"] = probabilities
+        if part in LOW_CONFIDENCE:
+            component["lowConfidence"] = True
+        component["reference"] = model
+        components[part] = component
+
+    if models and components["cooler"]["predicted"] == "risk":
+        accumulator = components["accumulator"]
+        accumulator.update(predicted="observe", held=True, evidence=HOLD_REASON)
+        for key in ("rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes"):
+            accumulator.pop(key, None)
+
+    if models:
+        for part, component in components.items():
+            probabilities = component.get("probabilities")
+            risk_probability = probabilities["risk"] if probabilities else float(component["predicted"] == "risk")
+            component["riskProbability"] = round(risk_probability, 4)
+            component["riskScore"] = 0.0 if component.get("held") else round(
+                risk_score(part, component["health"], risk_probability), 4)
+        # PM 결정(12/7): 정비 순위는 긴급도(위험 > 주의 > 관찰 > 정상) 먼저, 같은 긴급도 안에서 위험 점수 순.
+        # 판정 보류(D12)는 판정이 없는 상태라 긴급도를 정상과 같게 두고(위험 점수 0), 정상 부품 중 점수 높은 쪽보다 앞서지 않게 한다.
+        ranked = sorted(components, key=lambda part: (
+            URGENCY["normal" if components[part].get("held") else components[part]["predicted"]],
+            -components[part]["riskScore"], part))
+        for rank, part in enumerate(ranked, start=1):
+            component = components[part]
+            component["rank"] = rank
+            component["inspectionRecommended"] = not component.get("held") and (
+                component["predicted"] == "risk" or component["riskProbability"] >= INSPECTION_RISK_PROBABILITY)
+    return components
+
+
+_versions: dict = {}
+
+
+def _signature():
     try:
         stat = REFERENCE_FILE.stat()
     except FileNotFoundError:
-        signature = None
+        return None
     except OSError:
         logger.warning("Could not read LDA/health artifact at %s", REFERENCE_FILE, exc_info=True)
-        signature = None
-    else:
-        signature = (stat.st_mtime_ns, stat.st_size)
-    return _model_feed_json(signature)
+        return None
+    return (stat.st_mtime_ns, stat.st_size)
+
+
+@lru_cache(maxsize=1)
+def _cached_reference(file_signature):
+    return _reference_rows(file_signature)
+
+
+def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
+    """FR-26 판단 근거 상위 3개: 그 사이클 LDA 판정에 가장 크게 기여한 센서 (화면 근거와 같은 결과 파일 값)."""
+    _, rows = _cached_reference(_signature())
+    explanation = rows.get(source_cycle, {}).get(part, {}).get("explanation")
+    if not explanation:
+        return []
+    items = [item for item in explanation["lda"]["contributions"] if item["sensor"] != "other"]
+    items.sort(key=lambda item: -abs(item["value"]))
+    return [{"sensor": item["sensor"], "value": round(item["value"], 2)} for item in items[:count]]
+
+
+def model_feed_json() -> bytes:
+    return _model_feed_json(_signature())
+
+
+def model_feed_gzip() -> bytes:
+    """압축한 피드(약 0.8 MB). 결과 파일이 바뀔 때만 다시 압축한다.
+
+    GZipMiddleware는 요청마다 11.5 MB를 압축 수준 9로 다시 압축해 Render 무료 서버에서 1초 넘게 걸렸다 (12/9 측정).
+    """
+    return _model_feed_gzip(_signature())
+
+
+@lru_cache(maxsize=1)
+def _model_feed_gzip(file_signature) -> bytes:
+    return gzip.compress(_model_feed_json(file_signature), compresslevel=6, mtime=0)
+
+
+def model_version() -> str | None:
+    """현재 화면 피드가 쓰는 모델 결과 버전. 결과 파일이 바뀌면 다음 요청부터 새 버전을 읽는다."""
+    signature = _signature()
+    _model_feed_json(signature)
+    return _versions.get(signature)
 
 
 @lru_cache(maxsize=1)
 def _model_feed_json(file_signature) -> bytes:
-    reference_version, reference = _reference_rows(file_signature)
+    # 리포트 판단 근거(top_evidence)와 같은 캐시를 써서 결과 파일(수십 MB JSON)을 한 번만 읽는다.
+    # 따로 읽으면 서버 시작 후 첫 리포트 미리보기가 Render에서 2.5초 걸렸다 (12/9 측정).
+    reference_version, reference = _cached_reference(file_signature)
     cycles = []
     try:
         with CYCLES_CSV.open(encoding="utf-8-sig", newline="") as file:
             for source_cycle, row in enumerate(csv.DictReader(file), start=1):
                 if int(row["cycle"]) != source_cycle - 1:
                     raise ValueError("UCI cycles must be ordered from zero")
-                components = {}
-                for key, (column, severities) in LABELS.items():
-                    label = int(row[column])
-                    components[key] = {
-                        "predicted": severities[label],
-                        "evidence": f"UCI 실험 라벨 {column}={label}",
-                    }
-                    extra = reference.get(source_cycle, {}).get(key)
-                    if extra is not None:
-                        extra = dict(extra)
-                        components[key].update(extra.pop("rul", {}))
-                        components[key]["reference"] = extra
+                labels = {}
+                for part, (column, severities) in LABELS.items():
+                    labels[part] = int(row[column])
+                    if labels[part] not in severities:
+                        raise ValueError(f"Unknown {column} grade")
+                components = judge_cycle(labels, reference.get(source_cycle, {}))
                 cycles.append({"sourceCycle": source_cycle, "components": components})
         if len(cycles) != UCI_CYCLE_COUNT:
             raise ValueError(f"Expected {UCI_CYCLE_COUNT} UCI cycles, got {len(cycles)}")
     except (OSError, csv.Error, KeyError, TypeError, ValueError) as error:
         raise ModelFeedUnavailable("UCI model feed unavailable") from error
 
+    _versions[file_signature] = reference_version
     return json.dumps(
         {
             "rigId": RIG_ID,
-            "version": "uci-label-v0",
+            "version": f"model-{reference_version}" if reference_version else "uci-label-v0",
+            "judgment": "model" if reference_version else "uci-label",
             **({"referenceVersion": reference_version} if reference_version else {}),
             "scoreDirection": "higher-is-more-anomalous",
             "cycles": cycles,

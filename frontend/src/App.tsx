@@ -422,7 +422,12 @@ function Workspace() {
     name: "HYD-01 전체 3D",
     description: "리그를 회전하고 구성품을 선택해 상태와 내부 부품을 확인하세요.",
   };
-  const page = navigation.find(({ id }) => id === section) ??
+  const reportPageMeta = {
+    name: "예방정비 점검 리포트",
+    description: "진단 근거 → 현장점검 → 정비 조치·비용 → 완료·복구 확인 순서로 점검을 기록합니다.",
+  };
+  const reportOpen = section === "alerts" && new URLSearchParams(location.search).has("inspection");
+  const page = reportOpen ? reportPageMeta : navigation.find(({ id }) => id === section) ??
     (section === "rig" || section === "rigDetail" || section === "rigAlert" ? rigPageMeta : undefined);
   const showRecordedRun = section === "overview";
   const maintenance = useMaintenance(showRecordedRun);

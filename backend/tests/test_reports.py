@@ -1,0 +1,170 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+import app.db as db
+from app.routers import maintenance, reports
+from app.services import report as report_service
+
+MAIL_ENV = {"GOROSTEEL_SMTP_HOST": "smtp.example.test", "GOROSTEEL_SMTP_PORT": "587", "GOROSTEEL_SMTP_USER": "bot@example.test",
+            "GOROSTEEL_SMTP_PASSWORD": "secret-password", "GOROSTEEL_REPORT_TO": "leader@example.test,member@example.test",
+            "GOROSTEEL_PUBLIC_URL": "https://gorosteel.example.test/"}
+
+
+def models(valve_rul=8.0):
+    return {
+        "cooler": {"predicted": "normal", "health": 0.98, "riskScore": 0.1, "rank": 3, "label": 100, "labelSeverity": "normal"},
+        "valve": {"predicted": "caution", "health": 0.55, "riskScore": 1.2, "rank": 2, "rulValidated": True, "rulPfCycles": 20.0,
+                  "rulCycles": valve_rul, "rulLowerCycles": max(0.0, valve_rul - 6), "label": 80, "labelSeverity": "caution"},
+        "pump": {"predicted": "caution", "health": 0.6, "riskScore": 2.0, "rank": 1, "rulValidated": True, "rulPfCycles": 41.0,
+                 "rulCycles": 30.0, "rulLowerCycles": 24.0, "label": 1, "labelSeverity": "caution"},
+        "accumulator": {"predicted": "observe", "health": 0.2, "riskScore": 0.0, "rank": 4, "held": True, "lowConfidence": True},
+    }
+
+
+def run(cycle=4, next_inspection=14, **kwargs):
+    return {"id": "r1", "status": "RUNNING", "seed": 2, "startedAt": 1, "modelVersion": "model-test", "policyVersion": "v9.0",
+            "nextInspection": next_inspection,
+            "observations": [{"cycle": c, "source": 1700, "models": models(**kwargs)} for c in range(1, cycle + 1)]}
+
+
+class FakeSMTP:
+    sent = []
+
+    def __init__(self, host, port, timeout):
+        self.host = host
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def starttls(self, context):
+        pass
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, message):
+        FakeSMTP.sent.append(message)
+
+
+class ReportTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = mock.patch.object(db, "MAINTENANCE_DB", Path(self.tmp.name) / "test.db")
+        self.db.start()
+        db.initialize_maintenance_db()
+        FakeSMTP.sent = []
+
+    def tearDown(self):
+        self.db.stop()
+        self.tmp.cleanup()
+
+    def test_order_badges_and_rul_text_follow_fr26_to_29(self):
+        report = report_service.build_report("r1", run(cycle=4))   # 10 days to the next inspection
+        self.assertEqual(report["daysLeft"], 10)
+        order = [item["component"] for item in report["components"]]
+        # Valve RUL 8 <= 10 days comes first although pump has the higher risk score; held accumulator is last.
+        self.assertEqual(order, ["valve", "pump", "cooler", "accumulator"])
+        valve, pump, cooler, accumulator = report["components"]
+        self.assertTrue(valve["failsBeforeInspection"] and valve["shortenInspection"])
+        self.assertFalse(pump["failsBeforeInspection"] or pump["shortenInspection"])
+        self.assertEqual((pump["rulText"], pump["dashboardRank"], pump["reportRank"]), ("30일", 1, 2))
+        self.assertIn("검증 불가", cooler["rulText"])
+        self.assertTrue(accumulator["rulText"].startswith("보류"))
+        self.assertEqual(len(valve["evidence"]), 3)               # top 3 sensors from the result file, source cycle 1701
+        self.assertEqual(valve["link"], "/equipment/valve")
+
+    def test_normal_part_before_p_detection(self):
+        payload = run()
+        reading = payload["observations"][-1]["models"]["pump"]
+        reading.update(predicted="normal")
+        reading.pop("rulCycles")
+        self.assertEqual(next(item for item in report_service.build_report("r1", payload)["components"]
+                              if item["component"] == "pump")["rulText"], "P-F 간격(41일) 이상 남음")
+
+    def test_spare_line_lists_orders_not_yet_arrived_fr36(self):
+        payload = run(cycle=30)
+        payload["regularOrders"] = [
+            {"partId": "accumulator-charging-kit", "name": "축압기 질소 충전·측정 키트", "unit": "세트", "qty": 1, "arrivalCycle": 35},
+            {"partId": "accumulator-charging-kit", "name": "축압기 질소 충전·측정 키트", "unit": "세트", "qty": 1, "arrivalCycle": 35},
+            {"partId": "valve-kit", "name": "비례 방향 제어 밸브", "unit": "개", "qty": 1, "arrivalCycle": 21},   # already arrived
+        ]
+        payload["partWaits"] = [{"part": "accumulator", "partIds": ["accumulator-charging-kit"], "from": 28, "arrivalCycle": 35}]
+        report = report_service.build_report("r1", payload)
+        self.assertEqual([(item["partId"], item["qty"], item["waiting"]) for item in report["spareParts"]],
+                         [("accumulator-charging-kit", 2, True)])
+        self.assertEqual(report["spareLine"], "준비할 예비품(가상): 축압기 질소 충전·측정 키트 2세트 · 35일째 도착 예정 [부품 대기]")
+        subject, text, body = report_service.render_mail(report)
+        self.assertIn(report["spareLine"], text)
+        self.assertIn("35일째 도착 예정", body)
+
+    def test_spare_line_without_pending_orders(self):
+        report = report_service.build_report("r1", run(cycle=4))
+        self.assertEqual((report["spareParts"], report["spareLine"]), ([], "준비할 예비품(가상): 도착 대기 중인 발주 없음"))
+
+    def test_preview_uses_the_latest_saved_run_and_404_without_one(self):
+        with self.assertRaises(HTTPException) as empty:
+            reports.preview()
+        self.assertEqual(empty.exception.status_code, 404)
+        maintenance.create_run(run(cycle=4))
+        self.assertEqual(reports.preview()["cycle"], 4)
+
+    def test_old_12_minute_runs_are_skipped(self):
+        maintenance.create_run(run(cycle=4))
+        old = {**run(cycle=124, next_inspection=1680), "id": "old", "policyVersion": "v7.0",
+               "timing": {"cyclesPerDay": 120, "minutesPerCycle": 12, "inspectionCycle": 1680}}
+        maintenance.create_run(old)                               # saved last, but not day-based
+        self.assertEqual(reports.preview()["runId"], "r1")
+        with self.assertRaises(HTTPException) as refused:
+            reports.preview("old")
+        self.assertEqual(refused.exception.status_code, 404)
+
+    def test_send_without_mail_settings_is_502_and_recorded(self):
+        maintenance.create_run(run())
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for key in MAIL_ENV:
+                os.environ.pop(key, None)
+            with self.assertRaises(HTTPException) as failed:
+                reports.send()
+        self.assertEqual(failed.exception.status_code, 502)
+        self.assertIn("메일 설정이 없습니다", failed.exception.detail)
+        self.assertEqual(reports.history()[0]["success"], False)
+
+    def test_send_delivers_to_configured_team_addresses_only_and_masks_history(self):
+        maintenance.create_run(run())
+        with mock.patch.dict(os.environ, MAIL_ENV), mock.patch.object(report_service.smtplib, "SMTP", FakeSMTP):
+            result = reports.send(reports.SendInput(runId="r1"))
+        self.assertTrue(result["success"])
+        message = FakeSMTP.sent[0]
+        self.assertEqual(message["To"], "leader@example.test, member@example.test")
+        body = message.get_body(("plain",)).get_content()
+        self.assertIn("1. 제어 밸브", body)
+        self.assertIn("https://gorosteel.example.test/equipment/valve", body)
+        self.assertNotIn("secret-password", message.as_string())
+        entry = reports.history()[0]
+        self.assertEqual((entry["success"], entry["recipients"]), (True, ["le***@example.test", "me***@example.test"]))
+
+    def test_auto_send_once_per_inspection_window(self):
+        env = {**MAIL_ENV, "GOROSTEEL_REPORT_AUTO_DAYS": "3"}
+        sync = mock.patch.object(report_service.threading, "Thread",
+                                 lambda target, daemon: mock.Mock(start=target))
+        with mock.patch.dict(os.environ, env), mock.patch.object(report_service.smtplib, "SMTP", FakeSMTP), sync:
+            maintenance.create_run(run(cycle=10))                  # 4 days before: not yet
+            self.assertEqual(reports.history(), [])
+            maintenance.update_run("r1", run(cycle=11))            # 3 days before: send
+            maintenance.update_run("r1", run(cycle=12))            # same inspection: no duplicate
+        history = reports.history()
+        self.assertEqual([(item["trigger"], item["success"], item["nextInspection"]) for item in history], [("auto", True, 14)])
+        self.assertEqual(len(FakeSMTP.sent), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

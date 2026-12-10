@@ -1,8 +1,10 @@
+# 노트북·분석용 (범위 지정). 공식 재현 환경은 Python 3.10 + backend/requirements.txt 고정 버전 (README 재현 절차)
 numpy>=2.0
 pandas>=2.2
 scikit-learn>=1.5
 matplotlib>=3.9
 seaborn>=0.13
 joblib>=1.4
+pyarrow>=15  # pandas 3에서 만든 특징 캐시(soa/cache/*.pkl) 읽기
 statsmodels>=0.14  # round2/timeseries/ts_decompose.py (MSTL)
 jupyter

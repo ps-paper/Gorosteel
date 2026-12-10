@@ -29,7 +29,7 @@
     "pump": {
       "pfMean": 41.0,
       "detectDelay": 6.0,
-      "pointMae": 12.1,
+      "pointMae": 12.2,
       "pointErrorQ90": 19.5,
       "pointCycles": 522,
       "lowerBoundCoverage": 0.999,
@@ -49,11 +49,11 @@
     "acc": {
       "pfMean": 266.0,
       "detectDelay": 7.0,
-      "pointMae": 103.2,
-      "pointErrorQ90": 276.1,
-      "pointCycles": 1086,
-      "lowerBoundCoverage": 0.98,
-      "healthyLowerCoverage": 0.911,
+      "pointMae": 102.2,
+      "pointErrorQ90": 271.4,
+      "pointCycles": 1087,
+      "lowerBoundCoverage": 0.982,
+      "healthyLowerCoverage": 0.92,
       "validated": false
     }
   }
