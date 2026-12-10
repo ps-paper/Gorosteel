@@ -278,6 +278,7 @@ export function RigViewport(props: ViewerProps) {
       const geometries = new Set<T.BufferGeometry>();
       const materials = new Set<T.Material>();
       scene.traverse((object) => {
+        if (object instanceof T.InstancedMesh) object.dispose();
         if (object instanceof T.Mesh || object instanceof T.Line) {
           geometries.add(object.geometry);
           for (const item of Array.isArray(object.material) ? object.material : [object.material])

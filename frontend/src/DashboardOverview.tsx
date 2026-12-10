@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import type { NormalFeed } from "./normal-feed";
+import { useEffect, useMemo, useState } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "./Icons";
 import { Link } from "react-router";
@@ -109,6 +110,7 @@ function KeySensorCard({ item, observation, history, health, retrospective, sele
 
 export function DashboardOverview({
   rig: selectedRig,
+  normalFeed,
   maintenance,
   trendComponent,
   onPartSelect,
@@ -116,6 +118,7 @@ export function DashboardOverview({
   onDetail,
 }: {
   rig?: RigData;
+  normalFeed?: NormalFeed;
   maintenance: MaintenanceController;
   trendComponent: ComponentId;
   onPartSelect: (id: ComponentId) => void;
@@ -124,12 +127,18 @@ export function DashboardOverview({
 }) {
   const run = maintenance.dashboardRun;
   const showingHistory = Boolean(run && run.id !== maintenance.current?.id);
-  const canResumeRecord = run?.policyVersion === maintenanceConfig.policyVersion && run.status !== "COMPLETED";
+  const resumeRecord = run?.policyVersion === maintenanceConfig.policyVersion &&
+    run.datasetVersion === maintenanceConfig.datasetVersion && run.status !== "COMPLETED"
+    ? () => maintenance.activateRecord(run) : undefined;
   const rankedAlerts = run && run.id === maintenance.current?.id ? rankMaintenance(run) : [];
   const observation = run && currentObservation(run);
   const idleRig = useMemo(() => createIdleRig(), []);
   const viewportRig = selectedRig ?? idleRig;
   const activeRun = maintenance.current;
+  const [viewportStarted, setViewportStarted] = useState(!maintenance.loading);
+  useEffect(() => {
+    if (!maintenance.loading) setViewportStarted(true);
+  }, [maintenance.loading]);
   const activeSample = activeRun && currentObservation(activeRun);
   const pumpReference = selectedRig && activeRun && activeSample?.source === selectedRig.sourceCycleId
     ? maintenance.referenceFor(activeRun, activeSample.source, "pump", activeSample.models.pump?.reference) : undefined;
@@ -141,20 +150,23 @@ export function DashboardOverview({
           ? <p role="status">저장된 실행 불러오는 중</p>
           : maintenance.selected && !run
             ? <p role="status">표시할 실행 상세가 없습니다.</p>
-            : <MaintenancePlayback controller={maintenance} run={run} readOnly={Boolean(maintenance.selected)} />}
+            : <MaintenancePlayback controller={maintenance} run={run} readOnly={Boolean(maintenance.selected)}
+              onResumeRecord={resumeRecord} />}
         {maintenance.storageError && <p role="alert" className="sim-cycle-error">브라우저에 실행 기록을 저장하지 못했습니다.</p>}
       </section>
 
       <div className="dashboard-monitor-split">
         <div className="dashboard-3d-pane">
-          <FactorySuspense compact fallbackText="HYD-01 3D 설비 불러오는 중…">
+          {viewportStarted ? <FactorySuspense compact fallbackText="HYD-01 3D 설비 불러오는 중…">
             <LazyFactoryViewport
               embedded
               idle={!selectedRig}
               rig={viewportRig}
+              inspectionRun={normalFeed ? undefined : run}
               pumpReference={pumpReference}
               retrospective={!!activeRun && !activeRun.referenceVersion}
-              running={activeRun?.status === "RUNNING"}
+              running={activeRun?.status === "RUNNING" || Boolean(normalFeed)}
+              productionRun={activeRun}
               selectedId={viewportRig.rigId}
               onSelect={() => {}}
               onOverview={() => {}}
@@ -163,7 +175,7 @@ export function DashboardOverview({
               onPartSelect={onPartSelect}
               onPartDetail={onDetail}
             />
-          </FactorySuspense>
+          </FactorySuspense> : <div className="panel rig-loading rig-loading-compact" role="status">HYD-01 3D 설비 불러오는 중…</div>}
         </div>
 
         <div className="dashboard-right-pane">
@@ -192,7 +204,7 @@ export function DashboardOverview({
                       </span>
                       <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
                     </button>
-                    {!showingHistory && (
+                    {!showingHistory && !normalFeed && (
                       <button
                         type="button"
                         className="ops-component-detail-trigger"
@@ -269,15 +281,15 @@ export function DashboardOverview({
           <h2 id="key-sensors-title">핵심 센서 모니터링</h2>
           <span className="ops-component-selection">최근 관측 Cycle 기준 · 카드 클릭 시 센서 시계열 이동</span>
         </div>
-        {run && observation && selectedRig ? <div className="key-sensor-grid">
+        {selectedRig && (normalFeed || (run && observation)) ? <div className="key-sensor-grid">
           {selectedRig.components.map(item => (
             <KeySensorCard
               key={item.id}
               item={item}
-              observation={observation}
-              history={run.observations}
-              health={maintenance.referenceFor(run, observation.source, item.id, observation.models[item.id]?.reference)?.health}
-              retrospective={!run.referenceVersion}
+              observation={normalFeed ? normalFeed.observation : observation!}
+              history={normalFeed ? normalFeed.history : run!.observations}
+              health={normalFeed || !run || !observation ? undefined : maintenance.referenceFor(run, observation.source, item.id, observation.models[item.id]?.reference)?.health}
+              retrospective={!normalFeed && run ? !run.referenceVersion : false}
               selected={item.id === trendComponent}
               onOpen={() => onTrendComponent(item.id)}
             />
@@ -285,10 +297,11 @@ export function DashboardOverview({
         </div> : <p className="dashboard-sensor-empty">가상 운전을 시작하면 실시간 센서 추이와 건강지수가 표시됩니다.</p>}
       </section>
 
-      <MaintenanceTimeline run={run} />
+      {/* 타임라인은 실행 중인 운전(또는 직접 고른 기록)을 기록한다. 정상 운전 피드는 기록하지 않는다. */}
+      <MaintenanceTimeline run={maintenance.selected ? run : maintenance.current} />
       {run && (showingHistory || maintenance.selected) && <MaintenanceRunResult run={run} actions={maintenance.selected ? <>
-        {canResumeRecord && <button type="button" className="sim-button" disabled={maintenance.remote.removing}
-          onClick={() => maintenance.activateRecord(run)}>이어서 실행</button>}
+        {resumeRecord && <button type="button" className="sim-button" disabled={maintenance.remote.removing}
+          onClick={resumeRecord}>이어서 실행</button>}
         <button type="button" className="sim-button" disabled={maintenance.remote.removing || !showingHistory}
           onClick={() => {
             if (window.confirm("선택한 실행 기록을 삭제하시겠습니까?")) void maintenance.removeRecord(run.id);
