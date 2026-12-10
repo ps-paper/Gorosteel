@@ -24,6 +24,8 @@ import { useMaintenance } from "./use-maintenance";
 import type { MaintenanceController } from "./use-maintenance";
 import { activeMaintenanceAlerts, currentObservation, requiresMaintenance } from "./maintenance-simulation";
 import "./rig.css";
+import { useNormalFeed } from "./normal-feed";
+import type { NormalFeed } from "./normal-feed";
 import "./simulation.css";
 
 import { useRigPlayback } from "./rig-playback";
@@ -296,6 +298,8 @@ function Modal({
 type PageContext = {
   maintenance: MaintenanceController;
   selectedRig?: RigData;
+  /** 가상 운전 기록이 없을 때 재생하는 정상 운전 피드(UCI 정상 Cycle) */
+  normalFeed?: NormalFeed;
   trendComponent: ComponentId;
   setTrendComponent: (component: ComponentId) => void;
   openComponentDetail: (id: ComponentId) => void;
@@ -305,7 +309,7 @@ type PageContext = {
 };
 
 function RigOverview() {
-  const { selectedRig, goToRig, goTo, maintenance, trendComponent, setTrendComponent, openComponentDetail } = useOutletContext<PageContext>();
+  const { selectedRig, normalFeed, goToRig, goTo, maintenance, trendComponent, setTrendComponent, openComponentDetail } = useOutletContext<PageContext>();
   const { rigId: routeRigId } = useParams();
   if (routeRigId && routeRigId !== rigId) return <Navigate to="/rig" replace />;
   if (!selectedRig) return <OperatingWait />;
@@ -317,9 +321,11 @@ function RigOverview() {
     <FactorySuspense onEquipment={() => goTo("overview")}>
       <LazyFactoryViewport
         rig={selectedRig}
+        inspectionRun={run}
         pumpReference={pumpReference}
         retrospective={!!run && !run.referenceVersion}
-        running={maintenance.current?.status === "RUNNING"}
+        running={maintenance.current?.status === "RUNNING" || Boolean(normalFeed)}
+        productionRun={maintenance.current}
         onSelect={goToRig}
         selectedId={routeRigId ? rigId : undefined}
         onOverview={() => goTo("rig")}
@@ -350,8 +356,8 @@ function RigAlertPage() {
 }
 
 function DashboardHome() {
-  const { selectedRig, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
-  return <DashboardOverview rig={selectedRig} maintenance={maintenance}
+  const { selectedRig, normalFeed, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
+  return <DashboardOverview rig={selectedRig} normalFeed={normalFeed} maintenance={maintenance}
     trendComponent={trendComponent} onPartSelect={setTrendComponent}
     onTrendComponent={component => { setTrendComponent(component); goTo("sensors"); }}
     onDetail={openComponentDetail} />;
@@ -431,7 +437,12 @@ function Workspace() {
   const backendOnline = maintenance.remote.connection === "online";
   const backendStatus = backendOnline ? "백엔드 연결됨" : "백엔드 미연결";
   const displayedRun = showRecordedRun ? maintenance.dashboardRun : maintenance.current;
-  const selectedRig = useMemo(() => monitoringRig(displayedRun), [displayedRun]);
+  const runRig = useMemo(() => monitoringRig(displayedRun), [displayedRun]);
+  // 사이클을 실행하지 않는 동안(현재 운전에 관측 Cycle이 없고, 저장 기록을 직접 고르지 않음)에는
+  // 지난 기록이나 '대기' 대신 정상 운전 피드로 설비와 센서를 계속 보여 준다.
+  const liveRunRig = useMemo(() => monitoringRig(maintenance.current), [maintenance.current]);
+  const normalFeed = useNormalFeed(!liveRunRig && !maintenance.selected);
+  const selectedRig = normalFeed ? normalFeed.rig : runRig;
   const [trendComponent, setTrendComponent] = useState<ComponentId>("cooler");
   const [infoOpen, setInfoOpen] = useState(false);
   const rigRoute = section === "rigDetail";
@@ -549,7 +560,7 @@ function Workspace() {
         <Outlet
           context={
             {
-              maintenance, selectedRig,
+              maintenance, selectedRig, normalFeed,
               trendComponent, setTrendComponent, openComponentDetail, pathFor, goTo, goToRig,
             } satisfies PageContext
           }

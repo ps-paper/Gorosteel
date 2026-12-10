@@ -11,11 +11,9 @@ let rigPreloaded = false;
 export function preloadRigView() {
   if (rigPreloaded) return;
   rigPreloaded = true;
-  void loadFactoryViewportModule()
-    .then((module) => module.prewarmFactoryStage())
-    .catch(() => {
-      rigPreloaded = false;
-    });
+  void loadFactoryViewportModule().catch(() => {
+    rigPreloaded = false;
+  });
 }
 
 if (typeof window !== "undefined" && (window.location.pathname === "/" || window.location.pathname.startsWith("/rig"))) {

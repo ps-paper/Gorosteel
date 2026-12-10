@@ -554,8 +554,8 @@ export function MaintenanceRecordPicker({ controller }: { controller: Maintenanc
   </div>;
 }
 
-export function MaintenancePlayback({ controller, run, readOnly = false }: {
-  controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean;
+export function MaintenancePlayback({ controller, run, readOnly = false, onResumeRecord }: {
+  controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean; onResumeRecord?: () => void;
 }) {
   const cycleHelpId = useId();
   const { current } = controller;
@@ -598,29 +598,34 @@ export function MaintenancePlayback({ controller, run, readOnly = false }: {
       {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
       {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
     </div>
-    {!readOnly && <div className="sim-actions v3-controls">
-      {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
-      {showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
+    <div className="sim-actions v3-controls">
+      {!readOnly && !current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
+      {readOnly ? <button type="button" className="sim-button sim-primary sim-transport-button"
+        aria-label="선택한 운전 기록 이어서 실행"
+        title={onResumeRecord ? "선택한 운전 기록 이어서 실행" : "이어서 실행할 수 없는 기록"}
+        disabled={!onResumeRecord || controller.remote.removing} onClick={onResumeRecord}>
+        <Icon name="play" size={18} />
+      </button> : showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
         aria-label={playbackLabel} title={playbackLabel} disabled={!pausePlayback && controller.modelUnavailable}
         onClick={() => controller.pause(pausePlayback)}>
         <Icon name={pausePlayback ? "pause" : "play"} size={18} />
       </button>}
       <button type="button" className="sim-button sim-transport-button" aria-label="현재 운전을 0 Cycle로 되돌리기" title="현재 운전을 0 Cycle로 되돌리기"
-        disabled={!current} onClick={controller.reset}>
+        disabled={readOnly || !current} onClick={controller.reset}>
         <Icon name="restart" size={16} />
       </button>
       <button type="button" className="sim-button sim-transport-button" aria-label="운전을 종료하고 실행 기록 저장" title="운전을 종료하고 실행 기록 저장"
-        disabled={!current} onClick={controller.stop}>
+        disabled={readOnly || !current} onClick={controller.stop}>
         <Icon name="save" size={16} />
       </button>
       <button type="button" className="sim-button sim-speed-button"
         aria-label={`재생 배속 ${currentSpeed.label}, ${nextSpeed.label}로 변경`}
         title={`재생 배속 ${currentSpeed.label} · 클릭하면 ${nextSpeed.label}`}
         onClick={() => controller.setRate(nextSpeed.rate)}>{currentSpeed.label}</button>
-      {canOperate && !routineInProgress && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
+      {!readOnly && canOperate && !routineInProgress && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
         <input type="checkbox" checked={current.manualPause} onChange={event => controller.pause(event.target.checked)} /> 점검 후 수동 일시정지 유지
       </label>}
-    </div>}
+    </div>
     {(controller.startError || run?.issue || (!readOnly && (controller.feedError || (controller.modelUnavailable && !controller.loading)))) && <p role="status" className="sim-cycle-error">
       {controller.startError ?? run?.issue ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 판정 데이터 버전을 불러와야 재개할 수 있습니다." : "판정 데이터 파일을 불러오지 못했습니다.")}</p>}
     {!readOnly && controller.loading && <p role="status">판정 데이터 불러오는 중</p>}

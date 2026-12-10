@@ -4,6 +4,7 @@ import { alertSnapshot } from "./alert-rig-path";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
 import type { ReferenceReading } from "./simulation-model-feed";
 import type { MaintenanceController } from "./use-maintenance";
+import type { MaintenanceAlert } from "./maintenance-simulation";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
@@ -11,7 +12,11 @@ import { addFactoryLighting, createFactoryEnvironment, useFactoryTone } from "./
 import { equipment, loadRigData, statusText } from "./monitoring";
 import type { ComponentState, Severity } from "./monitoring";
 import { PumpExplorer } from "./PumpExplorer";
-import { createRig, degradationTargets } from "./rig-model";
+import { createRig } from "./rig-model";
+import { coolerAlertNotes, createCoolerInternals } from "./cooler-model";
+import { cleanValve, valveComparisonEmphasis, valveComparisonPlaybackRate } from "./valve-degradation";
+import type { ValveInspectionVisual } from "./valve-degradation";
+import { valveAlertVisual } from "./valve-inspection";
 import { getRigCycle, rigId } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 import H01 from "../../가설검증/results/H01.json";
@@ -50,9 +55,15 @@ function testStats(id: string, result: TestResult) {
   </p>;
 }
 
-function ComponentComparison({ part, level }: { part: ComparedPart; level: AlertLevel }) {
+function ComponentComparison({ part, level, valveVisual = cleanValve }: {
+  part: ComparedPart; level: AlertLevel; valveVisual?: ValveInspectionVisual;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [playing, setPlaying] = useState(true);
+  const playback = useRef(playing);
+  playback.current = playing;
+  const { strength, scenario } = valveVisual;
   useEffect(() => {
     const node = host.current;
     if (!node) return;
@@ -69,6 +80,15 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
       const scene = new T.Scene();
       addFactoryLighting(scene);
       scene.environment = environment.texture;
+      if (part === "cooler") {
+        // 냉각기는 현장 냉각기를 기준으로 재구성한 내부 모델로 비교한다.
+        const cooler = createCoolerInternals({ housing: true });
+        scene.add(cooler.root);
+        cooler.animate(0, severity);
+        cooler.root.updateWorldMatrix(true, true);
+        bounds.expandByObject(cooler.root);
+        return { scene, cooler, severity, valve: undefined };
+      }
       const rig = createRig(scene);
       const states: Record<keyof typeof rig.components, Severity> = {
         cooler: "normal", valve: "normal", pump: "normal", accumulator: "normal",
@@ -79,7 +99,7 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
       rig.components[part].root.traverseVisible(object => {
         if (object instanceof T.Mesh) bounds.expandByObject(object);
       });
-      return scene;
+      return { scene, valve: rig.components.valve, severity, cooler: undefined };
     });
     const center = bounds.getCenter(new T.Vector3());
     const radius = bounds.getBoundingSphere(new T.Sphere()).radius;
@@ -99,7 +119,7 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
       if (width < 2 || !height) return;
       const left = Math.floor(width / 2);
       renderer.setScissorTest(true);
-      scenes.forEach((scene, index) => {
+      scenes.forEach(({ scene }, index) => {
         const x = index === 0 ? 0 : left;
         const pane = index === 0 ? left : width - left;
         camera.aspect = pane / height;
@@ -125,12 +145,36 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
     });
     controls.addEventListener("change", render);
     resize.observe(node);
+    // Drive both valves with the same command clock. Only the alert-side mechanics differ.
+    let animationFrame = 0;
+    let previousFrame: number | undefined;
+    let previousDraw = 0;
+    let elapsed = 0;
+    function animate(now: number) {
+      const delta = previousFrame === undefined ? 0 : Math.min(.1, (now - previousFrame) / 1000);
+      previousFrame = now;
+      if (playback.current) {
+        elapsed += delta * valveComparisonPlaybackRate;
+        if (now - previousDraw >= 32) {
+          previousDraw = now;
+          scenes[0].valve?.animate(elapsed, cleanValve.strength, cleanValve.scenario);
+          scenes[1].valve?.animate(elapsed, strength, scenario, false, valveComparisonEmphasis);
+          scenes.forEach(({ cooler, severity }) => cooler?.animate(elapsed, severity));
+          render();
+        }
+      }
+      animationFrame = requestAnimationFrame(animate);
+    }
+    if (part === "valve" || part === "cooler") animationFrame = requestAnimationFrame(animate);
     return () => {
+      cancelAnimationFrame(animationFrame);
+      scenes.forEach(({ cooler }) => cooler?.dispose());
       resize.disconnect();
       controls.dispose();
       const geometries = new Set<T.BufferGeometry>();
       const materials = new Set<T.Material>();
-      for (const scene of scenes) scene.traverse(object => {
+      for (const { scene } of scenes) scene.traverse(object => {
+        if (object instanceof T.InstancedMesh) object.dispose();
         if (object instanceof T.Mesh || object instanceof T.Line) {
           geometries.add(object.geometry);
           for (const material of [object.material].flat()) materials.add(material);
@@ -142,12 +186,24 @@ function ComponentComparison({ part, level }: { part: ComparedPart; level: Alert
       environment.dispose();
       renderer.domElement.remove();
     };
-  }, [part, level]);
+  }, [part, level, strength, scenario]);
   return <figure className="pump-figure">
     <div className="pump-canvas" ref={host} tabIndex={0} role="region" aria-label="정상 및 알림 상태 3D 비교">
       {unavailable && <p role="status">3D 비교를 표시하려면 WebGL이 필요합니다.</p>}
     </div>
     <figcaption className="alert-rig-captions"><strong>정상</strong><strong>알림 상태 · {statusText[level]}</strong></figcaption>
+    {part === "cooler" && !unavailable && <div className="alert-valve-playback">
+      <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
+        {playing ? "애니메이션 일시정지" : "애니메이션 재생"}
+      </button>
+      <p>현장 근거 · {coolerAlertNotes[level]}</p>
+    </div>}
+    {part === "valve" && !unavailable && <div className="alert-valve-playback">
+      <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
+        {playing ? "애니메이션 일시정지" : "애니메이션 재생"} · 2배속
+      </button>
+      <p>{valveVisual.note ? `현장점검 근거 · ${valveVisual.note}` : "해당 알림에서 확인된 밸브 열화 근거 없음"}</p>
+    </div>}
   </figure>;
 }
 
@@ -198,10 +254,13 @@ export default function AlertRigAnalysis() {
     (level !== "caution" && level !== "risk")) return <Navigate to="/rig" replace />;
   const alertRig = loadRigData(source);
   const run = [maintenance.current, ...maintenance.records, maintenance.remote.detail].find(item => item?.id === query.get("runId"));
-  const alert = run?.alerts.find(item => item.id === query.get("alertId") && item.part === part);
+  const recordedAlert = run?.alerts.find(item => item.id === query.get("alertId") && item.part === part);
+  const alert: MaintenanceAlert | undefined = recordedAlert && { ...recordedAlert, level };
   const snapshot = run && alert ? alertSnapshot(run, alert) : undefined;
   const reference = run && snapshot?.source === row.id && snapshot.cycle === cycle
     ? maintenance.referenceFor(run, row.id, part, snapshot.frame?.models[part]?.reference) : undefined;
+  const valveVisual = part === "valve" && run && alert && snapshot?.source === row.id && snapshot.cycle === cycle
+    ? valveAlertVisual(run, alert) : cleanValve;
   const retrospective = !!run && !run.referenceVersion;
   const sourceItem = alertRig.components.find(item => item.id === part)!;
   const alertItem: ComponentState = { ...sourceItem, severity: level };
@@ -215,8 +274,10 @@ export default function AlertRigAnalysis() {
       ? <PumpExplorer key={`${cycle}:${source}:${level}`} rig={alertRig} item={alertItem} alertComparison={level === "risk" ? 2 : 1}
         reference={reference} retrospective={retrospective} />
       : <section className="panel ops-panel pump-analysis">
-        <ComponentComparison part={alertItem.id} level={level} />
-        <p className="ops-panel-footnote">강조 부위는 점검할 내부 구조를 나타냅니다. 실제 손상 위치는 측정되지 않았습니다.</p>
+        <ComponentComparison part={alertItem.id} level={level} valveVisual={valveVisual} />
+        <p className="ops-panel-footnote">{part === "valve"
+          ? "같은 전환 명령을 기준으로 스풀 응답과 유로 전환을 비교합니다. 동작 시간은 가상 시각화 값입니다."
+          : "강조 부위는 점검할 내부 구조를 나타냅니다. 실제 손상 위치는 측정되지 않았습니다."}</p>
         <ComponentEvidence part={alertItem.id} row={row} reference={reference} retrospective={retrospective} />
       </section>}
   </div>;
