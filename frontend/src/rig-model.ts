@@ -1,4 +1,7 @@
 import * as T from "three";
+import { createValveAssembly } from "./valve-model";
+import { cleanValve } from "./valve-degradation";
+import type { ValveView } from "./valve-degradation";
 import { buildGearPump, pumpParts } from "./pump-model";
 import type { ComponentId, Severity } from "./monitoring";
 import { severityColors } from "./severity-colors";
@@ -56,9 +59,9 @@ export const degradationTargets: Record<ComponentId, Record<Severity, { labels: 
   },
   valve: {
     normal: { labels: [], partIndices: [] },
-    observe: { labels: ["밸브 스풀"], partIndices: [0] },
-    caution: { labels: ["밸브 스풀"], partIndices: [0] },
-    risk: { labels: ["밸브 스풀", "매니폴드 유로"], partIndices: [0, 2] },
+    observe: { labels: [], partIndices: [] },
+    caution: { labels: [], partIndices: [] },
+    risk: { labels: [], partIndices: [] },
   },
   pump: {
     normal: { labels: [], partIndices: [] },
@@ -267,45 +270,17 @@ function makeCooler(parent: T.Object3D) {
 }
 
 function makeValve(parent: T.Object3D) {
-  const m = makeComponent(parent, "valve", [-0.22, 2.8, 0.21], [-0.09, 0.43, 0.98]);
-  const [spool, springs, ports] = m.parts;
-  box(m.casing, [0, 0, 0], [2.18, 0.84, 0.76], m.coat);
-  box(m.casing, [0, 0, 0.4], [2.03, 0.65, 0.09], steel);
-  fasteners(m.casing, 0, 0, 0.47, 0.88, 0.24);
-  box(m.cut, [0, -0.32, 0], [2.18, 0.19, 0.78], m.coat);
-  box(m.cut, [0, 0.32, -0.19], [2.18, 0.19, 0.41], m.coat);
-  box(m.cut, [0, 0, -0.33], [2.18, 0.67, 0.2], m.coat);
-  for (const x of [-1.2, 1.2]) {
-    cylinder(m.fixed, [x, 0, 0], 0.27, 0.25, chrome, "x", 8);
-    cylinder(m.fixed, [x * 1.29, 0, 0], 0.23, 0.4, dark, "x", 8);
-    box(m.fixed, [x * 1.29, 0.27, 0], [0.29, 0.16, 0.25], m.coat);
-  }
-  for (const x of [-0.68, -0.26, 0.29, 0.76]) {
-    hollowFitting(m.fixed, [x, 0.52, -0.07], 0.108, 0.061, 0.26, brass);
-    hollowFitting(m.fixed, [x, -0.51, -0.07], 0.108, 0.061, 0.24, chrome);
-    cylinder(ports, [x, 0.16, -0.015], 0.067, 0.49, ocean, "y", 16);
-    cylinder(ports, [x, -0.22, -0.02], 0.066, 0.32, ocean, "y", 16);
-  }
-  cylinder(spool, [0, -0.04, 0.17], 0.088, 1.67, chrome, "x");
-  for (const x of [-0.59, -0.19, 0.28, 0.63])
-    cylinder(spool, [x, -0.04, 0.17], 0.158, 0.15, brass, "x");
-  for (const a of [-1, 1]) {
-    const helix = Array.from({ length: 81 }, (_, i) => {
-      const t = i / 80;
-      return new T.Vector3(
-        a * (0.78 + t * 0.28),
-        -0.04 + Math.cos(t * 8 * Math.PI) * 0.137,
-        0.17 + Math.sin(t * 8 * Math.PI) * 0.137,
-      );
-    });
-    mesh(
-      springs,
-      new T.TubeGeometry(new T.CatmullRomCurve3(helix), 76, 0.017, 7, false),
-      chrome,
-      [0, 0, 0],
-    );
-  }
-  return m;
+  const position: Point = [-0.22, 2.8, 0.21];
+  const assembly = createValveAssembly();
+  const { root, parts } = assembly;
+  root.position.set(...position);
+  root.userData.componentId = "valve";
+  parts.forEach((detail, index) => {
+    detail.userData.detailPartIndex = index;
+    detail.userData.detailPartName = rigParts.valve.parts[index].name;
+  });
+  parent.add(root);
+  return { ...assembly, position, pin: new T.Vector3(-.09, .43, .98) };
 }
 
 export function createPumpAssembly(parent: T.Object3D) {
@@ -545,6 +520,7 @@ export function createRig(scene: T.Scene) {
     accumulator: makeAccumulator(root),
   };
   const housing = Object.fromEntries(Object.entries(components).map(([id, model]) => {
+    if (id === "valve") return [id, []];
     const surfaces = new Map<Material, Material>();
     const coverSurfaces = new Map<Material, Material>();
     const frontCover = model.casing.getObjectByName("pump-front-cover");
@@ -564,6 +540,10 @@ export function createRig(scene: T.Scene) {
     return [id, [...surfaces.values(), ...coverSurfaces.values()]];
   })) as Record<ComponentId, Material[]>;
   function setHousingReveal(id: ComponentId, reveal: number, separation = 0) {
+    if (id === "valve") {
+      components.valve.setView(reveal > .001 ? "transparent" : "exterior", reveal * .8);
+      return;
+    }
     const transparent = reveal > 0.001;
     if (housing[id][0]?.transparent !== transparent) {
       components[id].casing.traverse(object => {
@@ -581,7 +561,47 @@ export function createRig(scene: T.Scene) {
       }
     }
   }
+  const detachableParts = {
+    cooler: [
+      [components.cooler.casing, 0, 0, 1.65],
+      [components.cooler.parts[0], -1.4, 0, .52],
+      [components.cooler.parts[1], 1.15, 0, .7],
+      [components.cooler.parts[2], .37, 0, -1.05],
+      [components.cooler.parts[3], 0, 0, -.48],
+    ],
+    accumulator: [
+      [components.accumulator.casing, 0, 0, -.83],
+      [components.accumulator.parts[0], -.94, 0, .62],
+      [components.accumulator.parts[1], .94, 0, .48],
+      [components.accumulator.parts[2], 0, .52, .19],
+    ],
+  } satisfies Record<"cooler" | "accumulator", [T.Object3D, number, number, number][]>;
+  const assemblies = {
+    cooler: detachableParts.cooler.map(([object, x, y, z]) => ({ object, offset: new T.Vector3(x, y, z), home: object.position.clone() })),
+    accumulator: detachableParts.accumulator.map(([object, x, y, z]) => ({ object, offset: new T.Vector3(x, y, z), home: object.position.clone() })),
+  };
+  const pumpFrontCover = components.pump.casing.getObjectByName("pump-front-cover");
+  function setInspectionView(id: Exclude<ComponentId, "valve">, view: ValveView | "exterior", spread = 0) {
+    const model = components[id];
+    const inside = view !== "exterior";
+    model.fixed.visible = true;
+    model.cut.visible = id !== "pump" && (view === "section" || view === "exploded");
+    model.casing.visible = view !== "section" || id === "pump" || spread > .002;
+    for (const [index, detail] of model.parts.entries()) detail.visible = inside && !(id === "pump" && index === 0);
+    if (id === "pump") {
+      if (pumpFrontCover) pumpFrontCover.visible = view !== "section" || spread > .002;
+    } else {
+      for (const { object, home, offset } of assemblies[id]) {
+        // The bladder and oil chamber own their animated vertical offsets.
+        object.position.x = home.x + offset.x * spread;
+        object.position.z = home.z + offset.z * spread;
+        if (offset.y !== 0) object.position.y = home.y + offset.y * spread;
+      }
+    }
+    setHousingReveal(id, view === "transparent" ? 1 : 0);
+  }
   for (const model of Object.values(components)) {
+    if (model === components.valve) continue;
     for (const partGroup of model.parts) {
       partGroup.traverse((object) => {
         if (!(object instanceof T.Mesh) || Array.isArray(object.material)) return;
@@ -620,6 +640,11 @@ export function createRig(scene: T.Scene) {
       const id = key as ComponentId;
       model.root.visible = !inside || id === selected;
       model.root.position.set(...(inside ? ([0, 1.87, 0] as Point) : model.position));
+      if ("setView" in model) {
+        model.setView(inside && showAssembly ? "transparent" : open ? "section" : "exterior", 0);
+        model.animate(0, cleanValve.strength, cleanValve.scenario);
+        continue;
+      }
       model.fixed.visible = !inside || (showAssembly && id !== "pump");
       model.casing.visible = !open || (inside && showAssembly);
       model.casing.children.forEach(object => {
@@ -711,23 +736,13 @@ export function createRig(scene: T.Scene) {
     }
   }
   function animate(now: number, selected: ComponentId, severity: Severity) {
+    if (selected === "valve") {
+      components.valve.animate(now / 1000, cleanValve.strength, cleanValve.scenario);
+      return;
+    }
     const model = components[selected];
     const speed = severity === "normal" ? 1 : severity === "caution" ? 0.58 : 0.2;
-    if (selected === "valve") {
-      const phase = Math.sin(now * 0.002 * speed);
-      const stuck = severity === "risk" && Math.sin(now * 0.00045) > -0.48;
-      model.parts[0].position.x = stuck ? 0.3 : phase * (severity === "normal" ? 0.12 : severity === "caution" ? 0.09 : 0.04);
-      model.parts[1].scale.x = 1 + model.parts[0].position.x * 0.22;
-      const ports = model.parts[2];
-      ports.children.forEach((channel, index) => {
-        if (!(channel instanceof T.Mesh)) return;
-        const displacement = model.parts[0].position.x;
-        const opened = Math.abs(displacement) > 0.019 && (Math.floor(index / 2) % 2 === Number(displacement > 0));
-        const material = channel.material as Material;
-        material.emissive.set(opened ? "#358491" : "#000000");
-        material.emissiveIntensity = opened ? 0.25 + 0.13 * Math.sin(now * 0.009 - index) : 0;
-      });
-    } else if (selected === "pump") {
+    if (selected === "pump") {
       components.pump.rotate(now * 0.00082);
       model.coat.emissiveIntensity = severity === "risk" ? 0.35 + (Math.sin(now * 0.008) + 1) * 0.11 : severity === "caution" ? 0.2 : 0.08;
     } else if (selected === "cooler") {
@@ -753,5 +768,5 @@ export function createRig(scene: T.Scene) {
       model.coat.emissiveIntensity = severity === "risk" ? 0.3 : severity === "caution" ? 0.16 : 0.06;
     }
   }
-  return { root, components, update, animate, bounds, setHousingReveal };
+  return { root, components, update, animate, bounds, setHousingReveal, setInspectionView };
 }

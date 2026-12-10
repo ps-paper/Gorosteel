@@ -83,6 +83,7 @@ const glyphs: Record<string, ReactNode> = {
     </>
   ),
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  trash: <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v6m4-6v6" />,
   clock: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -92,10 +93,12 @@ const glyphs: Record<string, ReactNode> = {
   filter: <path d="M4 7h16M7 12h10m-7 5h4" />,
   cube: <path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10M7 4.8l9 5" />,
   layers: <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" />,
+  seeThrough: <path d="M3 12s3-5 9-5 9 5 9 5-3 5-9 5-9-5-9-5Zm9-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" />,
   cut: <path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10m-4-17 9 5v6" />,
   rotate: (
     <path d="M20 7v5h-5M4 17v-5h5m-4.8-1a8 8 0 0 1 13.2-4.6L20 9M4 15l2.4 2.6A8 8 0 0 0 19.8 13" />
   ),
+  rotateBack: <path d="M3 5v6h6M3.7 11a8.5 8.5 0 1 1 1.8 7" />,
   pause: <path d="M9 5v14m6-14v14" />,
   volume: <path d="M3 9h4l5-4v14l-5-4H3Zm13 0a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12" />,
   volumeMuted: <path d="M3 9h4l5-4v14l-5-4H3Zm13 1 5 5m0-5-5 5" />,

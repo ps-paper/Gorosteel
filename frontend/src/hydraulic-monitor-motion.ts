@@ -13,10 +13,10 @@ export const hydraulicMotionDescriptions: Record<ComponentId, Record<Severity, s
     risk: "넓은 구간이 막혀 공기가 소수의 열린 통로로만 지나갑니다.",
   },
   valve: {
-    normal: "스풀이 양쪽으로 이동하며 두 유로를 번갈아 엽니다.",
-    observe: "전환 신호 뒤 스풀이 잠시 머문 후 움직입니다.",
-    caution: "스풀이 늦게 움직이고 유로가 열리는 구간이 짧아집니다.",
-    risk: "스풀이 한쪽에 오래 머물러 반대편 유로가 잠깐만 열립니다.",
+    normal: "스풀이 양쪽 작동 위치로 이동하고 전원 해제 후 중립에서 유로를 닫습니다.",
+    observe: "전환 명령 후 스풀 이동이 조금 늦어집니다.",
+    caution: "스풀 이동이 멈칫하고 전원 해제 후 복귀와 유로 전환이 늦어집니다.",
+    risk: "스풀이 중간에 여러 번 멈추고 이동 폭이 줄어듭니다. B 유로에서는 침전물로 흐름이 제한됩니다.",
   },
   pump: {
     normal: "두 기어가 반대로 돌고 작동유는 기어 바깥쪽을 따라 이동합니다.",
@@ -32,7 +32,7 @@ export const hydraulicMotionDescriptions: Record<ComponentId, Record<Severity, s
   },
 };
 
-export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3D, phase: number) {
+export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3D, phase: number, coolerOffset = new T.Vector3(), coolerYaw = 0) {
   const root = new T.Group();
   root.name = "hydraulic-internal-motion";
   const groups = {
@@ -111,17 +111,19 @@ export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3
     stream(pump, [[.28,.03,.112],[.19,-.051,.112],[.02,-.08,.112],[-.2,-.061,.112],[-.289,.01,.112]], 7, .010, returnOil),
   ];
 
-  const valve = groups.valve;
-  const spool = new T.Group();
-  spool.position.set(.46, .95, .365);
-  valve.add(spool);
-  cylinder(spool, [0,0,0], .036, .45, steel);
-  for (const offset of [-.126, 0, .126]) cylinder(spool, [offset,0,0], .063, .055, copper);
-  const valvePaths = [-1, 1].map(direction => stream(valve, [
-    [.46,.825,.56],[.46,.92,.57],[.46 + direction * .15,.95,.57],[.46 + direction * .20,1.09,.57],
-  ], 9, .012, fluid));
 
   const cooler = groups.cooler;
+  cooler.position.copy(coolerOffset);
+  cooler.rotation.y = coolerYaw;
+  const hotOil = new T.MeshBasicMaterial({ color: 0xff994d });
+  const cooledOil = new T.MeshBasicMaterial({ color: 0x63baf5 });
+  resources.add(hotOil);
+  resources.add(cooledOil);
+  const coreOil = [
+    stream(cooler, [[1.012, 1.206, -.077], [.91, 1.28, -.14], [.92, 1.34, -.19], [1.39, 1.34, -.19]], 7, .013, hotOil),
+    stream(cooler, [[1.39, 1.34, -.19], [1.40, 1.20, -.19], [.93, 1.20, -.19], [.92, 1.06, -.19], [1.42, 1.06, -.19]], 8, .012, oil),
+    stream(cooler, [[1.42, 1.06, -.19], [1.42, .95, -.19], [1.475, .945, -.091]], 5, .012, cooledOil),
+  ];
   const slots = [-.21,-.105,0,.105,.21].flatMap(y => [-.23,0,.23].map(x => [x,y]));
   const obstruction = [7, 1, 10, 5, 9, 13, 3, 8, 12, 4, 11, 2];
   const coolingPaths = slots.map(([x,y], i) => {
@@ -150,16 +152,9 @@ export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3
     bypass[0](time * .67, [0, 2, 5, 9][leak]);
     bypass[1](time * .72, [0, 0, 2, 7][leak]);
 
-    const lag = severity("valve");
-    const cycle = (time / 2.45 + .36) % 1;
-    const wait = [0, .065, .14, .24][lag];
-    const travel = T.MathUtils.smoothstep(cycle, wait, wait + .17) - T.MathUtils.smoothstep(cycle, .57 + wait * .45, .74 + wait * .45);
-    const stroke = [1, .93, .78, .63][lag];
-    spool.position.x = .46 + (.057 * (2 * travel - 1) * stroke);
-    valvePaths[0](time * 1.3, travel < .25 ? 9 : 0);
-    valvePaths[1](time * 1.3, travel > .85 ? 9 : 0);
 
     const fouling = [0, 3, 7, 12][severity("cooler")];
+    coreOil.forEach((update, index) => update(time * .74 - index * .21 + 1));
     coolingPaths.forEach(({ debris, airflow, obstructionOrder }, i) => {
       const blocked = obstructionOrder >= 0 && obstructionOrder < fouling;
       debris.visible = blocked;

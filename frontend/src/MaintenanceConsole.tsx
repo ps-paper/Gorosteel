@@ -447,25 +447,115 @@ export function MaintenanceTimeline({ run }: { run?: MaintenanceRun }) {
 
 export function MaintenanceRecordPicker({ controller }: { controller: MaintenanceController }) {
   const { current, records, selected, remote } = controller;
-  const remoteOnly = remote.summaries.filter(summary =>
-    summary.id !== current?.id && !records.some(record => record.id === summary.id));
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState<string>();
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const localIds = new Set(records.map(record => record.id));
   const options = [
-    ...remoteOnly.map(record => ({ ...record, label: `서버 · ${record.status}` })),
-    ...records.filter(record => record.id !== current?.id)
-      .map(record => ({ ...record, label: `${record.observations.length} Cycle` })),
-  ].sort((a, b) => b.startedAt - a.startedAt);
-  return <label className="icon-button execution-history-picker" data-selected={Boolean(selected)} title="저장된 실행 기록">
-    <Icon name="clock" size={20} />
-    <select aria-label="저장된 실행 기록" value={selected} onChange={event => controller.select(event.target.value)}>
-      <option value="">현재 운전{current ? ` · ${current.observations.length} Cycle` : ""}</option>
-      {options.map(record =>
-        <option key={record.id} value={record.id}>{clock(record.startedAt)} · {record.label}</option>)}
-    </select>
-  </label>;
+    ...remote.summaries.filter(record => !localIds.has(record.id)).map(record => ({
+      id: record.id, startedAt: record.startedAt, label: "서버 기록",
+      status: Object.hasOwn(statusLabels, record.status) ? statusLabels[record.status as RunStatus] : record.status,
+    })),
+    ...records.map(record => ({
+      id: record.id, startedAt: record.startedAt,
+      label: `${record.observations.length.toLocaleString("ko-KR")} Cycle`, status: statusLabels[record.status],
+    })),
+  ].filter(record => record.id !== current?.id).sort((a, b) => b.startedAt - a.startedAt);
+  const pendingRecord = options.find(record => record.id === pending);
+
+  useEffect(() => {
+    if (!open) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Node && !container.current?.contains(event.target)) {
+        setOpen(false);
+        setPending(undefined);
+      }
+    }
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [open]);
+
+  useEffect(() => {
+    if (pending) cancel.current?.focus();
+  }, [pending]);
+
+  function close() {
+    setOpen(false);
+    setPending(undefined);
+    trigger.current?.focus();
+  }
+
+  function choose(id: string) {
+    controller.select(id);
+    close();
+  }
+
+  async function deleteRecord(id: string) {
+    setDeleteFailed(false);
+    if (await controller.removeRecord(id)) {
+      setPending(undefined);
+      if (container.current?.contains(document.activeElement)) trigger.current?.focus();
+    } else setDeleteFailed(true);
+  }
+
+  return <div className="execution-history" ref={container} onKeyDown={event => {
+    if (event.key === "Escape" && open) {
+      event.stopPropagation();
+      close();
+    }
+  }}>
+    <button type="button" ref={trigger} className="icon-button execution-history-picker"
+      data-selected={Boolean(selected)} aria-label="운전 기록" title="운전 기록" aria-expanded={open}
+      aria-controls={open ? panelId : undefined} onClick={() => {
+        if (open) close();
+        else setOpen(true);
+      }}>
+      <Icon name="clock" size={20} />
+    </button>
+    {open && <section id={panelId} className="execution-history-panel" aria-label="운전 기록">
+      <header><strong>운전 기록</strong><span>{options.length}건</span></header>
+      <button type="button" className="execution-history-current" aria-current={!selected ? "true" : undefined}
+        onClick={() => choose("")}>
+        <Icon name="clock" size={16} />
+        <strong>현재 운전</strong>
+        {current && <span>{current.observations.length.toLocaleString("ko-KR")} Cycle</span>}
+      </button>
+      {options.length ? <ul className="execution-history-list">
+        {options.map(record => <li key={record.id} data-selected={record.id === selected}>
+          <button type="button" className="execution-history-record" aria-current={record.id === selected ? "true" : undefined}
+            onClick={() => choose(record.id)}>
+            <time dateTime={new Date(record.startedAt).toISOString()}>{clock(record.startedAt)}</time>
+            <span>{record.label} · {record.status}</span>
+          </button>
+          <button type="button" className="icon-button execution-history-delete" title="기록 삭제"
+            aria-label={`${clock(record.startedAt)} 운전 기록 삭제`} disabled={remote.removing}
+            onClick={() => { setPending(record.id); setDeleteFailed(false); }}>
+            <Icon name="trash" size={17} />
+          </button>
+        </li>)}
+      </ul> : <p className="execution-history-empty">저장된 운전 기록이 없습니다.</p>}
+      {pendingRecord && <div className="execution-history-confirm">
+        <strong>이 운전 기록을 삭제할까요?</strong>
+        <span>{clock(pendingRecord.startedAt)}</span>
+        <div className="execution-history-confirm-actions">
+          <button type="button" ref={cancel} disabled={remote.removing}
+            onClick={() => { setPending(undefined); trigger.current?.focus(); }}>취소</button>
+          <button type="button" disabled={remote.removing} onClick={() => void deleteRecord(pendingRecord.id)}>
+            {remote.removing ? "삭제 중…" : "삭제"}
+          </button>
+        </div>
+      </div>}
+      {deleteFailed && <p className="execution-history-error" role="alert">기록을 삭제하지 못했습니다. 다시 시도해 주세요.</p>}
+    </section>}
+  </div>;
 }
 
-export function MaintenancePlayback({ controller, run, readOnly = false }: {
-  controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean;
+export function MaintenancePlayback({ controller, run, readOnly = false, onResumeRecord }: {
+  controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean; onResumeRecord?: () => void;
 }) {
   const cycleHelpId = useId();
   const { current } = controller;
@@ -508,29 +598,34 @@ export function MaintenancePlayback({ controller, run, readOnly = false }: {
       {run?.status === "PAUSED" && run.riskPaused && <small>재생만 일시정지했습니다. 설비 정지 시간에는 포함하지 않습니다.</small>}
       {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
     </div>
-    {!readOnly && <div className="sim-actions v3-controls">
-      {!current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
-      {showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
+    <div className="sim-actions v3-controls">
+      {!readOnly && !current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
+      {readOnly ? <button type="button" className="sim-button sim-primary sim-transport-button"
+        aria-label="선택한 운전 기록 이어서 실행"
+        title={onResumeRecord ? "선택한 운전 기록 이어서 실행" : "이어서 실행할 수 없는 기록"}
+        disabled={!onResumeRecord || controller.remote.removing} onClick={onResumeRecord}>
+        <Icon name="play" size={18} />
+      </button> : showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
         aria-label={playbackLabel} title={playbackLabel} disabled={!pausePlayback && controller.modelUnavailable}
         onClick={() => controller.pause(pausePlayback)}>
         <Icon name={pausePlayback ? "pause" : "play"} size={18} />
       </button>}
       <button type="button" className="sim-button sim-transport-button" aria-label="현재 운전을 0 Cycle로 되돌리기" title="현재 운전을 0 Cycle로 되돌리기"
-        disabled={!current} onClick={controller.reset}>
+        disabled={readOnly || !current} onClick={controller.reset}>
         <Icon name="restart" size={16} />
       </button>
       <button type="button" className="sim-button sim-transport-button" aria-label="운전을 종료하고 실행 기록 저장" title="운전을 종료하고 실행 기록 저장"
-        disabled={!current} onClick={controller.stop}>
+        disabled={readOnly || !current} onClick={controller.stop}>
         <Icon name="save" size={16} />
       </button>
       <button type="button" className="sim-button sim-speed-button"
         aria-label={`재생 배속 ${currentSpeed.label}, ${nextSpeed.label}로 변경`}
         title={`재생 배속 ${currentSpeed.label} · 클릭하면 ${nextSpeed.label}`}
         onClick={() => controller.setRate(nextSpeed.rate)}>{currentSpeed.label}</button>
-      {canOperate && !routineInProgress && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
+      {!readOnly && canOperate && !routineInProgress && current.status !== "RUNNING" && current.status !== "PAUSED" && <label>
         <input type="checkbox" checked={current.manualPause} onChange={event => controller.pause(event.target.checked)} /> 점검 후 수동 일시정지 유지
       </label>}
-    </div>}
+    </div>
     {(controller.startError || run?.issue || (!readOnly && (controller.feedError || (controller.modelUnavailable && !controller.loading)))) && <p role="status" className="sim-cycle-error">
       {controller.startError ?? run?.issue ?? (controller.modelUnavailable ? "저장된 실행과 일치하는 판정 데이터 버전을 불러와야 재개할 수 있습니다." : "판정 데이터 파일을 불러오지 못했습니다.")}</p>}
     {!readOnly && controller.loading && <p role="status">판정 데이터 불러오는 중</p>}

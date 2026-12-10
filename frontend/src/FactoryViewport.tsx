@@ -1,7 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import * as T from "three";
 import { addFactoryLighting, createFactoryEnvironment, factorySceneColor, pumpCameraDirection, useFactoryTone } from "./factory-scene-lighting";
+import { createCastingBay } from "./casting-bay";
+import { foundryViews, selectableFoundryViews } from "./foundry-camera";
+import type { FoundryView } from "./foundry-camera";
+import { createPlantValidation } from "./plant-validation";
+import { inspectionPoints, waypoints } from "./casting-layout";
+import { addFoundryLight, createFoundryPost, useFoundryReflections } from "./foundry-rendering";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { SVGRenderer } from "three/addons/renderers/SVGRenderer.js";
 import { PumpExplorer } from "./PumpExplorer";
@@ -20,8 +26,23 @@ import type { HydraulicModel, HydraulicPumpView } from "./hydraulic-monitor-mode
 import { rigPartPrice } from "./rig-part-prices";
 import { formatKrw } from "./spare-parts";
 import { hydraulicMotionDescriptions } from "./hydraulic-monitor-motion";
+import type { ValveView } from "./valve-degradation";
+import { valveInspectionVisual } from "./valve-inspection";
+import type { MaintenanceRun } from "./maintenance-simulation";
+
+const componentViews = [
+  { view: "section", icon: "cut", label: "내부 단면" },
+  { view: "transparent", icon: "seeThrough", label: "투명 보기" },
+  { view: "exploded", icon: "layers", label: "분해 보기" },
+] as const;
 
 type Renderer = T.WebGLRenderer | SVGRenderer;
+const factoryQuality = {
+  low: { pixelRatio: .8, shadows: false },
+  standard: { pixelRatio: 1.5, shadows: true },
+  high: { pixelRatio: 2, shadows: true },
+};
+type FactoryQuality = keyof typeof factoryQuality;
 type RigObject = { overallSeverity: Severity; root: T.Group; fan: T.Group; statusLamp: T.Mesh; stateMaterial: T.MeshStandardMaterial };
 
 type CachedFactoryStage = {
@@ -29,7 +50,9 @@ type CachedFactoryStage = {
   renderer: T.WebGLRenderer;
   scene: T.Scene;
   environment: T.WebGLRenderTarget;
-  floor: T.Group;
+  keyLight: T.DirectionalLight;
+  hotProcess: T.PointLight;
+  floor: ReturnType<typeof createCastingBay>;
   machine: RigObject;
   detailedRig: ReturnType<typeof createRig>;
   pumpRoot: T.Group;
@@ -40,8 +63,6 @@ type CachedFactoryStage = {
   liveLeak: ReturnType<typeof createPumpLiquid>;
   hydraulic?: HydraulicModel;
   hydraulicStatus: "loading" | "ready" | "fallback";
-  warmupCamera: T.PerspectiveCamera;
-  warmed: boolean;
   disposed: boolean;
   listeners: Set<() => void>;
   dispose: () => void;
@@ -50,7 +71,12 @@ type CachedFactoryStage = {
 let cachedStage: CachedFactoryStage | undefined;
 
 function attachHydraulicToStage(stage: CachedFactoryStage, model: HydraulicModel) {
-  if (stage.hydraulic === model || stage.disposed) return;
+  if (stage.disposed) return;
+  if (stage.hydraulic === model) {
+    if (model.unit.parent !== stage.scene) stage.scene.add(model.unit);
+    if (model.pump.parent !== stage.scene) stage.scene.add(model.pump);
+    return;
+  }
   stage.hydraulic = model;
   model.unit.userData.rigId = stage.machine.root.userData.rigId;
   model.unit.visible = false;
@@ -81,7 +107,7 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     useFactoryTone(renderer);
     renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = T.PCFSoftShadowMap;
+    renderer.shadowMap.type = T.PCFShadowMap;
     renderer.setSize(640, 360, false);
   } catch {
     return undefined;
@@ -90,22 +116,24 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
   canvas.style.visibility = "hidden";
 
   const scene = new T.Scene();
-  const keyLight = addFactoryLighting(scene);
+  const keyLight = addFactoryLighting(scene, true);
   const environment = createFactoryEnvironment(renderer);
   scene.environment = environment.texture;
-  scene.fog = new T.Fog(factorySceneColor, 46, 100);
+  const releaseReflections = useFoundryReflections(scene);
+  const hotProcess = addFoundryLight(scene);
+  scene.fog = new T.Fog(factorySceneColor, 53, 126);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(512, 512);
-  keyLight.shadow.camera.left = -25;
-  keyLight.shadow.camera.right = 25;
-  keyLight.shadow.camera.top = 24;
-  keyLight.shadow.camera.bottom = -24;
+  keyLight.shadow.camera.left = -8;
+  keyLight.shadow.camera.right = 8;
+  keyLight.shadow.camera.top = 7;
+  keyLight.shadow.camera.bottom = -7;
   keyLight.shadow.camera.near = 0.5;
   keyLight.shadow.camera.far = 55;
   keyLight.shadow.bias = -0.00025;
   keyLight.shadow.normalBias = 0.025;
   keyLight.shadow.radius = 4;
-  const floor = addFloor(scene);
+  const floor = createCastingBay(scene);
 
   const machine = createMachine(scene, "HYD-01", "normal", [0, 0, 0]);
   const detailedRig = createRig(scene);
@@ -119,7 +147,7 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
   const liveLeak = createPumpLiquid();
   detailedRig.root.visible = false;
   detailedRig.root.scale.setScalar(0.39);
-  scene.traverse((object) => {
+  for (const root of [machine.root, detailedRig.root]) root.traverse((object) => {
     if (object instanceof T.Mesh) {
       object.castShadow = true;
       object.receiveShadow = true;
@@ -129,9 +157,6 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
   liveLeak.group.visible = false;
   pumpRoot.add(liveFlow.dots, liveLeak.group);
 
-  const warmupCamera = new T.PerspectiveCamera(38, 16 / 9, 0.1, 120);
-  warmupCamera.position.set(6.4, 4.8, 8.2);
-  warmupCamera.lookAt(0, 1.45, 0);
 
   const existingModel = getCachedHydraulicModel();
   const stage: CachedFactoryStage = {
@@ -139,6 +164,8 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
     renderer,
     scene,
     environment,
+    keyLight,
+    hotProcess,
     floor,
     machine,
     detailedRig,
@@ -150,8 +177,6 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
     liveLeak,
     hydraulic: undefined,
     hydraulicStatus: existingModel ? "ready" : "loading",
-    warmupCamera,
-    warmed: false,
     disposed: false,
     listeners: new Set(),
     dispose: () => {
@@ -159,9 +184,12 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
       stage.disposed = true;
       stage.listeners.clear();
       if (stage.hydraulic) {
+        const ownsAssembly = stage.hydraulic.unit.parent === scene && stage.hydraulic.pump.parent === scene;
         scene.remove(stage.hydraulic.unit, stage.hydraulic.pump);
-        machine.root.add(machine.statusLamp);
-        stage.hydraulic.reset();
+        if (ownsAssembly) {
+          machine.root.add(machine.statusLamp);
+          stage.hydraulic.reset();
+        }
       }
       pumpRoot.remove(liveLeak.group);
       liveLeak.dispose();
@@ -169,14 +197,18 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
       const geometries = new Set<T.BufferGeometry>();
       const materials = new Set<T.Material>();
       scene.traverse((object) => {
-        if (object instanceof T.Mesh || object instanceof T.Line || object instanceof T.LineLoop) {
-          geometries.add(object.geometry);
+        if (object instanceof T.InstancedMesh) object.dispose();
+        if (object instanceof T.Mesh || object instanceof T.Line || object instanceof T.Sprite) {
+          if (!(object instanceof T.Sprite)) geometries.add(object.geometry);
           for (const material of Array.isArray(object.material) ? object.material : [object.material])
             materials.add(material);
         }
       });
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((material) => material.dispose());
+      floor.disposeMaps();
+      releaseReflections();
+      keyLight.shadow.dispose();
       renderer.dispose();
       environment.dispose();
       canvas.remove();
@@ -184,7 +216,7 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
   };
 
   canvas.addEventListener("webglcontextlost", () => {
-    stage.disposed = true;
+    stage.dispose();
     if (cachedStage === stage) cachedStage = undefined;
   });
 
@@ -206,59 +238,6 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
 
   cachedStage = stage;
   return stage;
-}
-
-let stagePrewarmStarted = false;
-export function prewarmFactoryStage() {
-  if (stagePrewarmStarted) return;
-  stagePrewarmStarted = true;
-  const stage = acquireFactoryStage(false);
-  if (!stage) {
-    void loadHydraulicModel().catch(() => {});
-    return;
-  }
-  const warm = async () => {
-    try {
-      // Compile procedural machine/rig materials first, then GLB + internals once ready.
-      if (!stage.canvas.isConnected && !stage.disposed) {
-        stage.machine.root.visible = !stage.hydraulic;
-        stage.detailedRig.root.visible = true;
-        stage.liveFlow.dots.visible = true;
-        stage.liveLeak.group.visible = true;
-        await stage.renderer.compileAsync(stage.scene, stage.warmupCamera);
-        if (!stage.canvas.isConnected && !stage.disposed) {
-          stage.detailedRig.root.visible = false;
-          stage.liveFlow.dots.visible = false;
-          stage.liveLeak.group.visible = false;
-          stage.machine.root.visible = false;
-        }
-      }
-      const model = stage.hydraulic ?? await loadHydraulicModel().catch(() => undefined);
-      if (stage.disposed || stage.canvas.isConnected || stage.warmed) return;
-      stage.warmed = true;
-      if (model) {
-        attachHydraulicToStage(stage, model);
-        model.unit.visible = true;
-        model.pump.visible = true;
-        model.revealInternals(true);
-        stage.detailedRig.root.visible = true;
-        await stage.renderer.compileAsync(stage.scene, stage.warmupCamera);
-        if (stage.disposed || stage.canvas.isConnected) return;
-        model.pump.visible = false;
-        model.revealInternals(false);
-        stage.detailedRig.root.visible = false;
-        stage.renderer.render(stage.scene, stage.warmupCamera);
-        model.reset();
-      } else {
-        stage.machine.root.visible = true;
-        stage.renderer.render(stage.scene, stage.warmupCamera);
-        stage.machine.root.visible = false;
-      }
-    } catch {
-      stagePrewarmStarted = false;
-    }
-  };
-  void warm();
 }
 
 const metal = (color: string, roughness = 0.58) =>
@@ -492,66 +471,13 @@ function createMachine(scene: T.Scene, rigId: RigId, overallSeverity: Severity, 
   return { overallSeverity, root, fan, statusLamp, stateMaterial };
 }
 
-function addFloor(scene: T.Scene) {
-  const group = new T.Group();
-  scene.add(group);
-  const floor = new T.Mesh(
-    new T.PlaneGeometry(120, 210),
-    new T.MeshStandardMaterial({ color: "#454c50", roughness: 0.48, metalness: 0.18 }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.set(0, -0.08, -55);
-  floor.receiveShadow = true;
-  group.add(floor);
-
-  const bayLine = new T.LineBasicMaterial({ color: 0xa09064, transparent: true, opacity: 0.72 });
-  {
-    const x = 0;
-    const z = 0;
-    const label = "HYD TEST ZONE A";
-    const points = [
-      new T.Vector3(x - 2.7, -0.073, z - 2.1),
-      new T.Vector3(x + 2.7, -0.073, z - 2.1),
-      new T.Vector3(x + 2.7, -0.073, z + 2.1),
-      new T.Vector3(x - 2.7, -0.073, z + 2.1),
-    ];
-    const outline = new T.LineLoop(new T.BufferGeometry().setFromPoints(points), bayLine);
-    group.add(outline);
-
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 96;
-    const context = canvas.getContext("2d");
-    if (context) {
-      context.clearRect(0, 0, canvas.width, canvas.height);
-      context.font = "600 58px Arial, sans-serif";
-      context.textAlign = "center";
-      context.textBaseline = "middle";
-      context.fillStyle = "#c3b88f";
-      context.fillText(label, canvas.width / 2, canvas.height / 2);
-      const map = new T.CanvasTexture(canvas);
-      map.colorSpace = T.SRGBColorSpace;
-      const labelMaterial = new T.MeshBasicMaterial({
-        map,
-        transparent: true,
-        opacity: 0.82,
-        depthWrite: false,
-        side: T.DoubleSide,
-      });
-      const floorLabel = new T.Mesh(new T.PlaneGeometry(3.3, 0.55), labelMaterial);
-      floorLabel.rotation.x = -Math.PI / 2;
-      floorLabel.position.set(x, -0.07, z + 1.66);
-      group.add(floorLabel);
-    }
-  }
-  return group;
-}
-
 export function FactoryViewport({
   rig,
+  inspectionRun,
   pumpReference,
   retrospective,
   running,
+  productionRun,
   onSelect,
   selectedId,
   onOverview,
@@ -561,12 +487,13 @@ export function FactoryViewport({
   onPartDetail,
   embedded = false,
   idle = false,
-  onExpand3D,
 }: {
   rig: RigData;
+  inspectionRun?: MaintenanceRun;
   pumpReference?: ReferenceReading;
   retrospective?: boolean;
   running: boolean;
+  productionRun?: Pick<MaintenanceRun, "id" | "observations">;
   onSelect: (id: RigId) => void;
   selectedId?: RigId;
   onOverview: () => void;
@@ -576,18 +503,17 @@ export function FactoryViewport({
   onPartDetail: (id: ComponentId) => void;
   embedded?: boolean;
   idle?: boolean;
-  onExpand3D?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLButtonElement>(null);
   const pinRefs = useRef<Partial<Record<ComponentId, HTMLButtonElement | null>>>({});
-  const resetCamera = useRef<(exploded?: boolean) => void>(() => {});
+  const resetCamera = useRef<(exploded?: boolean, opening?: boolean) => void>(() => {});
+  const moveToInspection = useRef<(id: keyof typeof inspectionPoints) => void>(() => {});
   const [step, setStep] = useState<"factory" | "rig" | "component" | "subpart">(
     embedded && selectedId ? "rig" : "factory",
   );
   const [internalPart, setInternalPart] = useState(0);
   const [subpartFocused, setSubpartFocused] = useState(false);
-  const [pumpExploded, setPumpExploded] = useState(false);
   const [pumpDriving, setPumpDriving] = useState(false);
   const [modelStatus, setModelStatus] = useState<"loading" | "ready" | "fallback">(() =>
     cachedStage && !cachedStage.disposed
@@ -598,13 +524,22 @@ export function FactoryViewport({
   );
   const hydraulicReady = modelStatus === "ready";
   const [cutaway, setCutaway] = useState(false);
+  const [foundryView, setFoundryView] = useState<FoundryView>("station");
+  const [circuitView, setCircuitView] = useState(false);
+  const [expandedStage, setExpandedStage] = useState(false);
+  const [quality, setQuality] = useState<FactoryQuality>("standard");
   const [motionExample, setMotionExample] = useState<Severity | "current">("current");
+  const [componentView, setComponentView] = useState<ValveView>("section");
+  const pumpExploded = activePart === "pump" && step === "subpart" && componentView === "exploded";
+  const valveInspection = useMemo(() => valveInspectionVisual(inspectionRun), [inspectionRun]);
   const [hoveredPart, setHoveredPart] = useState<ComponentId | null>(null);
   const [hoveredDetailName, setHoveredDetailName] = useState<string | null>(null);
+  const [hoveredAccessory, setHoveredAccessory] = useState<string | null>(null);
   const [rendererAttempt, setRendererAttempt] = useState(0);
   const current = useRef({
     rig,
     running,
+    productionRun,
     onSelect,
     selectedId,
     onOverview,
@@ -616,11 +551,18 @@ export function FactoryViewport({
     pumpExploded,
     pumpDriving,
     cutaway,
+    foundryView,
+    circuitView,
+    quality,
     motionExample,
+    componentView,
+    valveInspection,
     embedded,
+    idle,
   });
   current.current = {
     running,
+    productionRun,
     rig,
     onSelect,
     selectedId,
@@ -633,20 +575,34 @@ export function FactoryViewport({
     pumpExploded,
     pumpDriving,
     cutaway,
+    foundryView,
+    circuitView,
+    quality,
     motionExample,
+    componentView,
+    valveInspection,
     embedded,
+    idle,
   };
   const [renderMode, setRenderMode] = useState<"webgl" | "vector" | "unavailable">("webgl");
+
+  useEffect(() => {
+    if (!expandedStage) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setExpandedStage(false); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [expandedStage]);
 
   useLayoutEffect(() => {
     const node = host.current;
     if (!node) return;
     const hostNode = node;
     const stage = acquireFactoryStage(rendererAttempt > 0);
+    let plantValidation: ReturnType<typeof createPlantValidation> | undefined;
     let renderer: Renderer;
     let scene: T.Scene;
     let environment: T.WebGLRenderTarget | undefined;
-    let floor: T.Group;
+    let floor: ReturnType<typeof createCastingBay>;
     let machine: RigObject;
     let detailedRig: ReturnType<typeof createRig>;
     let pumpRoot: T.Group;
@@ -702,7 +658,7 @@ export function FactoryViewport({
       keyLight.shadow.bias = -0.00025;
       keyLight.shadow.normalBias = 0.025;
       keyLight.shadow.radius = 4;
-      floor = addFloor(scene);
+      floor = createCastingBay(scene, false);
       machine = createMachine(scene, current.current.rig.rigId, current.current.rig.overallSeverity, [0, 0, 0]);
       detailedRig = createRig(scene);
       pumpRoot = detailedRig.components.pump.root;
@@ -766,9 +722,34 @@ export function FactoryViewport({
       }
       return meshes;
     }
-    const camera = new T.PerspectiveCamera(38, 1, 0.1, 120);
-    const overviewPosition = new T.Vector3(6.4, 4.8, 8.2);
-    const overviewTarget = new T.Vector3(0, 1.45, 0);
+    const camera = new T.PerspectiveCamera(42, 1, 0.1, 180);
+    const walkKeys = new Set<string>();
+    const walkPosition = new T.Vector3(...foundryViews.walk.position);
+    const walkForward = new T.Vector3();
+    let walkYaw = 0;
+    moveToInspection.current = id => {
+      if (!plantValidation?.report.accessible[id]) return;
+      const [x,z] = waypoints[id];
+      walkPosition.set(x,foundryViews.walk.position[1],z);
+      walkYaw=inspectionPoints[id][1];
+      host.current?.focus();
+    };
+    function onWalkKey(event: KeyboardEvent) {
+      const { foundryView, step } = current.current;
+      if (foundryView !== "walk" || step !== "rig" || /^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test((event.target as HTMLElement)?.tagName)) return;
+      const key = event.key.toLowerCase();
+      if (!["w","a","s","d","q","e","arrowup","arrowdown","arrowleft","arrowright"].includes(key)) return;
+      event.preventDefault();
+      if (event.type === "keydown") walkKeys.add(key);
+      else walkKeys.delete(key);
+    }
+    const clearWalkKeys = () => walkKeys.clear();
+    window.addEventListener("keydown", onWalkKey);
+    window.addEventListener("keyup", onWalkKey);
+    window.addEventListener("blur", clearWalkKeys);
+    const overviewPosition = new T.Vector3(...foundryViews.hall.position);
+    const overviewTarget = new T.Vector3(...foundryViews.hall.target);
+    let post: ReturnType<typeof createFoundryPost> | undefined;
     camera.position.copy(overviewPosition);
     camera.lookAt(overviewTarget);
     const controls = new OrbitControls(camera, node);
@@ -780,13 +761,28 @@ export function FactoryViewport({
     controls.maxPolarAngle = Math.PI * 0.48;
     let width = node.clientWidth || 1;
     let height = node.clientHeight || 1;
-    if (node.clientWidth && node.clientHeight) {
-      renderer.setSize(width, height);
+    function resizeViewport() {
+      if (renderer instanceof T.WebGLRenderer) {
+        renderer.setSize(width, height, false);
+      } else {
+        renderer.setSize(width, height);
+      }
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
+      post?.resize(width, height);
+    }
+    if (node.clientWidth && node.clientHeight) {
+      resizeViewport();
     }
     let frame = 0;
     let renderingFailed = false;
+    let appliedQuality: FactoryQuality | undefined;
+    let previousShadowState = "";
+    const reportRenderFailure = () => {
+      renderingFailed = true;
+      setRenderMode("unavailable");
+    };
+    stage?.canvas.addEventListener("webglcontextlost", reportRenderFailure);
     let down: { x: number; y: number } | undefined;
     let cameraMove:
       | {
@@ -807,19 +803,24 @@ export function FactoryViewport({
     const raycaster = new T.Raycaster();
     const pointer = new T.Vector2();
     const projected = new T.Vector3();
+    const projection = new T.Matrix4();
+    const frustum = new T.Frustum();
     let pinAnchors: Partial<Record<ComponentId, T.Vector3>> | undefined;
     let pinAnchorSource: "hydraulic" | "detailed" | undefined;
     const focusPresets: Record<ComponentId, { direction: T.Vector3Tuple; minDistance: number }> = {
       cooler: { direction: [0.5, 0.24, 1], minDistance: 2.05 },
-      valve: { direction: [-1, 0.16, 0.62], minDistance: 2.15 },
+      valve: { direction: [-0.26, 0.30, 1], minDistance: 2.15 },
       pump: { direction: pumpCameraDirection, minDistance: 1.55 },
       accumulator: { direction: [1, 0.58, 0.42], minDistance: 3.05 },
     };
+    // 첫 진입에만 opening 구도를 쓰고, 시점 변경·초기화·내부 보기 후에는 선택한 시점(기본: 설비 보기)을 쓴다.
+    let openingView = true;
+    const viewFor = () => openingView && current.current.foundryView === "station" ? "opening" : current.current.foundryView;
     function rigPosition() {
-      return hydraulic ? new T.Vector3(4.5, 3.35, 5.7) : new T.Vector3(6.8, 5.3, 7.5);
+      return new T.Vector3(...foundryViews[viewFor()].position);
     }
     function rigTarget() {
-      return new T.Vector3(0, 1.25, 0);
+      return new T.Vector3(...foundryViews[viewFor()].target);
     }
     if (current.current.embedded && current.current.selectedId) {
       focusedId = current.current.rig.rigId;
@@ -827,7 +828,7 @@ export function FactoryViewport({
       controls.target.copy(rigTarget());
       camera.lookAt(controls.target);
       controls.minDistance = 4.6;
-      controls.maxDistance = 16;
+      controls.maxDistance = foundryViews[current.current.foundryView].maxDistance;
       controls.update();
       detailedRig.root.visible = !hydraulic;
       if (!hydraulic) {
@@ -846,8 +847,12 @@ export function FactoryViewport({
     function pumpView(exploded = current.current.pumpExploded): HydraulicPumpView {
       return current.current.step !== "subpart" ? "assembly" : exploded ? "exploded" : "open";
     }
+    function usesHydraulicPump(exploded = current.current.pumpExploded) {
+      return current.current.step === "subpart" ? exploded || current.current.componentView === "section" : !current.current.embedded;
+    }
     function componentCamera(componentId: ComponentId, internalIndex?: number, exploded?: boolean) {
-      if (componentId === "pump" && hydraulic) {
+      const exteriorFraming = componentId === "pump" && current.current.step === "component" ? 1.5 : 1;
+      if (componentId === "pump" && hydraulic && usesHydraulicPump(exploded)) {
         const view = pumpView(exploded);
         hydraulic.pose(view, gearAngle);
         const partNames = ["housing", "leftGear", "rightGear", "leftGear", "support", "housing", "seal", "housing"];
@@ -858,12 +863,13 @@ export function FactoryViewport({
         const distance = Math.max(1.55, Math.max(size.x, size.y, size.z) * .57 /
           (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect)));
         const direction = new T.Vector3(view === "exploded" ? -.37 : .22, .23, 1).normalize();
-        return { position: center.clone().addScaledVector(direction, distance), target: center };
+        return { position: center.clone().addScaledVector(direction, distance * exteriorFraming), target: center };
       }
       const preset = focusPresets[componentId];
       const component = detailedRig.components[componentId];
-      const focusObject =
-        internalIndex === undefined ? component.root : component.parts[internalIndex];
+      const focusObject = componentId === "valve" && internalIndex === 1
+        ? component.parts[1].getObjectByName("우측 복귀 스프링") ?? component.parts[1]
+        : internalIndex === undefined ? component.root : component.parts[internalIndex];
       focusObject.updateWorldMatrix(true, true);
       const bounds = new T.Box3().setFromObject(focusObject);
       const center = bounds.getCenter(new T.Vector3());
@@ -871,19 +877,33 @@ export function FactoryViewport({
       const maxDimension = Math.max(size.x, size.y, size.z, 0.2);
       const fitDistance = (maxDimension * 0.62) /
         (Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect));
-      const minDistance = internalIndex === undefined ? preset.minDistance : 1.2;
-      const distance = Math.max(minDistance, fitDistance);
+      const minDistance = internalIndex === undefined ? preset.minDistance : componentId === "valve" ? .82 : 1.2;
+      const expanded = current.current.step === "subpart" &&
+        current.current.componentView === "exploded" && internalIndex === undefined;
+      const distance = Math.max(minDistance, fitDistance) * (expanded ? (componentId === "valve" ? 1.2 : 1.4) : 1);
       const direction = internalIndex === undefined ? new T.Vector3(...preset.direction).normalize()
         : camera.position.clone().sub(controls.target).normalize();
       return {
-        position: center.clone().addScaledVector(direction, distance),
+        position: center.clone().addScaledVector(direction, distance * exteriorFraming),
         target: center,
       };
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    resetCamera.current = (exploded = false) => {
+    let initialReset = true;
+    resetCamera.current = (exploded = false, opening = false) => {
+      if (current.current.foundryView === "walk" && current.current.step === "rig") {
+        walkPosition.set(...foundryViews.walk.position);
+        walkYaw = 0;
+        return;
+      }
       if (current.current.step === "factory" || current.current.step === "rig") {
         const factory = current.current.step === "factory";
+        // ↺(시점 초기화)는 사이트 첫 화면 구도로, 그 밖의 초기화는 선택한 시점 구도로 이동한다.
+        if (opening) openingView = true;
+        else if (!initialReset) openingView = false;
+        initialReset = false;
+        controls.minDistance = 4.6;
+        controls.maxDistance = foundryViews[factory ? "hall" : current.current.foundryView].maxDistance;
         cameraMove = { from: camera.position.clone(), to: factory ? overviewPosition : rigPosition(),
           targetFrom: controls.target.clone(), targetTo: factory ? overviewTarget : rigTarget(), started: performance.now() };
         return;
@@ -901,15 +921,13 @@ export function FactoryViewport({
       if (node.clientWidth === width && node.clientHeight === height) return;
       width = node.clientWidth;
       height = node.clientHeight;
-      renderer.setSize(width, height);
-      camera.aspect = width / height;
-      camera.updateProjectionMatrix();
+      resizeViewport();
     });
     resize.observe(node);
 
     function pickRoots() {
       if (hydraulic?.pump.visible) return [hydraulic.pump];
-      if (hydraulic?.unit.visible) return [hydraulic.unit];
+      if (hydraulic?.unit.visible) return [hydraulic.unit, ...floor.selectable];
       if (!focusedId) return [machine.root];
       return current.current.step === "subpart" ? detailedRig.components[current.current.activePart].parts
         : Object.values(detailedRig.components).map(({ root }) => root);
@@ -920,6 +938,11 @@ export function FactoryViewport({
         if (internal) return internal.object;
       }
       return raycaster.intersectObjects(collectVisibleMeshes(pickRoots()), false)[0]?.object;
+    }
+    function accessoryFrom(hit: T.Object3D | undefined) {
+      let object = hit;
+      while (object && !object.userData.equipmentLabel) object = object.parent ?? undefined;
+      return current.current.step === "rig" && !current.current.cutaway ? object : undefined;
     }
     function onPointerDown(event: PointerEvent) {
       down = { x: event.clientX, y: event.clientY };
@@ -937,6 +960,17 @@ export function FactoryViewport({
       );
       raycaster.setFromCamera(pointer, camera);
       const hit = pickObject();
+      const accessory = accessoryFrom(hit);
+      if (accessory) {
+        const center = accessory.userData.focusAtHit && hit
+          ? raycaster.intersectObject(hit, false)[0]?.point ?? new T.Box3().setFromObject(hit).getCenter(new T.Vector3())
+          : new T.Box3().setFromObject(accessory).getCenter(new T.Vector3());
+        const offset = new T.Vector3(2.65, 1.73, 3.55);
+        cameraMove = { from: camera.position.clone(), to: center.clone().add(offset),
+          targetFrom: controls.target.clone(), targetTo: center, started: performance.now() };
+        controls.minDistance = 2.2;
+        return;
+      }
       let target: T.Object3D | null = hit ?? null;
       let component: T.Object3D | null = hit ?? null;
       let detailTarget: T.Object3D | null = hit ?? null;
@@ -951,9 +985,7 @@ export function FactoryViewport({
       if (focusedId && component?.userData.componentId) {
         const nextPart = component.userData.componentId as ComponentId;
         current.current.onPartSelect(nextPart);
-        if (current.current.embedded && current.current.step === "rig") {
-          return;
-        }
+        if (current.current.embedded && current.current.idle) return;
         setInternalPart(partIndex);
         setSubpartFocused(Boolean(detailTarget));
         const nextStep = detailTarget ? "subpart" : "component";
@@ -1005,6 +1037,8 @@ export function FactoryViewport({
       );
       raycaster.setFromCamera(pointer, camera);
       const hit = pickObject();
+      const accessory = accessoryFrom(hit);
+      setHoveredAccessory(accessory?.userData.equipmentLabel ?? null);
       let component: T.Object3D | null = hit ?? null;
       let detailTarget: T.Object3D | null = hit ?? null;
       while (detailTarget && detailTarget.userData.detailPartName === undefined)
@@ -1016,7 +1050,7 @@ export function FactoryViewport({
       hoverPart = current.current.step === "rig" && !hydraulic?.unit.visible ? id : undefined;
       if (hoverPart) detailedRig.components[hoverPart].root.scale.setScalar(1.035);
       setHoveredPart(id ?? null);
-      hostNode.style.cursor = id ? "pointer" : "grab";
+      hostNode.style.cursor = id || accessory ? "pointer" : "grab";
     }
     node.addEventListener("pointermove", onPointerMove);
     function onPointerLeave() {
@@ -1024,6 +1058,7 @@ export function FactoryViewport({
       hoverPart = undefined;
       setHoveredPart(null);
       setHoveredDetailName(null);
+      setHoveredAccessory(null);
       hostNode.style.cursor = "";
     }
     node.addEventListener("pointerleave", onPointerLeave);
@@ -1031,11 +1066,15 @@ export function FactoryViewport({
     let inView = true;
     let lastFrame: number | undefined;
     let equipmentTime = 0;
-    let reveal = 0;
+    let valveTime = 0;
+    let valveStrength = 0;
+    let valveSpread = 0;
+    let componentViewedExploded = false;
     let separation = 0;
-    let lastHousing: ComponentId | undefined;
+    let lastHousing: Exclude<ComponentId, "valve"> | undefined;
     let displayedHydraulicPump = false;
     let lastPumpView: HydraulicPumpView | undefined;
+    let lastTelemetry = 0;
     const stopCameraMove = () => { cameraMove = undefined; };
     controls.addEventListener("start", stopCameraMove);
     const visibility = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; });
@@ -1044,6 +1083,40 @@ export function FactoryViewport({
     function renderFrame(now: number) {
       if (renderingFailed) return;
       if (waitingForModel || !inView || document.hidden) { lastFrame = undefined; return; }
+      const quality = current.current.quality;
+      if (stage && quality !== appliedQuality) {
+        appliedQuality = quality;
+        const settings = factoryQuality[quality];
+        const pixelRatio = quality === "standard" ? Math.min(settings.pixelRatio, .9) : settings.pixelRatio;
+        stage.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelRatio));
+        stage.renderer.shadowMap.enabled = settings.shadows;
+        stage.renderer.shadowMap.autoUpdate = quality === "high";
+        stage.renderer.shadowMap.needsUpdate = true;
+        const resolution = quality === "high" ? 1024 : 512;
+        const shadow = stage.keyLight.shadow;
+        if (shadow.mapSize.x !== resolution) {
+          shadow.mapSize.set(resolution, resolution);
+          shadow.map?.dispose();
+          shadow.map = null;
+        }
+        if (quality === "high") {
+          post ??= createFoundryPost(stage.renderer, scene, camera);
+          post.resize(width, height);
+        } else {
+          post?.dispose();
+          post = undefined;
+        }
+      }
+      // A cached GLB group can outlive its scene after a route change or renderer rebuild.
+      if (stage && hydraulic && (hydraulic.unit.parent !== scene || hydraulic.pump.parent !== scene)) {
+        attachHydraulicToStage(stage, hydraulic);
+      }
+      const assembledModelReady = !!hydraulic && hydraulic.unit.parent === scene;
+      if (assembledModelReady && hydraulic && !plantValidation &&
+          (import.meta.env.DEV || current.current.foundryView === "walk" || current.current.foundryView === "safety")) {
+        plantValidation = createPlantValidation(hydraulic.unit, floor.equipmentObstacles, floor.shellObstacles, floor.utilityRuns);
+        if (import.meta.env.DEV && stage) stage.canvas.dataset.plantValidation = JSON.stringify(plantValidation.report);
+      }
       const delta = lastFrame === undefined ? 0 : Math.min(50, now - lastFrame);
       lastFrame = now;
       const active = current.current.selectedId ? current.current.rig : undefined;
@@ -1070,7 +1143,7 @@ export function FactoryViewport({
           started: now,
         };
         controls.minDistance = 5.2;
-        controls.maxDistance = 16;
+        controls.maxDistance = foundryViews[current.current.foundryView].maxDistance;
       } else if (
         active &&
         focusedId === active.rigId &&
@@ -1111,7 +1184,7 @@ export function FactoryViewport({
             targetTo: preset.target,
             started: now,
           };
-          controls.minDistance = 1.2;
+          controls.minDistance = focusedPart === "valve" && focusSubpart !== undefined ? .72 : 1.2;
           controls.maxDistance = 11;
         }
       } else if (
@@ -1140,7 +1213,7 @@ export function FactoryViewport({
           started: now,
         };
         controls.minDistance = 5.2;
-        controls.maxDistance = 16;
+        controls.maxDistance = foundryViews[current.current.foundryView].maxDistance;
       } else if (!active && focusedId) {
         focusedId = undefined;
         focusedPart = undefined;
@@ -1183,7 +1256,30 @@ export function FactoryViewport({
       );
       const pumpFocused = componentFocus && current.current.activePart === "pump";
       const pumpOpen = pumpFocused && current.current.step === "subpart";
-      if (hydraulic) {
+      const valveFocused = componentFocus && current.current.activePart === "valve";
+      const partExploded = componentFocus && current.current.step === "subpart" && current.current.componentView === "exploded";
+      if (componentViewedExploded !== partExploded && componentFocus && !current.current.subpartFocused &&
+          !(pumpFocused && hydraulic && usesHydraulicPump())) {
+        const preset = componentCamera(current.current.activePart);
+        cameraMove = { from: camera.position.clone(), to: preset.position, targetFrom: controls.target.clone(),
+          targetTo: preset.target, started: now };
+      }
+      componentViewedExploded = partExploded;
+      if (valveFocused) {
+        const { componentView, valveInspection } = current.current;
+        const inside = current.current.step === "subpart";
+        if (!reducedMotion) valveTime += delta / 1000;
+        const target = valveInspection.strength;
+        const blend = reducedMotion ? 1 : 1 - Math.exp(-delta / 220);
+        valveStrength = Math.abs(target - valveStrength) < .001 ? target : T.MathUtils.lerp(valveStrength, target, blend);
+        const spreadTarget = partExploded ? 1 : 0;
+        valveSpread = Math.abs(spreadTarget - valveSpread) < .001 ? spreadTarget : T.MathUtils.lerp(valveSpread, spreadTarget, blend);
+        const valve = detailedRig.components.valve;
+        valve.setView(inside ? (valveSpread > .002 ? "exploded" : componentView) : "exterior", .78, valveSpread);
+        if (inside) valve.animate(valveTime, valveStrength, valveInspection.scenario,
+          current.current.subpartFocused && current.current.internalPart === 1);
+      }
+      if (hydraulic && assembledModelReady) {
         hydraulic.unit.visible = !componentFocus;
         const showInternals = current.current.cutaway && !componentFocus;
         hydraulic.revealInternals(showInternals);
@@ -1197,48 +1293,55 @@ export function FactoryViewport({
             lastMotionExample = example;
           }
           internalTime += delta / 1000;
-          hydraulic.animateInternals(internalTime, motionStates);
+          hydraulic.animateInternals(internalTime, motionStates, current.current.valveInspection);
         } else {
           lastMotionComponents = undefined;
         }
         hydraulic.unit.userData.rigId = current.current.rig.rigId;
-        hydraulic.pump.visible = pumpFocused;
-        detailedRig.root.visible = componentFocus && !pumpFocused;
-        if (pumpFocused) {
+        const showHydraulicPump = pumpFocused && usesHydraulicPump();
+        hydraulic.pump.visible = showHydraulicPump;
+        detailedRig.root.visible = componentFocus && !showHydraulicPump;
+        if (showHydraulicPump) {
           const view = pumpView();
           if (view !== "open") gearAngle = 0;
           else if (current.current.pumpDriving) gearAngle = (gearAngle + delta * .00084) % (2 * Math.PI);
           hydraulic.pose(view, gearAngle);
           if (!displayedHydraulicPump || view !== lastPumpView) resetCamera.current(current.current.pumpExploded);
           lastPumpView = view;
+        } else if (pumpFocused && displayedHydraulicPump) {
+          resetCamera.current(false);
         }
-        displayedHydraulicPump = pumpFocused;
+        displayedHydraulicPump = showHydraulicPump;
+      } else {
+        detailedRig.root.visible = Boolean(active);
+        displayedHydraulicPump = false;
       }
-      const nextSeparation = pumpOpen && current.current.pumpExploded ? 1 : 0;
+      const nextSeparation = partExploded && !valveFocused ? 1 : 0;
       separation = reducedMotion ? nextSeparation : T.MathUtils.clamp(
         separation + Math.sign(nextSeparation - separation) * delta / 620, 0, 1,
       );
       const spread = T.MathUtils.smoothstep(separation, 0, 1);
-      if (pumpCover) pumpCover.position.z = coverDepth + 1.62 * spread;
-      pumpPlates.forEach(({ plate, depth, offset }) => { plate.position.z = depth + offset * spread; });
+      const pumpSpread = pumpOpen ? spread : 0;
+      if (pumpCover) pumpCover.position.z = coverDepth + 1.62 * pumpSpread;
+      pumpPlates.forEach(({ plate, depth, offset }) => { plate.position.z = depth + offset * pumpSpread; });
       floor.visible = !componentFocus;
-      if (componentFocus) {
-        const housing = current.current.activePart;
-        if (lastHousing && lastHousing !== housing) {
-          detailedRig.setHousingReveal(lastHousing, 0);
-          reveal = 0;
-        }
+      const layoutActive = !componentFocus && ["layout", "safety"].includes(current.current.foundryView);
+      floor.hall.visible = !layoutActive;
+      floor.gallery.visible = !layoutActive;
+      floor.circuit.visible = !componentFocus && current.current.circuitView && current.current.foundryView !== "walk";
+      floor.access.coverGroup.visible = !floor.circuit.visible;
+      floor.access.safety.visible = !componentFocus && current.current.foundryView === "safety";
+      if (stage) stage.hotProcess.visible = !componentFocus && !layoutActive && quality === "high";
+      const housing = current.current.activePart;
+      if (componentFocus && housing !== "valve") {
+        if (lastHousing && lastHousing !== housing) detailedRig.setInspectionView(lastHousing, "exterior");
         lastHousing = housing;
-        const targetReveal = current.current.step === "subpart" ? 1 : 0;
-        reveal = reducedMotion ? targetReveal : T.MathUtils.clamp(reveal + Math.sign(targetReveal - reveal) * delta / 780, 0, 1);
-        if (Math.abs(targetReveal - reveal) < 0.002) reveal = targetReveal;
-        detailedRig.setHousingReveal(housing, T.MathUtils.smoothstep(reveal, 0, 1), housing === "pump" ? spread : 0);
+        detailedRig.setInspectionView(housing, current.current.step === "subpart" ? current.current.componentView : "exterior", spread);
       } else if (lastHousing) {
-        detailedRig.setHousingReveal(lastHousing, 0);
+        detailedRig.setInspectionView(lastHousing, "exterior");
         lastHousing = undefined;
-        reveal = 0;
       }
-      machine.root.visible = !active && !hydraulic;
+      machine.root.visible = !active && !assembledModelReady;
       const tag = label.current;
       if (tag) tag.style.display = componentFocus ? "none" : "";
       const latest = current.current.rig;
@@ -1254,7 +1357,7 @@ export function FactoryViewport({
       if (!reducedMotion && current.current.running) {
         equipmentTime += delta;
         machine.fan.rotation.z = equipmentTime * 0.0019;
-        if (hydraulic?.fan && !hydraulic.internals.visible) hydraulic.fan.rotation.z = machine.fan.rotation.z;
+        hydraulic?.animateExterior(equipmentTime / 1000);
         const material = machine.statusLamp.material as T.MeshStandardMaterial;
         material.emissiveIntensity = 0.14 + (Math.sin(now * 0.0025) + 1) * 0.035;
         if (
@@ -1262,7 +1365,7 @@ export function FactoryViewport({
           (current.current.step === "component" || current.current.step === "subpart")
         ) {
           const state = active.components.find((item) => item.id === current.current.activePart);
-          if (state) detailedRig.animate(equipmentTime, current.current.activePart, state.severity);
+          if (state && !valveFocused) detailedRig.animate(equipmentTime, current.current.activePart, state.severity);
         }
       }
       if (liveFlow && liveLeak) {
@@ -1270,14 +1373,79 @@ export function FactoryViewport({
         liveFlow.dots.visible = pumpOpen && !hydraulic;
         liveLeak.group.visible = pumpOpen && !hydraulic && (severity === "caution" || severity === "risk");
         if (liveFlow.dots.visible) liveFlow.update(equipmentTime / 1000);
-        if (liveLeak.group.visible) liveLeak.update(equipmentTime / 1000, "sequence", severity === "risk" ? 2 : 1, 0, 0.82 * spread);
+        if (liveLeak.group.visible) liveLeak.update(equipmentTime / 1000, "sequence", severity === "risk" ? 2 : 1, 0, 0.82 * pumpSpread);
       }
-      controls.update();
+      const walking = !componentFocus && current.current.step === "rig" && current.current.foundryView === "walk";
+      controls.enabled = !walking;
+      if (walking) {
+        const active = (primary:string, alternative:string) => Number(walkKeys.has(primary) || walkKeys.has(alternative));
+        walkYaw += (active("e","arrowright") - active("q","arrowleft")) * delta * .002;
+        walkForward.set(Math.sin(walkYaw), 0, -Math.cos(walkYaw));
+        const fore = active("w","arrowup") - active("s","arrowdown");
+        const side = Number(walkKeys.has("d")) - Number(walkKeys.has("a"));
+        const speed = delta * .00165 / Math.max(1,Math.hypot(fore,side));
+        const x = walkPosition.x+(fore*walkForward.x-side*walkForward.z)*speed;
+        const z = walkPosition.z+(fore*walkForward.z+side*walkForward.x)*speed;
+        if (plantValidation?.isWalkable(x,walkPosition.z)) walkPosition.x=x;
+        if (plantValidation?.isWalkable(walkPosition.x,z)) walkPosition.z=z;
+        camera.position.copy(walkPosition);
+        controls.target.copy(walkPosition).addScaledVector(walkForward,4);
+        camera.lookAt(controls.target);
+        if (import.meta.env.DEV && stage) stage.canvas.dataset.workerPosition=JSON.stringify(walkPosition.toArray());
+      } else {
+        controls.update();
+        clearWalkKeys();
+      }
+      if (now - lastTelemetry > 300) {
+        lastTelemetry = now;
+        if (import.meta.env.DEV && stage) stage.canvas.dataset.process = JSON.stringify(floor.production.telemetry());
+      }
+      if (!componentFocus && !walking) {
+        // Keep the viewing position under the roof and inside the service aisle.
+        controls.target.x = T.MathUtils.clamp(controls.target.x, -6, 6);
+        controls.target.y = T.MathUtils.clamp(controls.target.y, .15, 4.1);
+        controls.target.z = T.MathUtils.clamp(controls.target.z, -11, 4.8);
+        camera.position.x = T.MathUtils.clamp(camera.position.x, -14.6, 14.6);
+        camera.position.y = T.MathUtils.clamp(camera.position.y, .36, layoutActive ? 43 : 16.2);
+        camera.position.z = T.MathUtils.clamp(camera.position.z, -19, 16.5);
+        camera.lookAt(controls.target);
+      }
+      // 공정 동작은 화면의 핵심 내용이므로 OS의 '동작 줄이기' 설정과 무관하게 재생한다(사용자 요청).
+      const productionInView = !vector && !componentFocus && !layoutActive &&
+        camera.position.distanceTo(floor.production.clip.center) < 43;
+      // 연주 공정(슬래브 이송·절단)은 가상 운전 실행 여부와 무관하게 화면에 보이면 항상 자동으로 움직인다.
+      floor.production.setMistVisible(productionInView && quality !== "low");
+      if (productionInView) {
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        if (frustum.intersectsSphere(floor.production.clip)) floor.production.animate(now, quality);
+        else floor.production.pause();
+      } else floor.production.pause();
+      if (stage?.renderer.shadowMap.enabled && !stage.renderer.shadowMap.autoUpdate) {
+        const shadowState = [
+          assembledModelReady, current.current.step, current.current.activePart, current.current.componentView,
+          current.current.cutaway, current.current.internalPart, partExploded,
+        ].join("/");
+        if (shadowState !== previousShadowState || (partExploded && separation !== 0 && separation !== 1)) {
+          stage.renderer.shadowMap.needsUpdate = true;
+          previousShadowState = shadowState;
+        }
+      }
       try {
-        renderer.render(scene, camera);
+        if (stage && import.meta.env.DEV) {
+          stage.renderer.info.autoReset = false;
+          stage.renderer.info.reset();
+        }
+        if (post && !componentFocus && !current.current.cutaway && !layoutActive && !current.current.circuitView) post.render();
+        else renderer.render(scene, camera);
+        if (stage && import.meta.env.DEV) {
+          const { calls, triangles } = stage.renderer.info.render;
+          const { geometries, textures } = stage.renderer.info.memory;
+          stage.canvas.dataset.renderStats = JSON.stringify({ calls, triangles, geometries, textures });
+          stage.renderer.info.autoReset = true;
+        }
       } catch {
-        renderingFailed = true;
-        setRenderMode("unavailable");
+        reportRenderFailure();
         return;
       }
       if (firstFrame) {
@@ -1298,7 +1466,7 @@ export function FactoryViewport({
           !current.current.embedded && Math.abs(projected.x) < 0.97 && Math.abs(projected.y) < 0.95 ? "visible" : "hidden";
       }
       if (current.current.embedded) {
-        const targetSource = hydraulic ? "hydraulic" : "detailed";
+        const targetSource = assembledModelReady ? "hydraulic" : "detailed";
         if (pinAnchorSource !== targetSource) {
           pinAnchorSource = targetSource;
           pinAnchors = {};
@@ -1308,10 +1476,10 @@ export function FactoryViewport({
             accumulator: "unitAccumulator",
             cooler: "unitCooler",
           };
-          if (hydraulic) hydraulic.unit.updateWorldMatrix(true, true);
+          if (hydraulic && assembledModelReady) hydraulic.unit.updateWorldMatrix(true, true);
           else detailedRig.root.updateWorldMatrix(true, true);
           for (const id of ["pump", "valve", "accumulator", "cooler"] as ComponentId[]) {
-            const obj = hydraulic
+            const obj = hydraulic && assembledModelReady
               ? hydraulic.unit.getObjectByName(sourceNames[id])
               : detailedRig.components[id].root;
             if (!obj) continue;
@@ -1322,6 +1490,7 @@ export function FactoryViewport({
           }
         }
         const showPins = current.current.step === "rig" && Boolean(active);
+        const visiblePins: { pin: HTMLButtonElement; x: number; y: number; w: number; h: number }[] = [];
         for (const id of ["pump", "valve", "accumulator", "cooler"] as ComponentId[]) {
           const pin = pinRefs.current[id];
           const anchor = pinAnchors?.[id];
@@ -1330,10 +1499,28 @@ export function FactoryViewport({
             continue;
           }
           projected.copy(anchor).project(camera);
-          const visible = projected.z < 1 && Math.abs(projected.x) < 0.92 && Math.abs(projected.y) < 0.88;
-          pin.style.left = `${(projected.x + 1) * 50}%`;
-          pin.style.top = `${(1 - projected.y) * 50}%`;
+          const visible = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < .98 && Math.abs(projected.y) < .94;
           pin.style.visibility = visible ? "visible" : "hidden";
+          if (visible) visiblePins.push({ pin, x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2,
+            w: pin.offsetWidth, h: pin.offsetHeight });
+        }
+        const placed: { x: number; y: number; w: number; h: number }[] = [];
+        for (const { pin, x, y, w, h } of visiblePins.sort((a, b) => b.y - a.y)) {
+          const clampX = (value: number) => T.MathUtils.clamp(value, w / 2 + 6, width - w / 2 - 6);
+          const clampY = (value: number) => T.MathUtils.clamp(value, (current.current.circuitView ? 80 : 50) + h, height - 42);
+          const avoidsLabels = (candidate: { x: number; y: number }) => placed.every(other =>
+            Math.abs(candidate.x - other.x) >= (w + other.w) / 2 + 6 ||
+            candidate.y <= other.y - other.h - 6 || candidate.y - h >= other.y + 6);
+          const candidates = [-13, -h - 23, 14 + h, -2 * h - 31].flatMap(offsetY =>
+            [0, -w * .58, w * .58, -w * 1.12, w * 1.12].map(offsetX =>
+              ({ x: clampX(x + offsetX), y: clampY(y + offsetY) })));
+          const position = candidates.find(avoidsLabels);
+          if (!position) { pin.style.visibility = "hidden"; continue; }
+          placed.push({ ...position, w, h });
+          pin.style.left = `${position.x / width * 100}%`;
+          pin.style.top = `${position.y / height * 100}%`;
+          pin.style.setProperty("--pin-leader", `${Math.hypot(x - position.x, y - position.y)}px`);
+          pin.style.setProperty("--pin-angle", `${-Math.atan2(x - position.x, y - position.y)}rad`);
         }
       }
     }
@@ -1349,7 +1536,13 @@ export function FactoryViewport({
 
     return () => {
       disposed = true;
+      moveToInspection.current=()=>{};
+      post?.dispose();
+      window.removeEventListener("keydown", onWalkKey);
+      window.removeEventListener("keyup", onWalkKey);
+      window.removeEventListener("blur", clearWalkKeys);
       stage?.listeners.delete(syncStageModel);
+      stage?.canvas.removeEventListener("webglcontextlost", reportRenderFailure);
       cancelAnimationFrame(frame);
       resize.disconnect();
       visibility.disconnect();
@@ -1362,7 +1555,7 @@ export function FactoryViewport({
       node.removeEventListener("pointerleave", onPointerLeave);
       node.style.cursor = "";
       if (stage) {
-        if (lastHousing) detailedRig.setHousingReveal(lastHousing, 0);
+        if (lastHousing) detailedRig.setInspectionView(lastHousing, "exterior");
         Object.values(detailedRig.components).forEach(component => component.root.scale.setScalar(1));
         detailedRig.root.visible = false;
         if (pumpCover) pumpCover.position.z = coverDepth;
@@ -1371,7 +1564,7 @@ export function FactoryViewport({
         if (liveLeak) liveLeak.group.visible = false;
         floor.visible = true;
         machine.root.visible = false;
-        hydraulic?.reset();
+        if (hydraulic?.unit.parent === scene) hydraulic.reset();
         renderer.domElement.remove();
         return;
       }
@@ -1383,8 +1576,9 @@ export function FactoryViewport({
       }
       liveFlow?.dots.dispose();
       scene.traverse((object) => {
-        if (object instanceof T.Mesh || object instanceof T.Line || object instanceof T.LineLoop) {
-          geometries.add(object.geometry);
+        if (object instanceof T.InstancedMesh) object.dispose();
+        if (object instanceof T.Mesh || object instanceof T.Line || object instanceof T.Sprite) {
+          if (!(object instanceof T.Sprite)) geometries.add(object.geometry);
           for (const material of Array.isArray(object.material)
             ? object.material
             : [object.material])
@@ -1393,26 +1587,34 @@ export function FactoryViewport({
       });
       geometries.forEach((geometry) => geometry.dispose());
       materials.forEach((material) => material.dispose());
+      floor.disposeMaps();
       if (renderer instanceof T.WebGLRenderer) renderer.dispose();
       environment?.dispose();
       renderer.domElement.remove();
     };
   }, [rendererAttempt]);
 
+  useEffect(() => {
+    if (step === "rig") resetCamera.current(false);
+  }, [foundryView]);
+  useEffect(() => {
+    if (foundryView === "walk") host.current?.focus();
+  }, [foundryView]);
+
   const attentionCount = (rig: RigData) =>
     rig.components.filter((item) => item.severity !== "normal").length;
   const focusedRig = selectedId ? rig : undefined;
   const focusedPart = focusedRig?.components.find((item) => item.id === activePart);
   const partDetails = focusedPart ? rigParts[focusedPart.id].parts : [];
-  const degradedTargets = focusedPart
-    ? degradationTargets[focusedPart.id][focusedPart.severity]
-    : undefined;
+  const valveTarget = valveInspection.scenario === "inspection-spring" ? 1 : 0;
+  const degradedTargets = focusedPart?.id === "valve" && valveInspection.note
+    ? { labels: [rigParts.valve.parts[valveTarget].name], partIndices: [valveTarget] }
+    : focusedPart ? degradationTargets[focusedPart.id][focusedPart.severity] : undefined;
   const pumpInternal = step === "subpart" && focusedPart?.id === "pump";
   const unitView = hydraulicReady && (step === "factory" || step === "rig");
   const showMotionNotes = unitView && cutaway;
   useEffect(() => {
     if (!pumpInternal) {
-      setPumpExploded(false);
       setPumpDriving(false);
     }
   }, [pumpInternal]);
@@ -1430,6 +1632,7 @@ export function FactoryViewport({
   const priorityItem = focusedRig?.priority.find((item) => item.severity !== "normal");
 
   function selectComponent(id: ComponentId) {
+    setComponentView("section");
     onPartSelect(id);
     setInternalPart(0);
     setSubpartFocused(false);
@@ -1442,19 +1645,9 @@ export function FactoryViewport({
     setStep("subpart");
   }
 
-  function openPumpExploded() {
-    onPartSelect("pump");
-    setCutaway(false);
-    setInternalPart(0);
-    setSubpartFocused(false);
-    setPumpDriving(false);
-    setPumpExploded(true);
-    setStep("subpart");
-  }
-
   function showExteriorView() {
     setCutaway(false);
-    setPumpExploded(false);
+    setComponentView("section");
     setPumpDriving(false);
     setSubpartFocused(false);
     if (step !== "rig") {
@@ -1464,7 +1657,322 @@ export function FactoryViewport({
     }
   }
 
+  const inspector = focusedRig && (
+    <aside
+      className="factory-inspector"
+      aria-label={`${focusedRig.rigId} ${focusedRig.rigName} 상세`}
+    >
+      <div className="factory-inspector-heading">
+        <div>
+          <h3>
+            {step === "rig"
+              ? focusedRig.rigName
+              : step === "component"
+                ? focusedPart?.name
+                : subpartFocused ? activeDetail?.name : `${focusedPart?.name ?? ""} 내부 구조`}
+          </h3>
+          {!embedded && <p>
+            <span>{focusedRig.rigId} · UCI 원본 Cycle {focusedRig.sourceCycleId + 1}</span>
+          </p>}
+        </div>
+        {!embedded && step !== "subpart" && <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
+          `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>}
+      </div>
+      {!embedded && focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
+        {focusedPart.name} 진단 상세 <Icon name="right" size={15} />
+      </button>}
+      {step === "rig" && (
+        <>
+          <p className="factory-inspector-lede">
+            구성품 상태를 선택해 센서 근거와 점검 권고를 확인하세요.
+          </p>
+          <ul className="factory-component-list">
+            {focusedRig.components.map((item) => (
+              <li key={item.id}>
+                <button
+                  className="factory-component-option"
+                  aria-pressed={activePart === item.id}
+                  onClick={() => selectComponent(item.id)}
+                >
+                  <span>{item.name}</span>
+                  <span className={`rig-status ${item.severity}`}>
+                    <i />
+                    {statusText[item.severity]}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {priorityItem && (
+            <div className="factory-priority-note">
+              <strong>먼저 확인</strong>
+              <span>
+                {priorityItem.name} · {priorityItem.action}
+              </span>
+            </div>
+          )}
+          <details className="factory-sensor-disclosure">
+            <summary>센서 6개 요약 보기</summary>
+            <dl>
+              {(
+                Object.entries(sensors) as [
+                  keyof typeof sensors,
+                  (typeof sensors)[keyof typeof sensors],
+                ][]
+              ).map(([id, sensor]) => (
+                <div key={id}>
+                  <dt>
+                    {sensor.name} <small>{id}</small>
+                  </dt>
+                  <dd>
+                    {focusedRig.series[id].at(-1)?.toFixed(sensor.decimals)} {sensor.unit}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <small>60초 UCI 실험 사이클의 마지막 샘플</small>
+          </details>
+        </>
+      )}
+      {step === "component" && focusedPart && (
+        <>
+          <div className="factory-state-line">
+            <span className={`rig-status ${focusedPart.severity}`}>
+              <i />
+              {statusText[focusedPart.severity]}
+            </span>
+            <span>
+              {focusedPart.metric}: {focusedPart.value} {focusedPart.unit}
+            </span>
+          </div>
+          <dl className="factory-evidence-list">
+            <div>
+              <dt>
+                <TermHelp term="실험 라벨">
+                  UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은
+                  아닙니다.
+                </TermHelp>
+              </dt>
+              <dd>{focusedPart.description}</dd>
+            </div>
+            <div>
+              <dt>관련 센서 · 사이클 평균</dt>
+              <dd>
+                {focusedSensor?.name} ({focusedPart.sensor}) · {sensorValue}{" "}
+                {focusedSensor?.unit}
+              </dd>
+            </div>
+            <div>
+              <dt>권장 점검</dt>
+              <dd>{focusedPart.action}</dd>
+            </div>
+            {priority !== undefined && priority > 0 && <div>
+              <dt>점검 우선순위</dt><dd>{priority}위</dd>
+            </div>}
+          </dl>
+          {!embedded && focusedPart.id !== "pump" && focusedPart.id !== "valve" && <details className="factory-education-note">
+            <summary>교육용 열화 표현</summary>
+            <TermHelp term="열화">
+              구성품의 성능이나 상태 저하를 가리킵니다. 강조 부위는 실험 라벨에 연결한 교육용
+              메커니즘 예시이지, 실제 손상 위치 측정값이 아닙니다.
+            </TermHelp>
+            <p>
+              {degradedTargets?.labels.length
+                ? `이 상태에서 3D로 강조하는 예시: ${degradedTargets.labels.join(" · ")}`
+                : "현재 실험 라벨에서 교육용으로 강조할 열화 부위가 없습니다."}
+            </p>
+          </details>}
+          {!embedded && <button className="factory-secondary-action" onClick={() => setStep("rig")}>
+            다른 구성품 선택
+          </button>}
+        </>
+      )}
+      {step === "subpart" && focusedPart && activeDetail && (
+        <>
+          {subpartFocused && <div className="factory-selected-part">
+            <strong>{activeDetail.name}</strong>
+              <span>{hydraulicReady && (!embedded || pumpExploded) && focusedPart.id === "pump" && internalPart === 7
+              ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
+              : activeDetail.desc}</span>
+            {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
+            <span
+              className={
+                degradedTargets?.partIndices.includes(internalPart)
+                  ? `part-condition ${focusedPart.severity}`
+                  : "part-condition neutral"
+              }
+            >
+              {degradedTargets?.partIndices.includes(internalPart)
+                ? "교육용 열화 표현"
+                : "구조 설명"}
+            </span>
+          </div>}
+          <p className="factory-list-label">내부 부품 선택</p>
+          <ul className="factory-part-list">
+            {partDetails.map((part, index) => {
+              const degraded = degradedTargets?.partIndices.includes(index) ?? false;
+              return (
+                <li key={part.name}>
+                  <button
+                    className="factory-part-option"
+                    aria-pressed={subpartFocused && internalPart === index}
+                    onClick={() => selectInternalPart(index)}
+                  >
+                    <span>{part.name}</span>
+                    <small>{degraded ? "열화 예시" : "구조"}</small>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          <dl className="factory-evidence-list factory-subpart-evidence">
+            {focusedPart.id === "valve" && <div>
+              <dt>현장점검 근거</dt>
+              <dd>{valveInspection.note ?? "표현할 열화 근거 없음"}</dd>
+            </div>}
+            <div>
+              <dt>구성품 상태</dt>
+              <dd>
+                {focusedPart.name} · {statusText[focusedPart.severity]}
+              </dd>
+            </div>
+            <div>
+              <dt>관련 센서값</dt>
+              <dd>
+                {focusedSensor?.name} · {sensorValue} {focusedSensor?.unit}
+              </dd>
+            </div>
+            <div>
+              <dt>권장 점검</dt>
+              <dd>{focusedPart.action}</dd>
+            </div>
+          </dl>
+          <details className="factory-education-note">
+            <summary>상태 해석 안내</summary>
+            <p>
+              {focusedPart.description} {focusedPart.id === "valve"
+                ? "3D 동작은 가상 현장점검에서 확인한 근거를 표현합니다."
+                : "이 설명은 실험 라벨을 바탕으로 한 교육용 안내입니다."}
+            </p>
+          </details>
+          {!embedded && <button className="factory-secondary-action" onClick={() => { setSubpartFocused(false); setStep("component"); }}>
+            외형 보기
+          </button>}
+        </>
+      )}
+    </aside>
+  );
+  const motionNotes = showMotionNotes && <section className="factory-motion-notes" aria-labelledby="factory-motion-title">
+    <header>
+      <h3 id="factory-motion-title">구성품별 내부 동작 예시</h3>
+      <label>
+        열화 예시 비교
+        <select value={motionExample} onChange={event => setMotionExample(event.target.value as Severity | "current")}>
+          <option value="current">현재 운전 상태</option>
+          {(["normal", "observe", "caution", "risk"] as const).map(severity => (
+            <option key={severity} value={severity}>{statusText[severity]} 예시</option>
+          ))}
+        </select>
+      </label>
+    </header>
+    <p>현재 UCI 등급에 대응하는 교육용 동작입니다. 예시 선택과 재생은 가상 운전 상태에 영향을 주지 않습니다.</p>
+    <ul>
+      {rig.components.map(({ id, name, severity }) => {
+        const displayed = motionExample === "current" ? severity : motionExample;
+        return <li key={id}>
+          <strong>{name} <small>{statusText[displayed]}{motionExample !== "current" && " 예시"}</small></strong>
+          <span>{id === "valve"
+            ? valveInspection.note ?? "현장점검에서 확인된 열화 근거 없음"
+            : hydraulicMotionDescriptions[id][displayed]}</span>
+        </li>;
+      })}
+    </ul>
+  </section>;
+  const pumpAnalysis = pumpInternal && (
+    <PumpExplorer rig={rig} item={focusedPart} reference={pumpReference} retrospective={retrospective} hideStructure />
+  );
+  const cameraResetButton = (
+    <button
+      type="button"
+      className="factory-camera-reset factory-camera-reset-icon"
+      aria-label="시점 초기화"
+      title="시점 초기화"
+      onClick={() => {
+        setSubpartFocused(false);
+        resetCamera.current(pumpExploded, true);
+      }}
+    >
+      <Icon name="rotateBack" size={16} />
+    </button>
+  );
+  // 설비 기본 시점(station)은 외부·내부 보기로 보므로 메뉴에서 빼고, 배치도·안전 동선만 토글 버튼으로 둔다.
+  // 같은 버튼을 다시 누르면 설비 기본 시점으로 돌아간다.
+  const cameraViewControl = (step === "rig" || step === "factory") && <>
+    {selectableFoundryViews.filter(id => id !== "station").map(id => <button key={id} type="button"
+      className="factory-camera-reset" aria-pressed={foundryView === id} onClick={() => {
+        if (step === "factory") onSelect(rig.rigId);
+        setFoundryView(foundryView === id ? "station" : id);
+      }}>{foundryViews[id].label}</button>)}
+  </>;
+  const circuitButton = step === "rig" && foundryView !== "walk" && <button type="button" className="factory-camera-reset"
+    aria-pressed={circuitView} onClick={() => setCircuitView(view => !view)}>회로</button>;
+  const circuitLegend = step === "rig" && foundryView !== "walk" && circuitView && <div className="casting-circuit-legend">
+    <span>개념 회로</span><span>공급·고온유</span><span>복귀·냉각유</span><span>전기 제어</span>
+  </div>;
+  const layoutLegend = step === "rig" && (foundryView === "walk" || (foundryView === "safety" && !circuitView)) &&
+    <div className="casting-circuit-legend" data-layout="true">
+      {foundryView === "walk" ? <span>WASD 이동 · Q/E 방향 전환</span> :
+        <><span>보행 가능</span><span>정비 전용</span><span>고온 제한 구역</span></>}
+    </div>;
+  const inspectionLocationControl = step === "rig" && foundryView === "walk" &&
+    <select className="factory-camera-reset" defaultValue="" aria-label="작업자 점검 위치" onChange={event => {
+      if (event.target.value) moveToInspection.current(event.target.value as keyof typeof inspectionPoints);
+    }}>
+      <option value="">점검 위치</option>
+      {Object.entries(inspectionPoints).map(([id,[label]]) => <option key={id} value={id}>{label}</option>)}
+    </select>;
+  const fullscreenButton = <button type="button" className="factory-camera-reset" aria-pressed={expandedStage}
+    onClick={() => setExpandedStage(expanded => !expanded)}>{expandedStage ? "전체화면 닫기" : "전체화면"}</button>;
+  const qualityControl = renderMode === "webgl" && <select className="factory-camera-reset"
+    aria-label="3D 그래픽 품질" value={quality}
+    onChange={(event) => setQuality(event.target.value as FactoryQuality)}>
+    <option value="low">저사양</option>
+    <option value="standard">표준</option>
+    <option value="high">고품질</option>
+  </select>;
+  const rigBackButton = (step === "component" || step === "subpart") &&
+    <button type="button" className="factory-camera-reset factory-camera-reset-icon"
+      aria-label="설비 전체 보기" title="설비 전체 보기" onClick={showExteriorView}>
+      <Icon name="back" size={16} />
+    </button>;
+  const componentViewButtons = focusedPart && (step === "component" || step === "subpart") &&
+    renderMode !== "unavailable" && <div className="factory-component-view-actions" role="group" aria-label={`${focusedPart.name} 3D 보기`}>
+      {componentViews.map(({ view, icon, label }) => <button key={view} type="button"
+        className="factory-camera-reset factory-camera-reset-icon" aria-label={label} title={label}
+        aria-pressed={step === "subpart" && componentView === view} onClick={() => {
+          const returnToExterior = step === "subpart" && componentView === view;
+          setComponentView(view);
+          setSubpartFocused(false);
+          setPumpDriving(false);
+          setStep(returnToExterior ? "component" : "subpart");
+        }}>
+        <Icon name={icon} size={16} />
+      </button>)}
+    </div>;
+
   if (embedded) {
+    const showInspector = !idle && step !== "rig";
+    function toggleInterior() {
+      if (foundryView === "layout" || foundryView === "safety") setFoundryView("station");
+      if (cutaway) {
+        showExteriorView();
+      } else {
+        setMotionExample("current");
+        setCutaway(true);
+        // 내부 보기도 설비 보기와 같은 HPU 정면 구도로 맞춘다.
+        resetCamera.current(false);
+      }
+    }
     const pinNames: Record<ComponentId, string> = {
       cooler: "냉각기",
       valve: "밸브",
@@ -1472,94 +1980,40 @@ export function FactoryViewport({
       accumulator: "축압기",
     };
     return (
-      <section className="factory-view factory-view-embedded" aria-label="HYD-01 실시간 3D 모니터링">
-        <div className="factory-stage-wrap factory-stage-embedded">
+      <section
+        className={`factory-view factory-view-embedded${showInspector ? " factory-view-with-inspector" : ""}`}
+        aria-label="HYD-01 실시간 3D 모니터링"
+      >
+        <div className="factory-stage-wrap factory-stage-embedded" data-expanded={expandedStage}>
           <div
             className="factory-stage"
             ref={host}
+            tabIndex={foundryView === "walk" ? 0 : undefined}
             aria-label="HYD-01 실시간 3D 모델. 드래그와 휠로 회전하거나 구성품 핀을 선택할 수 있습니다."
           />
           <div className="embedded-stage-topbar">
-            <span className="embedded-stage-chip">
-              <i
-                style={{
-                  background: idle ? "#94a3b8" : severityColors[rig.overallSeverity],
-                }}
-              />
-              {pumpInternal
-                ? `${rig.rigId} › 펌프 내부 분해`
-                : `${rig.rigId} 실시간 3D · ${idle ? "운전 대기" : "유압 시험장치"}`}
-            </span>
             <div className="embedded-stage-actions">
-              <button
-                type="button"
-                className="factory-camera-reset"
-                aria-pressed={!cutaway && !pumpInternal}
-                onClick={showExteriorView}
-              >
-                외부 보기
-              </button>
-              {!pumpInternal && hydraulicReady && (
+              {rigBackButton}
+              {step === "rig" && hydraulicReady && (
                 <button
                   type="button"
                   className="factory-camera-reset"
-                  aria-pressed={cutaway}
-                  onClick={() => {
-                    if (!cutaway) setMotionExample("current");
-                    setCutaway(!cutaway);
-                  }}
+                  onClick={toggleInterior}
                 >
-                  내부 보기
+                  {cutaway ? "외부 보기" : "내부 보기"}
                 </button>
               )}
-              {pumpInternal ? (
-                <>
-                  <button
-                    type="button"
-                    className="factory-camera-reset"
-                    aria-pressed={pumpExploded}
-                    onClick={() => {
-                      setPumpExploded(!pumpExploded);
-                      setPumpDriving(false);
-                      setSubpartFocused(false);
-                      resetCamera.current(!pumpExploded);
-                    }}
-                  >
-                    조립/분해
-                  </button>
-                  {hydraulicReady && (
-                    <button
-                      type="button"
-                      className="factory-camera-reset"
-                      aria-pressed={pumpDriving}
-                      disabled={pumpExploded}
-                      onClick={() => setPumpDriving(!pumpDriving)}
-                    >
-                      {pumpDriving ? "기어 정지" : "기어 구동"}
-                    </button>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  className="factory-camera-reset"
-                  aria-pressed={false}
-                  onClick={openPumpExploded}
-                >
-                  펌프 분해
-                </button>
-              )}
-              {onExpand3D && (
-                <button
-                  type="button"
-                  className="factory-camera-reset embedded-expand-button"
-                  onClick={onExpand3D}
-                >
-                  전체 3D ↗
-                </button>
-              )}
+              {cameraResetButton}
+              {cameraViewControl}
+              {inspectionLocationControl}
+              {circuitButton}
+              {fullscreenButton}
+              {qualityControl}
             </div>
           </div>
+          {componentViewButtons}
+          {circuitLegend}
+          {layoutLegend}
           {renderMode !== "unavailable" && step === "rig" && rig.components.map((item) => (
             <button
               key={item.id}
@@ -1571,7 +2025,7 @@ export function FactoryViewport({
               data-selected={activePart === item.id}
               aria-pressed={activePart === item.id}
               style={{ visibility: "hidden" }}
-              onClick={() => onPartSelect(item.id)}
+              onClick={() => idle ? onPartSelect(item.id) : selectComponent(item.id)}
             >
               <i
                 style={{
@@ -1588,9 +2042,10 @@ export function FactoryViewport({
               </span>
             </button>
           ))}
-          {hoveredPart && step === "rig" && (
+          {(hoveredAccessory || hoveredPart) && step === "rig" && (
             <span className="factory-hover-label">
-              {rig.components.find((item) => item.id === hoveredPart)?.name} · 클릭해 상태·센서 연동
+              {hoveredAccessory ? `${hoveredAccessory} · 클릭해 확대`
+                : `${rig.components.find((item) => item.id === hoveredPart)?.name} · 클릭해 상태 확인`}
             </span>
           )}
           {renderMode === "unavailable" && (
@@ -1610,18 +2065,26 @@ export function FactoryViewport({
           )}
           <div className="embedded-stage-bottombar">
             <div className="embedded-stage-legend" aria-label="상태 범례">
-              {(["risk", "caution", "observe", "normal"] as const).map((severity) => (
+              {(["normal", "observe", "caution", "risk"] as const).map((severity) => (
                 <span key={severity}>
                   <i style={{ background: severityColors[severity] }} />
                   {statusText[severity]}
                 </span>
               ))}
             </div>
-            <span className="embedded-stage-chip embedded-hint-chip">
-              {pumpInternal ? "드래그 회전 · 기어·하우징·시일 분해 상태" : "클릭 시 우측 상태·센서 연동"}
-            </span>
           </div>
         </div>
+        {showInspector && (
+          <div className="embedded-component-details">
+            {inspector}
+            {pumpAnalysis && (
+              <details className="factory-education-note">
+                <summary>내부 누설 열화 분석</summary>
+                {pumpAnalysis}
+              </details>
+            )}
+          </div>
+        )}
       </section>
     );
   }
@@ -1675,10 +2138,11 @@ export function FactoryViewport({
         </nav>
       )}
       <div className={`factory-explorer ${focusedRig ? "has-inspector" : ""} ${step === "subpart" ? "factory-internal-view" : ""}`}>
-        <div className="factory-stage-wrap">
+        <div className="factory-stage-wrap" data-expanded={expandedStage}>
           <div
             className="factory-stage"
             ref={host}
+            tabIndex={foundryView === "walk" ? 0 : undefined}
             aria-label="HYD-01 3D 모델. 설비 라벨과 구성품 목록은 키보드로도 선택할 수 있습니다."
           />
           {renderMode !== "unavailable" && !showMotionNotes && <button
@@ -1729,29 +2193,28 @@ export function FactoryViewport({
           <div className="factory-hint">
             <Icon name="mouse" size={15} /> 드래그·휠로 탐색{!showMotionNotes && " · 설비 라벨은 Tab과 Enter로 선택"}
           </div>
-          {(hydraulicReady || step === "component" || step === "subpart") && <div className="factory-camera-actions">
+          {(hydraulicReady || step === "component" || step === "subpart") && <div className="factory-camera-actions"
+            data-component-tools={Boolean(componentViewButtons)}>
+            {rigBackButton}
+            {qualityControl}
             {unitView && <button type="button" className="factory-camera-reset" aria-pressed={cutaway} onClick={() => {
               if (!cutaway) setMotionExample("current");
               setCutaway(!cutaway);
             }}>{cutaway ? "외부 보기" : "내부 보기"}</button>}
-            {pumpInternal && <button type="button" className="factory-camera-reset" aria-pressed={pumpExploded} onClick={() => {
-              setPumpExploded(!pumpExploded);
-              setPumpDriving(false);
-              setSubpartFocused(false);
-              resetCamera.current(!pumpExploded);
-            }}>{pumpExploded ? (hydraulicReady ? "커버 개방" : "조립 보기") : "펌프 분해"}</button>}
-            {hydraulicReady && pumpInternal && <>
-              <button type="button" className="factory-camera-reset" onClick={() => setStep("component")}>펌프 조립</button>
+            {hydraulicReady && pumpInternal && componentView === "section" &&
               <button type="button" className="factory-camera-reset" aria-pressed={pumpDriving}
-                disabled={pumpExploded} onClick={() => setPumpDriving(!pumpDriving)}>
+                onClick={() => setPumpDriving(!pumpDriving)}>
                 {pumpDriving ? "기어 정지" : "기어 구동"}
-              </button>
-            </>}
-            <button type="button" className="factory-camera-reset" onClick={() => {
-              setSubpartFocused(false);
-              resetCamera.current(pumpExploded);
-            }}>기본 시점</button>
+              </button>}
+            {cameraResetButton}
+            {cameraViewControl}
+            {inspectionLocationControl}
+            {circuitButton}
+            {fullscreenButton}
           </div>}
+          {circuitLegend}
+          {layoutLegend}
+          {componentViewButtons}
           <span className="factory-render-mode">
             {renderMode === "vector"
               ? "호환 렌더러"
@@ -1764,238 +2227,10 @@ export function FactoryViewport({
                     : modelStatus === "ready" ? "UCI 사이클 기반 개념 모델" : ""}
           </span>
         </div>
-        {focusedRig && (
-          <aside
-            className="factory-inspector"
-            aria-label={`${focusedRig.rigId} ${focusedRig.rigName} 상세`}
-          >
-            <div className="factory-inspector-heading">
-              <div>
-                <h3>
-                  {step === "rig"
-                    ? focusedRig.rigName
-                    : step === "component"
-                      ? focusedPart?.name
-                      : subpartFocused ? activeDetail?.name : `${focusedPart?.name ?? ""} 내부 구조`}
-                </h3>
-                <p>
-                  <span>{focusedRig.rigId} · UCI 원본 Cycle {focusedRig.sourceCycleId + 1}</span>
-                </p>
-              </div>
-              {step !== "subpart" && <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
-                `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>}
-            </div>
-            {focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
-              {focusedPart.name} 진단 상세 <Icon name="right" size={15} />
-            </button>}
-            {step === "rig" && (
-              <>
-                <p className="factory-inspector-lede">
-                  구성품 상태를 선택해 센서 근거와 점검 권고를 확인하세요.
-                </p>
-                <ul className="factory-component-list">
-                  {focusedRig.components.map((item) => (
-                    <li key={item.id}>
-                      <button
-                        className="factory-component-option"
-                        aria-pressed={activePart === item.id}
-                        onClick={() => selectComponent(item.id)}
-                      >
-                        <span>{item.name}</span>
-                        <span className={`rig-status ${item.severity}`}>
-                          <i />
-                          {statusText[item.severity]}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {priorityItem && (
-                  <div className="factory-priority-note">
-                    <strong>먼저 확인</strong>
-                    <span>
-                      {priorityItem.name} · {priorityItem.action}
-                    </span>
-                  </div>
-                )}
-                <details className="factory-sensor-disclosure">
-                  <summary>센서 6개 요약 보기</summary>
-                  <dl>
-                    {(
-                      Object.entries(sensors) as [
-                        keyof typeof sensors,
-                        (typeof sensors)[keyof typeof sensors],
-                      ][]
-                    ).map(([id, sensor]) => (
-                      <div key={id}>
-                        <dt>
-                          {sensor.name} <small>{id}</small>
-                        </dt>
-                        <dd>
-                          {focusedRig.series[id].at(-1)?.toFixed(sensor.decimals)} {sensor.unit}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <small>60초 UCI 실험 사이클의 마지막 샘플</small>
-                </details>
-              </>
-            )}
-            {step === "component" && focusedPart && (
-              <>
-                <div className="factory-state-line">
-                  <span className={`rig-status ${focusedPart.severity}`}>
-                    <i />
-                    {statusText[focusedPart.severity]}
-                  </span>
-                  <span>
-                    {focusedPart.metric}: {focusedPart.value} {focusedPart.unit}
-                  </span>
-                </div>
-                <dl className="factory-evidence-list">
-                  <div>
-                    <dt>
-                      <TermHelp term="실험 라벨">
-                        UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은
-                        아닙니다.
-                      </TermHelp>
-                    </dt>
-                    <dd>{focusedPart.description}</dd>
-                  </div>
-                  <div>
-                    <dt>관련 센서 · 사이클 평균</dt>
-                    <dd>
-                      {focusedSensor?.name} ({focusedPart.sensor}) · {sensorValue}{" "}
-                      {focusedSensor?.unit}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>권장 점검</dt>
-                    <dd>{focusedPart.action}</dd>
-                  </div>
-                  {priority !== undefined && priority > 0 && <div>
-                    <dt>점검 우선순위</dt><dd>{priority}위</dd>
-                  </div>}
-                </dl>
-                {focusedPart.id !== "pump" && <details className="factory-education-note">
-                  <summary>교육용 열화 표현</summary>
-                  <TermHelp term="열화">
-                    구성품의 성능이나 상태 저하를 가리킵니다. 강조 부위는 실험 라벨에 연결한 교육용
-                    메커니즘 예시이지, 실제 손상 위치 측정값이 아닙니다.
-                  </TermHelp>
-                  <p>
-                    {degradedTargets?.labels.length
-                      ? `이 상태에서 3D로 강조하는 예시: ${degradedTargets.labels.join(" · ")}`
-                      : "현재 실험 라벨에서 교육용으로 강조할 열화 부위가 없습니다."}
-                  </p>
-                </details>}
-                <button
-                  className="primary-button factory-next-action"
-                  onClick={() => setStep("subpart")}
-                >
-                  {hydraulicReady && focusedPart.id === "pump" ? "커버 개방" : "내부 부품과 구조 보기"} <Icon name="forward" size={16} />
-                </button>
-                <button className="factory-secondary-action" onClick={() => setStep("rig")}>
-                  다른 구성품 선택
-                </button>
-              </>
-            )}
-            {step === "subpart" && focusedPart && activeDetail && (
-              <>
-                {subpartFocused && <div className="factory-selected-part">
-                  <strong>{activeDetail.name}</strong>
-                  <span>{hydraulicReady && focusedPart.id === "pump" && internalPart === 7
-                    ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
-                    : activeDetail.desc}</span>
-                  {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
-                  <span
-                    className={
-                      degradedTargets?.partIndices.includes(internalPart)
-                        ? `part-condition ${focusedPart.severity}`
-                        : "part-condition neutral"
-                    }
-                  >
-                    {degradedTargets?.partIndices.includes(internalPart)
-                      ? "교육용 열화 표현"
-                      : "구조 설명"}
-                  </span>
-                </div>}
-                <p className="factory-list-label">내부 부품 선택</p>
-                <ul className="factory-part-list">
-                  {partDetails.map((part, index) => {
-                    const degraded = degradedTargets?.partIndices.includes(index) ?? false;
-                    return (
-                      <li key={part.name}>
-                        <button
-                          className="factory-part-option"
-                          aria-pressed={subpartFocused && internalPart === index}
-                          onClick={() => selectInternalPart(index)}
-                        >
-                          <span>{part.name}</span>
-                          <small>{degraded ? "열화 예시" : "구조"}</small>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <dl className="factory-evidence-list factory-subpart-evidence">
-                  <div>
-                    <dt>구성품 상태</dt>
-                    <dd>
-                      {focusedPart.name} · {statusText[focusedPart.severity]}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>관련 센서값</dt>
-                    <dd>
-                      {focusedSensor?.name} · {sensorValue} {focusedSensor?.unit}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>권장 점검</dt>
-                    <dd>{focusedPart.action}</dd>
-                  </div>
-                </dl>
-                <details className="factory-education-note">
-                  <summary>상태 해석 안내</summary>
-                  <p>
-                    {focusedPart.description} 이 설명은 실험 라벨을 바탕으로 한 교육용 안내이며
-                    원인을 확정하지 않습니다.
-                  </p>
-                </details>
-                <button className="factory-secondary-action" onClick={() => { setSubpartFocused(false); setStep("component"); }}>
-                  외형 보기
-                </button>
-              </>
-            )}
-          </aside>
-        )}
+        {inspector}
       </div>
-      {showMotionNotes && <section className="factory-motion-notes" aria-labelledby="factory-motion-title">
-        <header>
-          <h3 id="factory-motion-title">구성품별 내부 동작 예시</h3>
-          <label>
-            열화 예시 비교
-            <select value={motionExample} onChange={event => setMotionExample(event.target.value as Severity | "current")}>
-              <option value="current">현재 운전 상태</option>
-              {(["normal", "observe", "caution", "risk"] as const).map(severity => (
-                <option key={severity} value={severity}>{statusText[severity]} 예시</option>
-              ))}
-            </select>
-          </label>
-        </header>
-        <p>현재 UCI 등급에 대응하는 교육용 동작입니다. 예시 선택과 재생은 가상 운전 상태에 영향을 주지 않습니다.</p>
-        <ul>
-          {rig.components.map(({ id, name, severity }) => {
-            const displayed = motionExample === "current" ? severity : motionExample;
-            return <li key={id}>
-              <strong>{name} <small>{statusText[displayed]}{motionExample !== "current" && " 예시"}</small></strong>
-              <span>{hydraulicMotionDescriptions[id][displayed]}</span>
-            </li>;
-          })}
-        </ul>
-      </section>}
-      {pumpInternal && <PumpExplorer rig={rig} item={focusedPart} reference={pumpReference} retrospective={retrospective} hideStructure />}
+      {motionNotes}
+      {pumpAnalysis}
     </section>
   );
 }

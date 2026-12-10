@@ -2,6 +2,12 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { ComponentId, Severity } from "./monitoring";
 import { createHydraulicMotion } from "./hydraulic-monitor-motion";
+import { createValveAssembly } from "./valve-model";
+import { cleanValve } from "./valve-degradation";
+import type { ValveInspectionVisual } from "./valve-degradation";
+import { applyIndustrialFinish } from "./industrial-finishes";
+import { createHpuExterior } from "./hpu-exterior";
+import { coolerOffset, hpuScale, plant } from "./casting-layout";
 
 const unitComponents: Record<string, ComponentId> = {
   unitPump: "pump", unitValve: "valve", unitAccumulator: "accumulator",
@@ -16,28 +22,10 @@ const openOffset = new T.Vector3(.86, .035, .04);
 const phase = Math.PI - Math.PI / 20;
 export type HydraulicPumpView = "assembly" | "open" | "exploded";
 
-function surfaceTexture(brushed: boolean) {
-  const size = 128;
-  const pixels = new Uint8Array(size * size * 4);
-  let seed = 982451653;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-      const grain = (seed >>> 24) - 128;
-      const height = Math.round(128 + grain * (brushed ? .14 : .34)
-        + (brushed ? 21 * Math.sin(y * Math.PI / 4) : 0));
-      const offset = (y * size + x) * 4;
-      pixels.set([height, height, height, 255], offset);
-    }
-  }
-  const texture = new T.DataTexture(pixels, size, size);
-  texture.wrapS = texture.wrapT = T.RepeatWrapping;
-  texture.minFilter = T.LinearMipmapLinearFilter;
-  texture.magFilter = T.LinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
-}
+const assetFinishes = new Map<string, Parameters<typeof applyIndustrialFinish>[1]>([
+  ["blue", "paint"], ["darkBlue", "paint"], ["cast", "castPaint"],
+  ["steel", "brushed"], ["silver", "brushed"], ["brass", "joint"], ["rubber", "rubber"],
+]);
 
 async function buildHydraulicModel() {
   const { scene } = await new GLTFLoader().loadAsync(
@@ -58,25 +46,43 @@ async function buildHydraulicModel() {
       rest.set(object, object.position.clone());
     }
   }
-  const grain = surfaceTexture(false);
-  const toolMarks = surfaceTexture(true);
-  const bumpScales: Record<string, number> = { blue: .001, darkBlue: .001, cast: .0022, silver: .00035, steel: .0003, brass: .00027 };
-  const resources = new Set<T.BufferGeometry | T.Material | T.Texture>([grain, toolMarks]);
+  const exterior = createHpuExterior(unit, {
+    unitPump: byName.get("unitPump"), unitValve: byName.get("unitValve"),
+    unitAccumulator: byName.get("unitAccumulator"), unitCooler: byName.get("unitCooler"),
+  });
+  const resources = new Set<T.BufferGeometry | T.Material | T.Texture>();
+  const instances = new Set<T.InstancedMesh>();
+  const refinished = new Set<T.Material>();
   for (const root of [unit, pump]) root.traverse(object => {
     if (!(object instanceof T.Mesh)) return;
+    if (object instanceof T.InstancedMesh) instances.add(object);
     object.castShadow = true;
     object.receiveShadow = true;
     resources.add(object.geometry);
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof T.MeshStandardMaterial && material.name in bumpScales) {
-        material.bumpMap = ["silver", "steel", "brass"].includes(material.name) ? toolMarks : grain;
-        material.bumpScale = bumpScales[material.name];
+      if (material instanceof T.MeshStandardMaterial && !refinished.has(material)) {
+        refinished.add(material);
+        const finish = assetFinishes.get(material.name);
+        if (finish) applyIndustrialFinish(material, finish);
+        if (material.name === "blue" || material.name === "darkBlue") material.color.multiplyScalar(.76);
+        for (const value of Object.values(material)) if (value instanceof T.Texture) resources.add(value);
       }
       resources.add(material);
     }
   });
   pump.userData.componentId = "pump";
-  unit.scale.setScalar(1.22);
+  unit.scale.setScalar(hpuScale);
+  const cooler = byName.get("unitCooler");
+  const relocation = new T.Vector3(...coolerOffset);
+  const legacyGuard = byName.get("unitGuard");
+  // This GLB node combines the former cooler lines with unrelated HPU hose geometry.
+  if (legacyGuard) legacyGuard.visible = false;
+  if (cooler) {
+    cooler.position.add(relocation);
+    cooler.rotation.y = plant.coolerYaw;
+    const exteriorFan = byName.get("unitFan");
+    if (exteriorFan) cooler.add(exteriorFan);
+  }
   pump.position.y = 1.15;
   pump.scale.setScalar(2.15);
   const fan = byName.get("unitFan");
@@ -87,7 +93,24 @@ async function buildHydraulicModel() {
     throw new Error("Hydraulic model is missing the gear pair.");
   }
   const gears = { left, right };
-  const motion = createHydraulicMotion(left, right, phase);
+  const motion = createHydraulicMotion(left, right, phase, relocation, plant.coolerYaw);
+  const exteriorValve = byName.get("unitValve");
+  const valve = exteriorValve && createValveAssembly();
+  if (exteriorValve && valve) {
+    // Keep the authored exterior and its mounting points on the assembled rig.
+    unit.updateWorldMatrix(true, true);
+    const exteriorBounds = new T.Box3().setFromObject(exteriorValve);
+    const sectionBounds = new T.Box3().setFromObject(valve.root);
+    const center = unit.worldToLocal(exteriorBounds.getCenter(new T.Vector3()));
+    const width = exteriorBounds.getSize(new T.Vector3()).x / unit.scale.x;
+    const scale = width / sectionBounds.getSize(new T.Vector3()).x;
+    valve.root.name = "unitValveCutaway";
+    valve.root.userData.componentId = "valve";
+    valve.root.scale.setScalar(scale);
+    valve.root.position.copy(center).addScaledVector(sectionBounds.getCenter(new T.Vector3()), -scale);
+    valve.root.visible = false;
+    valve.setView("section");
+  }
   const shellMaterials = new Map<T.Material, T.Material>();
   const shells: { object: T.Mesh; original: T.Material; transparent: T.Material }[] = [];
   unit.traverse(object => {
@@ -106,17 +129,34 @@ async function buildHydraulicModel() {
   });
   motion.root.visible = false;
   unit.add(motion.root);
+  if (valve) {
+    unit.add(valve.root);
+    valve.root.traverse(object => {
+      if (!(object instanceof T.Mesh)) return;
+      resources.add(object.geometry);
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) resources.add(material);
+    });
+  }
 
   function revealInternals(enabled: boolean) {
     if (motion.root.visible === enabled) return;
     motion.root.visible = enabled;
+    if (valve) valve.root.visible = enabled;
     for (const { object, original, transparent } of shells) {
       object.material = enabled ? transparent : original;
       object.castShadow = !enabled;
     }
   }
-  function animateInternals(time: number, states: Record<ComponentId, Severity>) {
+  let valveLevel = 0;
+  let lastValveTime = 0;
+  function animateInternals(time: number, states: Record<ComponentId, Severity>, inspection: ValveInspectionVisual = cleanValve) {
     motion.animate(time, states);
+    const target = inspection.strength;
+    const elapsed = T.MathUtils.clamp(time - lastValveTime, 0, .08);
+    valveLevel = Math.abs(target - valveLevel) < .001 ? target :
+      T.MathUtils.lerp(valveLevel, target, 1 - Math.exp(-elapsed / .22));
+    lastValveTime = time;
+    valve?.animate(time, valveLevel, inspection.scenario);
     if (fan) fan.rotation.z = time * 4.6;
   }
   let previousView: HydraulicPumpView | undefined;
@@ -138,18 +178,28 @@ async function buildHydraulicModel() {
 
   function reset() {
     revealInternals(false);
+    valveLevel = 0;
+    lastValveTime = 0;
     pose("assembly", 0);
     unit.visible = false;
     pump.visible = false;
     if (fan) fan.rotation.z = 0;
+    exterior.fan.rotation.x = 0;
+  }
+
+  function animateExterior(time: number) {
+    exterior.fan.rotation.x = time * 5.2;
+    if (fan && !motion.root.visible) fan.rotation.z = time * 1.9;
   }
 
   function dispose() {
     motion.dispose();
+    valve?.root.traverse(object => { if (object instanceof T.InstancedMesh) object.dispose(); });
+    instances.forEach(instance => instance.dispose());
     for (const resource of resources) resource.dispose();
   }
   pose("assembly", 0);
-  return { unit, pump, fan, pose, reset, dispose, revealInternals, animateInternals, internals: motion.root };
+  return { unit, pump, fan, pose, reset, dispose, revealInternals, animateInternals, animateExterior, internals: motion.root };
 }
 
 export type HydraulicModel = Awaited<ReturnType<typeof buildHydraulicModel>>;
