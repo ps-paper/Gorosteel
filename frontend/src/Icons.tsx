@@ -93,6 +93,7 @@ const glyphs: Record<string, ReactNode> = {
   filter: <path d="M4 7h16M7 12h10m-7 5h4" />,
   cube: <path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10M7 4.8l9 5" />,
   layers: <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" />,
+  seeThrough: <path d="M3 12s3-5 9-5 9 5 9 5-3 5-9 5-9-5-9-5Zm9-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" />,
   cut: <path d="m12 2 9 5v10l-9 5-9-5V7l9-5ZM3 7l9 5 9-5m-9 5v10m-4-17 9 5v6" />,
   rotate: (
     <path d="M20 7v5h-5M4 17v-5h5m-4.8-1a8 8 0 0 1 13.2-4.6L20 9M4 15l2.4 2.6A8 8 0 0 0 19.8 13" />
