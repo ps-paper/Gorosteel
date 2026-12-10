@@ -49,10 +49,12 @@ export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3
   const gas = solid(0x618185);
   const oil = solid(0xb98a4c, .27);
   const dirt = solid(0x605047);
+  const brass = solid(0xb08d3c, .7);
+  const rubberSurface = solid(0x23262a, .05);
   const fluid = new T.MeshBasicMaterial({ color: 0x91dbed });
   const air = new T.MeshBasicMaterial({ color: 0xd7eff1 });
   const returnOil = new T.MeshBasicMaterial({ color: 0xffd5a0 });
-  const resources = new Set<T.BufferGeometry | T.Material>([steel, copper, gas, oil, dirt, fluid, air, returnOil]);
+  const resources = new Set<T.BufferGeometry | T.Material>([steel, copper, gas, oil, dirt, brass, rubberSurface, fluid, air, returnOil]);
   function mesh(parent: T.Group, geometry: T.BufferGeometry, material: T.Material, point: T.Vector3Tuple) {
     const object = new T.Mesh(geometry, material);
     object.position.set(...point);
@@ -139,7 +141,37 @@ export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3
     const charge = mesh(groups.accumulator, new T.CylinderGeometry(.118,.118,1,28), oil, [x,1.1,-.58]);
     const ripple = mesh(groups.accumulator, new T.TorusGeometry(.102,.013,8,28), fluid, [x,1.1,-.58]);
     ripple.rotation.x = -Math.PI / 2;
-    return { bladder, charge, ripple, delay: i * .08 };
+    // 분해도 전용 부품(실제 블래더식 축압기 구성): 고무 블래더(가스 밸브 스템 포함)·고정 너트·가스 밸브·보호 캡,
+    // 하단 오일 포트(포핏 밸브). 조립 상태에서는 용기 안에 있어 보이지 않고, 분해 보기에서만 꺼내 보여 준다.
+    const upright = (parent: T.Object3D, point: T.Vector3Tuple, radius: number, length: number, surface: T.Material, sides = 18) =>
+      mesh(parent as T.Group, new T.CylinderGeometry(radius, radius, length, sides), surface, point);
+    const part = () => { const group = new T.Group(); group.visible = false; groups.accumulator.add(group); return group; };
+    const rubberBladder = part();
+    const profile = [[0,-.36],[.06,-.35],[.095,-.28],[.106,-.1],[.1,.12],[.084,.25],[.05,.32],[.022,.36],[.022,.43],[0,.43]]
+      .map(([r, y]) => new T.Vector2(r, y));
+    mesh(rubberBladder, new T.LatheGeometry(profile, 28), rubberSurface, [0, 0, 0]);
+    const nut = part();
+    const ring = mesh(nut, new T.TorusGeometry(.045, .013, 8, 20), steel, [0, 0, 0]);
+    ring.rotation.x = Math.PI / 2;
+    const valveBody = part();
+    upright(valveBody, [0, 0, 0], .03, .075, brass, 6);
+    upright(valveBody, [0, .055, 0], .012, .04, steel);
+    const cap = part();
+    upright(cap, [0, 0, 0], .024, .045, rubberSurface, 12);
+    const port = part();
+    upright(port, [0, 0, 0], .068, .07, steel);
+    upright(port, [0, .06, 0], .058, .014, steel);
+    upright(port, [0, .1, 0], .01, .07, steel);
+    const exploded = [
+      // 분해 위치: 용기 뒤쪽(-z)으로 일렬. y는 용기 중간 높이에 맞춘다.
+      { object: rubberBladder, from: [1.5, -.58], to: [1.55, -1.12] },
+      { object: nut, from: [1.95, -.58], to: [1.3, -1.42] },
+      { object: valveBody, from: [1.96, -.58], to: [1.3, -1.62] },
+      { object: cap, from: [1.99, -.58], to: [1.3, -1.8] },
+    ];
+    exploded.forEach(({ object, from }) => object.position.set(x, from[0], from[1]));
+    port.position.set(x, .9, -.58);
+    return { bladder, charge, ripple, exploded, port, delay: i * .08 };
   });
   function animate(time: number, states: States) {
     const severity = (id: ComponentId) => damage[states[id]];
@@ -162,22 +194,34 @@ export function createHydraulicMotion(leftGear: T.Object3D, rightGear: T.Object3
     });
 
     const loss = severity("accumulator");
-    vessels.forEach(({ bladder, charge, ripple, delay }) => {
+    vessels.forEach(({ bladder, charge, ripple, exploded, port, delay }) => {
       const wave = (time * .79 + delay) % 1;
       const preload = [1, .86, .70, .46][loss];
       const compression = (1 - Math.cos(tau * wave)) * .5;
       const halfHeight = .39 * preload - compression * [.072, .064, .045, .033][loss];
       const bottom = 1.89 - halfHeight * 2;
       bladder.position.y = 1.89 - halfHeight;
+      // 분해 보기: 용기는 제자리, 블래더·너트·가스 밸브·캡·오일 포트를 용기 뒤쪽으로 나란히 꺼낸다.
+      const opened = spread > .01;
+      for (const { object, from, to } of exploded) {
+        object.visible = opened;
+        object.position.y = from[0] + (to[0] - from[0]) * spread;
+        object.position.z = from[1] + (to[1] - from[1]) * spread;
+      }
+      port.visible = opened;
+      port.position.y = .9 + .4 * spread;
+      port.position.z = -.58 - 1.45 * spread;
+      bladder.visible = charge.visible = !opened;
       bladder.scale.set(.108 * (.73 + .27 * preload), halfHeight, .108 * (.73 + .27 * preload));
       charge.position.y = (.96 + bottom) / 2;
       charge.scale.y = bottom - .96;
-      ripple.visible = loss > 0;
+      ripple.visible = loss > 0 && !opened;
       ripple.position.y = .92 - wave * [.14, .25, .37, .49][loss];
       ripple.scale.setScalar(.58 + (1 - wave) * [.10, .17, .28, .42][loss]);
     });
   }
-  return { root, animate, dispose: () => {
+  let spread = 0;
+  return { root, animate, setAccumulatorSpread: (value: number) => { spread = value; }, dispose: () => {
     streams.forEach(stream => stream.dispose());
     resources.forEach(resource => resource.dispose());
   } };

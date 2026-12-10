@@ -3,7 +3,7 @@ import type { Vector3Tuple } from "three";
 export const foundryViews = {
   station: { label: "설비 보기", position: [1.05, 2.85, 6.45], target: [1.05, 0.9, -0.1], maxDistance: 26 },
   // 사이트를 처음 열었을 때의 기본 화면: HPU와 뒤쪽 연주 라인이 함께 보이는 구도(선택 목록에는 없음).
-  opening: { label: "첫 화면", position: [1.9, 7.5, 15.55], target: [0.4, 1.4, -4.2], maxDistance: 26 },
+  opening: { label: "첫 화면", position: [1.3, 4.9, 15.2], target: [0.8, 1.55, -2.2], maxDistance: 26 },
   field: { label: "작업자 시점", position: [-4.1, 1.72, 10.4], target: [.50, 1.48, -.65], maxDistance: 23 },
   hall: { label: "공장 전체", position: [13.1, 8.15, 15.4], target: [-1.7, 4.0, -6.55], maxDistance: 35 },
   production: { label: "생산라인", position: [7.75, 7.15, 3.9], target: [-3.3, 4.12, -8.7], maxDistance: 35 },

@@ -1,0 +1,415 @@
+/*
+ * 다크 글래스 테마(전 카테고리 공통).
+ * - 어두운 공장 배경 위에 반투명(블러) 패널을 얹는 디자인. 기능·마크업은 그대로 두고 색·표면만 덮어쓴다.
+ * - 대시보드는 3D 모니터링 화면을 페이지 전체 배경으로 깔고(.dashboard-3d-backdrop),
+ *   좌측 설비 데이터 정보 · 우측 상태 패널 · 하단 센서 카드를 그 위 오버레이(.dashboard-hero)로 둔다.
+ * 이 파일은 index.css·rig.css·simulation.css 뒤에 불러와야 한다(App.tsx).
+ */
+:root {
+  color-scheme: dark;
+  color: #e7edf3;
+  background: #0b1014;
+  --ink: #eef3f7;
+  --secondary: #c3cdd6;
+  --muted: #9fadba;
+  --subtle: #7d8b98;
+  --line: rgb(255 255 255 / 12%);
+  --line-light: rgb(255 255 255 / 7%);
+  --surface: rgb(255 255 255 / 5%);
+  --blue: #4c9bff;
+  --blue-text: #7cb6ff;
+  --blue-soft: rgb(76 155 255 / 16%);
+  --purple: #a78bfa;
+  --purple-soft: rgb(167 139 250 / 16%);
+  --green: #8fe04a;
+  --green-soft: rgb(143 224 74 / 14%);
+  --amber: #f5c84b;
+  --amber-soft: rgb(245 200 75 / 15%);
+  --red: #ff6b6b;
+  --red-soft: rgb(255 107 107 / 15%);
+  --accent: #8fe04a;
+  /* 투명도 1.5배(불투명도 58% → 37% → 10% → 30%) — 뒤의 3D 화면이 더 잘 비치게. */
+  --glass: rgb(16 22 28 / 30%);
+  --glass-strong: rgb(14 19 24 / 78%);
+  --glass-border: rgb(255 255 255 / 13%);
+  --glass-blur: blur(9px) saturate(1.2);
+}
+
+body {
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 75% -10%, rgb(143 224 74 / 9%), transparent 60%),
+    radial-gradient(900px 500px at 0% 100%, rgb(76 155 255 / 8%), transparent 60%),
+    linear-gradient(180deg, #11181e 0%, #0a0f13 100%);
+  background-attachment: fixed;
+}
+::selection { background: rgb(143 224 74 / 30%); color: #fff; }
+
+/* ── 공통 표면: 패널·카드·모달 ───────────────────────── */
+.panel,
+.ops-panel,
+.ops-metrics,
+.modal-inner,
+.sim-console .sim-panel,
+.workspace-operation {
+  border-color: var(--glass-border);
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  color: var(--ink);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 28%), inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+.modal { background: transparent; color: var(--ink); }
+.modal::backdrop { background: rgb(0 0 0 / 55%); backdrop-filter: blur(3px); }
+.modal-inner { background: var(--glass-strong); }
+
+h1, h2, h3, h4, strong, th { color: var(--ink); }
+p, small, dd, dt, td, li, label, legend, figcaption { color: inherit; }
+.panel :where(p, small, span, dd, dt, td, li, label),
+.ops-panel :where(p, small, span, dd, dt, td, li, label) { color: inherit; }
+
+/* 패널 제목: 왼쪽 강조 막대 */
+.ops-panel-heading h2,
+.panel-heading h2 {
+  position: relative;
+  padding-left: 11px;
+  color: #f4f8fb;
+}
+.ops-panel-heading h2::before,
+.panel-heading h2::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 15%;
+  bottom: 15%;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.ops-component-selection { color: var(--muted); }
+
+/* 입력·선택·버튼 */
+input, select, textarea {
+  color: var(--ink);
+  background-color: rgb(255 255 255 / 6%);
+  border-color: var(--glass-border);
+}
+select option { color: #0b1014; background: #e7edf3; }
+.icon-button,
+.sim-button,
+.factory-camera-reset {
+  border-color: var(--glass-border);
+  background: rgb(255 255 255 / 6%);
+  color: var(--ink);
+}
+.icon-button:hover,
+.sim-button:not(:disabled):hover { background: rgb(255 255 255 / 12%); }
+.primary-button {
+  border-color: transparent;
+  background: var(--accent);
+  color: #0c1406;
+}
+.text-link, a.text-link { color: var(--blue-text); }
+
+/* ── 상단 헤더 ───────────────────────────────────────── */
+.topbar h1 { color: #fff; letter-spacing: -.01em; }
+.topbar p { color: var(--secondary); }
+.profile strong { color: #fff; }
+.profile span { color: var(--muted); }
+.workspace-footer, .workspace-footer a { color: var(--muted); }
+
+/* 플로팅 메뉴 */
+.floating-sidebar {
+  border-color: var(--glass-border);
+  background: var(--glass-strong);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink);
+}
+.floating-sidebar :where(strong, span, small, p) { color: inherit; }
+.nav-label { color: var(--subtle); }
+.nav-item { color: var(--secondary); }
+.nav-item:hover { background: rgb(255 255 255 / 7%); color: #fff; }
+.nav-item.nav-active { background: rgb(143 224 74 / 16%); color: var(--accent); }
+
+/* 상태 배지 */
+.ops-status { border-color: rgb(255 255 255 / 16%); background: rgb(255 255 255 / 6%); color: var(--secondary); }
+.ops-status.normal { border-color: rgb(143 224 74 / 45%); background: rgb(143 224 74 / 12%); color: #a9ec6e; }
+.ops-status.observe { border-color: rgb(76 155 255 / 45%); background: rgb(76 155 255 / 12%); color: #8cc0ff; }
+.ops-status.caution { border-color: rgb(245 200 75 / 50%); background: rgb(245 200 75 / 12%); color: #f8d35e; }
+.ops-status.risk { border-color: rgb(255 107 107 / 50%); background: rgb(255 107 107 / 13%); color: #ff8d8d; }
+
+/* 구성품 상태 카드 */
+.ops-metric,
+.ops-component-metric {
+  border-color: var(--glass-border);
+  background: rgb(255 255 255 / 4%);
+  color: var(--ink);
+}
+.ops-component-metric[data-selected="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px rgb(143 224 74 / 35%); }
+.ops-component-metric.caution { background: linear-gradient(135deg, rgb(245 200 75 / 12%), rgb(255 255 255 / 3%)); }
+.ops-component-metric.risk { background: linear-gradient(135deg, rgb(255 107 107 / 13%), rgb(255 255 255 / 3%)); }
+.ops-metric-label, .ops-metric-value { color: var(--ink); }
+.ops-metric-value { font-size: 24px; }
+.ops-component-detail-trigger { color: var(--secondary); }
+
+/* 센서 카드 */
+.key-sensor-card {
+  border-color: var(--glass-border);
+  background: rgb(255 255 255 / 4%);
+  color: var(--ink);
+}
+.key-sensor-card.normal { color: #a9ec6e; }
+.key-sensor-card.observe { color: #8cc0ff; }
+.key-sensor-card.caution { color: #f8d35e; background: linear-gradient(135deg, rgb(245 200 75 / 11%), rgb(255 255 255 / 3%)); }
+.key-sensor-card.risk { color: #ff8d8d; background: linear-gradient(135deg, rgb(255 107 107 / 12%), rgb(255 255 255 / 3%)); }
+.key-sensor-card :where(.key-sensor-title, .key-sensor-reading small, .key-sensor-health) { color: var(--secondary); }
+.key-sensor-card .key-sensor-reading strong,
+.key-sensor-card .ops-metric-label { color: #f4f8fb; }
+
+/* 알림 목록 */
+.dashboard-alert-link { border-color: var(--glass-border); background: rgb(255 255 255 / 4%); color: var(--ink); }
+.dashboard-alert-link:hover { background: rgb(255 255 255 / 8%); }
+.dashboard-alert-link-icon { color: var(--blue-text); }
+.dashboard-alert-empty, .dashboard-sensor-empty { color: var(--muted); }
+
+/* 표 */
+table { color: var(--ink); }
+th, td { border-color: var(--line); }
+thead th { color: var(--muted); background: rgb(255 255 255 / 4%); }
+
+/* 3D 화면 안 도구 막대 */
+.embedded-stage-actions { background: rgb(12 17 22 / 72%); border-color: var(--glass-border); }
+.factory-stage-embedded .factory-camera-reset[aria-pressed="true"] { border-color: var(--accent); background: rgb(143 224 74 / 22%); color: #eaffd6; }
+.embedded-component-details {
+  border-color: var(--glass-border);
+  background: var(--glass-strong);
+  backdrop-filter: var(--glass-blur);
+  color: var(--ink);
+}
+.embedded-component-details .factory-inspector-heading h3 { color: #fff; }
+.embedded-component-details .factory-state-line { background: rgb(255 255 255 / 6%); }
+.factory-inspector :where(dt, dd, p, span, small, li) { color: inherit; }
+
+/* ── 대시보드: 3D 전체 배경 + 오버레이 ─────────────────── */
+.dashboard:has(.dashboard-immersive) { background: transparent; }
+.dashboard:has(.dashboard-immersive) .workspace {
+  position: relative;
+  z-index: 1;
+  max-width: none;
+  pointer-events: none;
+}
+.dashboard:has(.dashboard-immersive) .workspace > :not(.dashboard-immersive),
+.dashboard-immersive > :not(.dashboard-hero, .dashboard-3d-backdrop),
+.dashboard-hero > :not(.dashboard-hero-center),
+.dashboard:has(.dashboard-immersive) .topbar > * { pointer-events: auto; }
+.dashboard:has(.dashboard-immersive) .topbar { pointer-events: none; }
+.dashboard-immersive { pointer-events: none; }
+
+.dashboard-3d-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+}
+.dashboard-3d-backdrop > div,
+.dashboard-3d-backdrop .factory-view-embedded { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.dashboard-3d-backdrop .factory-stage-wrap.factory-stage-embedded:not([data-expanded="true"]) {
+  position: fixed;
+  inset: 0;
+  min-height: 0;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: #1c2329;
+}
+/* 배경 위를 살짝 어둡게 덮어 오버레이 가독성을 높인다(조작은 통과). */
+.dashboard-3d-backdrop .factory-stage-wrap.factory-stage-embedded:not([data-expanded="true"])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, rgb(8 12 16 / 62%) 0%, rgb(8 12 16 / 8%) 22%, rgb(8 12 16 / 0%) 55%, rgb(8 12 16 / 55%) 100%),
+    linear-gradient(90deg, rgb(8 12 16 / 45%) 0%, rgb(8 12 16 / 0%) 26%, rgb(8 12 16 / 0%) 74%, rgb(8 12 16 / 45%) 100%);
+}
+.dashboard-3d-backdrop .factory-view-embedded.factory-view-with-inspector {
+  display: flex;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+/* 3D 도구 막대·범례·점검 패널은 오버레이 사이 가운데 영역에 둔다. */
+.dashboard-3d-backdrop .embedded-stage-topbar {
+  position: fixed;
+  top: calc(var(--hero-top, 180px) + 4px);
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2 * clamp(290px, 23vw, 380px) - 80px);
+  justify-content: center;
+}
+.dashboard-3d-backdrop .embedded-stage-bottombar {
+  position: fixed;
+  top: calc(var(--hero-bottom, 700px) - 48px);
+  bottom: auto;
+  left: calc(clamp(290px, 23vw, 380px) + 40px);
+  right: calc(clamp(290px, 23vw, 380px) + 40px);
+}
+.dashboard-3d-backdrop .embedded-component-details {
+  position: fixed;
+  z-index: 6;
+  top: var(--hero-top, 180px);
+  bottom: calc(100vh - var(--hero-bottom, 700px) + 12px);
+  right: clamp(16px, 2.55vw, 43px);
+  width: clamp(290px, 23vw, 380px);
+  margin: 0;
+}
+
+.dashboard-hero {
+  display: grid;
+  grid-template-columns: clamp(290px, 23vw, 380px) minmax(0, 1fr) clamp(290px, 23vw, 380px);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px;
+  min-height: clamp(560px, calc(100dvh - var(--hero-top, 180px) - 20px), 1100px);
+}
+.dashboard-left-pane { grid-column: 1; grid-row: 1; min-width: 0; display: flex; flex-direction: column; }
+.dashboard-hero-center { grid-column: 2; grid-row: 1; }
+.dashboard-hero .dashboard-right-pane { grid-column: 3; grid-row: 1; }
+.dashboard-hero .dashboard-sensor-overlay { grid-column: 1 / -1; grid-row: 2; }
+.dashboard-hero .ops-panel { padding: 14px 16px; }
+.dashboard-hero .dashboard-right-pane { gap: 14px; }
+.dashboard-hero .ops-component-grid { gap: 10px; }
+
+/* 설비 데이터 정보 */
+.equipment-data-panel { flex: 1; display: flex; flex-direction: column; gap: 10px; }
+.equipment-data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.equipment-data-table th,
+.equipment-data-table td { padding: 11px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.equipment-data-table thead th { padding-block: 8px; font-size: 11.5px; font-weight: 600; text-align: right; }
+.equipment-data-table thead th:first-child,
+.equipment-data-table tbody th { text-align: left; }
+.equipment-data-table thead th:first-child { border-top-left-radius: 6px; }
+.equipment-data-table thead th:last-child { border-top-right-radius: 6px; }
+.equipment-data-table tbody th { font-weight: 600; }
+.equipment-data-table td { font-variant-numeric: tabular-nums; color: var(--ink); }
+.equipment-data-table td small { margin-left: 3px; color: var(--muted); font-size: 10.5px; }
+.equipment-data-table td:last-child .ops-status { min-height: 22px; padding: 1px 7px; font-size: 11.5px; }
+.equipment-data-table tbody tr:hover { background: rgb(255 255 255 / 4%); }
+.equipment-data-legend { display: grid; gap: 4px; margin: auto 0 0; font-size: 11px; color: var(--muted); }
+.equipment-data-legend > div { display: flex; gap: 6px; }
+.equipment-data-legend dt { min-width: 52px; color: var(--secondary); }
+
+@media (max-width: 1100px) {
+  .dashboard-hero {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 360px auto auto;
+  }
+  .dashboard-left-pane { grid-column: 1; grid-row: 1; }
+  .dashboard-hero .dashboard-right-pane { grid-column: 2; grid-row: 1; }
+  .dashboard-hero-center { grid-column: 1 / -1; grid-row: 2; }
+  .dashboard-hero .dashboard-sensor-overlay { grid-row: 3; }
+  .dashboard-3d-backdrop .embedded-stage-topbar { max-width: calc(100vw - 40px); }
+  .dashboard-3d-backdrop .embedded-stage-bottombar { left: 20px; right: 20px; }
+  .dashboard-3d-backdrop .embedded-component-details { width: min(380px, calc(100vw - 32px)); }
+}
+@media (max-width: 720px) {
+  .dashboard-hero { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .dashboard-left-pane, .dashboard-hero .dashboard-right-pane, .dashboard-hero-center, .dashboard-hero .dashboard-sensor-overlay { grid-column: 1; grid-row: auto; }
+  .dashboard-hero-center { height: 320px; }
+}
+
+/* 상태별 카드 바탕(기존 밝은 틴트 → 반투명 틴트) */
+.ops-metric.normal, .key-sensor-card.normal { border-color: rgb(143 224 74 / 28%); background: linear-gradient(135deg, rgb(143 224 74 / 9%), rgb(255 255 255 / 3%)); color: #a9ec6e; }
+.ops-metric.observe, .key-sensor-card.observe { border-color: rgb(76 155 255 / 32%); background: linear-gradient(135deg, rgb(76 155 255 / 11%), rgb(255 255 255 / 3%)); color: #8cc0ff; }
+.ops-metric.caution, .key-sensor-card.caution { border-color: rgb(245 200 75 / 38%); background: linear-gradient(135deg, rgb(245 200 75 / 12%), rgb(255 255 255 / 3%)); color: #f8d35e; }
+.ops-metric.risk, .key-sensor-card.risk { border-color: rgb(255 107 107 / 40%); background: linear-gradient(135deg, rgb(255 107 107 / 13%), rgb(255 255 255 / 3%)); color: #ff8d8d; }
+.ops-metric:is(.normal, .observe, .caution, .risk) :is(.ops-metric-label, .ops-metric-label svg) { color: #eef3f7; }
+.ops-metric:is(.normal, .observe, .caution, .risk) .ops-metric-value { color: #fff; }
+.ops-metric-value small { color: var(--secondary); }
+.key-sensor-card:is(.normal, .caution, .risk, .observe) .ops-metric-label { color: #f4f8fb; }
+.key-sensor-card .key-sensor-reading strong { font-size: 26px; color: #fff; }
+.key-sensor-card svg { color: inherit; }
+.dashboard-alert-empty { border-color: var(--glass-border); background: rgb(255 255 255 / 4%); }
+.ops-metric-detail { color: var(--muted); }
+
+/* 대시보드 센서 카드는 오버레이 높이를 줄여 공장 배경을 더 보이게 한다. */
+.dashboard-hero .dashboard-sensor-overlay .key-sensor-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.dashboard-hero .key-sensor-card { grid-template-columns: minmax(0, 1fr) 46%; grid-template-rows: auto auto auto auto; column-gap: 10px; padding: 10px 14px; }
+.dashboard-hero .key-sensor-card > :not(svg) { grid-column: 1; }
+.dashboard-hero .key-sensor-card > .key-sensor-heading { grid-column: 1 / -1; }
+.dashboard-hero .key-sensor-card > svg { grid-column: 2; grid-row: 2 / 5; align-self: end; width: 100%; height: 44px; }
+.dashboard-hero .key-sensor-health:empty { display: none; }
+
+/* 폼·표·기타 밝은 바탕 잔여 요소 */
+.workspace select,
+.workspace input:not([type="range"], [type="checkbox"], [type="radio"]),
+.workspace textarea {
+  border-color: var(--glass-border);
+  background-color: rgb(255 255 255 / 7%);
+  color: var(--ink);
+}
+.workspace th { background-color: transparent; color: var(--secondary); }
+.workspace thead th { background-color: rgb(255 255 255 / 5%); }
+.workspace :is(td, td small, th small) { color: var(--ink); }
+.workspace progress { accent-color: var(--accent); }
+.analysis-cycle-status.sensor-stage { border-color: var(--glass-border); background: rgb(255 255 255 / 5%); color: var(--ink); }
+.sensor-reference-deviation { background: rgb(245 200 75 / 16%); color: #f8d35e; }
+.ops-text-link { color: var(--blue-text); }
+.nav-orb-button { box-shadow: 0 0 0 1px var(--glass-border), 0 6px 20px rgb(0 0 0 / 35%); }
+html { background: #0a0f13; }
+.sim-help-popover { border-color: var(--glass-border); background: var(--glass-strong); color: var(--ink); backdrop-filter: var(--glass-blur); }
+.workspace dd.sensor-reference-deviation { background: rgb(245 200 75 / 16%); color: #f8d35e; }
+
+/* 설비를 눌러 점검 패널이 열리면 오른쪽 상태 오버레이 자리를 점검 패널이 대신 쓴다. */
+.dashboard-immersive:has(.factory-view-with-inspector) .dashboard-hero .dashboard-right-pane { visibility: hidden; }
+.dashboard-3d-backdrop .factory-component-view-actions {
+  position: fixed;
+  top: calc(var(--hero-top, 180px) + 4px);
+  right: calc(clamp(290px, 23vw, 380px) + clamp(16px, 2.55vw, 43px) + 14px);
+  left: auto;
+  z-index: 6;
+}
+.embedded-component-details :is(dd, p, strong, li, h4, summary) { color: var(--ink); }
+.embedded-component-details :is(dt, small) { color: var(--secondary); }
+.embedded-component-details .factory-state-line :is(span:not(.ops-status, .rig-status), strong) { color: var(--ink); }
+.embedded-component-details :is(.factory-evidence-list > div) { border-color: var(--line); }
+.embedded-component-details .factory-secondary-action { color: var(--blue-text); }
+.embedded-component-details :is(button, a):not(.factory-next-action) { color: var(--blue-text); }
+.embedded-component-details .factory-next-action { background: var(--accent); color: #0c1406; border-color: transparent; }
+.dashboard-3d-backdrop .embedded-component-details { top: calc(var(--hero-top, 180px) + 2px); }
+
+/* 설비 데이터 정보: 패널 폭 안에 맞춘다(상태 배지가 오른쪽으로 넘치지 않게). */
+.equipment-data-table { table-layout: fixed; font-size: 12.5px; }
+.equipment-data-table th, .equipment-data-table td { padding-inline: 3px; overflow: hidden; text-overflow: ellipsis; }
+.equipment-data-table thead th:nth-child(1), .equipment-data-table tbody th { width: 20%; }
+.equipment-data-table thead th:nth-child(4) { width: 15%; }
+.equipment-data-table thead th:nth-child(5) { width: 17%; text-align: center; }
+.equipment-data-table td:last-child { text-align: center; overflow: visible; }
+.equipment-data-table td:last-child .ops-status { gap: 3px; padding: 1px 5px; font-size: 11px; }
+.equipment-data-table td small { margin-left: 2px; }
+.equipment-data-table :is(thead th, tbody th) { white-space: normal; word-break: keep-all; text-overflow: clip; line-height: 1.25; }
+.equipment-data-table thead th { font-size: 11px; }
+
+/* 3D 조작 중에는 오버레이(운전 제어·상태 패널·센서 카드)를 숨긴다. 상단 제목 줄은 유지. */
+.dashboard-immersive > :not(.dashboard-3d-backdrop),
+.dashboard-hero > * { transition: opacity 260ms ease, visibility 0s linear 0s; }
+.dashboard-immersive[data-interacting="true"] > :not(.dashboard-3d-backdrop) {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 180ms ease, visibility 0s linear 180ms;
+}
+.dashboard:has(.dashboard-immersive[data-interacting="true"]) .workspace-footer { opacity: 0; transition: opacity 180ms ease; }
+
+/* 상태 범례: 대시보드에서는 3D 화면 안이 아니라 '핵심 센서 모니터링' 제목 오른쪽에 둔다. */
+.dashboard-3d-backdrop .embedded-stage-legend { display: none; }
+.key-sensors-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.key-sensors-title-row .embedded-stage-legend { display: inline-flex; }
+.key-sensors-title-row .embedded-stage-legend { border: 0; background: transparent; backdrop-filter: none; padding-inline: 0; }
+/* 3D 도구 막대 테두리를 더 또렷하게 */
+.embedded-stage-actions, .factory-component-view-actions { border-color: rgb(255 255 255 / 34%); }

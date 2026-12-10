@@ -124,6 +124,16 @@ export function createHpuExterior(unit: T.Group, existing: HpuGroups) {
     industrialBox(drive, iron, [x, .928, z], [.16, .073, .13], .009, "모터 받침");
     bolt(x, .971, z, .035, .026);
   }
+  // 전동기 하우징은 GLB의 공용 베이스 메시에 합쳐져 있어 따로 지정할 수 없다. 보이지 않는 전동기 모양 프록시를 두어
+  // 호버 인식과 외곽선 하이라이트가 전동기 전체를 유압펌프로 다루게 한다(화면에는 그려지지 않음).
+  const motorProxy = new T.Mesh(
+    new T.CylinderGeometry(.272, .272, .66, 32).rotateZ(Math.PI / 2),
+    new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+  );
+  motorProxy.name = "전동기 하이라이트 영역";
+  motorProxy.position.set(-1.27, motorY, motorZ);
+  motorProxy.castShadow = motorProxy.receiveShadow = false;
+  drive.add(motorProxy);
   const loop = addIndustrialMesh(drive, new T.TorusGeometry(.05, .014, 7, 20), cleanSteel, [-1.04, 1.495, .25], "모터 인양 아이볼트");
   loop.rotation.y = Math.PI / 2;
 
@@ -159,7 +169,11 @@ export function createHpuExterior(unit: T.Group, existing: HpuGroups) {
     service.name = "매니폴드 서비스 플러그";
   }
   fitting(manifold, [.704, 1.025, .376], "x", .036);
-  industrialTube(routing, cable, [[.51, 1.29, .27], [.56, 1.33, .19], [.66, 1.24, .09], [.68, 1.12, -.08]], .012, "솔레노이드 전선관");
+  // 솔레노이드 전선관은 코일 뒷면 커넥터에서 나와 탱크 덮개의 케이블 글랜드로 내려가 고정된다.
+  industrialTube(routing, cable, [[.62, 1.13, .28], [.62, 1.13, .19], [.66, 1.08, .05], [.68, 1.0, -.05], [.68, .93, -.08]], .012, "솔레노이드 전선관");
+  // 전선관 시작점: 솔레노이드 코일 뒷면(z .274)의 전선 커넥터에 물린다.
+  cylinder(routing, fasteners, [.62, 1.13, .282], .02, .026, "솔레노이드 전선 커넥터", "z", 6);
+  cylinder(routing, fasteners, [.68, .925, -.08], .024, .03, "전선관 케이블 글랜드", "y", 6);
 
   for (const [i, x] of [-1.32, -.63, .059, .75].entries()) {
     const pressureZ = -.58;

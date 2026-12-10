@@ -13,6 +13,7 @@ import { equipment, loadRigData, statusText } from "./monitoring";
 import type { ComponentState, Severity } from "./monitoring";
 import { PumpExplorer } from "./PumpExplorer";
 import { createRig } from "./rig-model";
+import { coolerAlertNotes, createCoolerInternals } from "./cooler-model";
 import { cleanValve, valveComparisonEmphasis, valveComparisonPlaybackRate } from "./valve-degradation";
 import type { ValveInspectionVisual } from "./valve-degradation";
 import { valveAlertVisual } from "./valve-inspection";
@@ -79,6 +80,15 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
       const scene = new T.Scene();
       addFactoryLighting(scene);
       scene.environment = environment.texture;
+      if (part === "cooler") {
+        // 냉각기는 현장 냉각기를 기준으로 재구성한 내부 모델로 비교한다.
+        const cooler = createCoolerInternals({ housing: true });
+        scene.add(cooler.root);
+        cooler.animate(0, severity);
+        cooler.root.updateWorldMatrix(true, true);
+        bounds.expandByObject(cooler.root);
+        return { scene, cooler, severity, valve: undefined };
+      }
       const rig = createRig(scene);
       const states: Record<keyof typeof rig.components, Severity> = {
         cooler: "normal", valve: "normal", pump: "normal", accumulator: "normal",
@@ -89,7 +99,7 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
       rig.components[part].root.traverseVisible(object => {
         if (object instanceof T.Mesh) bounds.expandByObject(object);
       });
-      return { scene, valve: rig.components.valve };
+      return { scene, valve: rig.components.valve, severity, cooler: undefined };
     });
     const center = bounds.getCenter(new T.Vector3());
     const radius = bounds.getBoundingSphere(new T.Sphere()).radius;
@@ -147,16 +157,18 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
         elapsed += delta * valveComparisonPlaybackRate;
         if (now - previousDraw >= 32) {
           previousDraw = now;
-          scenes[0].valve.animate(elapsed, cleanValve.strength, cleanValve.scenario);
-          scenes[1].valve.animate(elapsed, strength, scenario, false, valveComparisonEmphasis);
+          scenes[0].valve?.animate(elapsed, cleanValve.strength, cleanValve.scenario);
+          scenes[1].valve?.animate(elapsed, strength, scenario, false, valveComparisonEmphasis);
+          scenes.forEach(({ cooler, severity }) => cooler?.animate(elapsed, severity));
           render();
         }
       }
       animationFrame = requestAnimationFrame(animate);
     }
-    if (part === "valve") animationFrame = requestAnimationFrame(animate);
+    if (part === "valve" || part === "cooler") animationFrame = requestAnimationFrame(animate);
     return () => {
       cancelAnimationFrame(animationFrame);
+      scenes.forEach(({ cooler }) => cooler?.dispose());
       resize.disconnect();
       controls.dispose();
       const geometries = new Set<T.BufferGeometry>();
@@ -180,6 +192,12 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
       {unavailable && <p role="status">3D 비교를 표시하려면 WebGL이 필요합니다.</p>}
     </div>
     <figcaption className="alert-rig-captions"><strong>정상</strong><strong>알림 상태 · {statusText[level]}</strong></figcaption>
+    {part === "cooler" && !unavailable && <div className="alert-valve-playback">
+      <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
+        {playing ? "애니메이션 일시정지" : "애니메이션 재생"}
+      </button>
+      <p>현장 근거 · {coolerAlertNotes[level]}</p>
+    </div>}
     {part === "valve" && !unavailable && <div className="alert-valve-playback">
       <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
         {playing ? "애니메이션 일시정지" : "애니메이션 재생"} · 2배속

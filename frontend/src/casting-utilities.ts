@@ -80,12 +80,13 @@ export function createCastingUtilities(root: T.Group) {
   cylinder(cabinet, industrialSurface(0x8b3027, .51), [.37, 1.58, .427], .049, .04, "비상정지 버튼").rotation.x = Math.PI / 2;
   industrialPlate(cabinet, [0, 2.01, .391], .48, .088, ["PLC-01", "LOCAL CONTROL"]);
 
-  function route(name: string, points: IndustrialPoint[], color: number, radius = .043, kind: "pipe" | "signal" | "existing" = "pipe") {
+  function route(name: string, points: IndustrialPoint[], color: number, radius = .043, kind: "pipe" | "signal" | "existing" = "pipe", startFitting = true) {
     const curve = kind === "existing"
       ? new T.CatmullRomCurve3(points.map(point => new T.Vector3(...point)))
       : (industrialTube(utilities, kind === "signal" ? rubber : steel, points, radius, name, kind === "pipe").geometry as T.TubeGeometry).parameters.path;
     if (kind !== "existing") utilityRuns.push({name, curve, radius});
-    if (kind === "pipe") for (const t of [0, .19, .76, 1]) {
+    // HPU 쪽 기존 피팅에서 시작하는 배관은 시작점 피팅을 겹쳐 만들지 않는다.
+    if (kind === "pipe") for (const t of startFitting ? [0, .19, .76, 1] : [.19, .76, 1]) {
       const at = curve.getPointAt(t);
       const fitting = cylinder(utilities, joint, at.toArray(), radius * 1.62, .086, "배관 연결 피팅", 6);
       fitting.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), curve.getTangentAt(t));
@@ -121,7 +122,7 @@ export function createCastingUtilities(root: T.Group) {
   route("냉각기 고온 작동유 공급", [
     hpuHotOil, [.98,.91,.24], [.98,supplyY,.16], [2.83,supplyY,.16],
     [2.83,.40,.15], [2.83,.54,.48], [3.47,.54,.48], [3.47,1.24,.48], coolerInlet,
-  ], feed);
+  ], feed, .043, "pipe", false);
   route("냉각기 냉각유 탱크 복귀", [
     coolerOutlet, [4.04,.88,.54], [4.04,.30,.56], [4.40,.30,.55],
     [4.40,.29,-.06], [4.40,returnY,-.06],
@@ -132,7 +133,8 @@ export function createCastingUtilities(root: T.Group) {
     const endpoint:IndustrialPoint=index ? [-5.88,1.88,-6.68] : [-6.14,2.20,-6.68];
     const endX=index ? -5.91 : -6.24;
     const points:IndustrialPoint[] = [
-      index ? [-.40,.80,-.81] : [.75,1.16,-.24], [x,.52,0], [x,y,0],
+      // 공급관은 허공에서 시작하지 않고 매니폴드 뒷면 포트에서 나와 바로 탱크 덮개 아래로 내려간다.
+      ...(index ? [[-.40,.80,-.81]] : ([[.46,1.0,.30],[.46,.99,.17],[.46,.62,.12]] as IndustrialPoint[]).map(toWorld)) as IndustrialPoint[], [x,.52,0], [x,y,0],
       [x,y,-5.56], [endX,y,-5.56], [endX,y,-6.52], [endX,1.66,-6.62],endpoint,
     ];
     route(index?"세그먼트 작동유 복귀":"세그먼트 실린더 유압 공급",index?points.reverse():points,index?returnOil:feed,.052);

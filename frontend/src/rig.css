@@ -257,6 +257,16 @@
 .embedded-part-pin:hover {
   transform: translate(-50%, -100%) scale(1.04);
 }
+/* 호버 기반 이름표: 기본은 숨기고, 설비 위에 마우스를 올린 동안만 페이드 인 */
+.embedded-part-pin {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.embedded-part-pin[data-hover="true"] {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - 4px));
+}
 .embedded-part-pin i {
   width: 7px;
   height: 7px;

@@ -3,11 +3,12 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import type { ComponentId, Severity } from "./monitoring";
 import { createHydraulicMotion } from "./hydraulic-monitor-motion";
 import { createValveAssembly } from "./valve-model";
-import { cleanValve } from "./valve-degradation";
+import { cleanValve, valveSeverity } from "./valve-degradation";
 import type { ValveInspectionVisual } from "./valve-degradation";
 import { applyIndustrialFinish } from "./industrial-finishes";
 import { createHpuExterior } from "./hpu-exterior";
 import { coolerOffset, hpuScale, plant } from "./casting-layout";
+import { coolerSize, createCoolerInternals } from "./cooler-model";
 
 const unitComponents: Record<string, ComponentId> = {
   unitPump: "pump", unitValve: "valve", unitAccumulator: "accumulator",
@@ -129,6 +130,31 @@ async function buildHydraulicModel() {
   });
   motion.root.visible = false;
   unit.add(motion.root);
+  // 냉각기 내부는 현장 냉각기 겉에 맞춰 재구성한 모델을 쓴다(기존 단순 입자 모델은 겉 밖에 떠 보였다).
+  const coolerInternals = createCoolerInternals();
+  const legacyCooler = motion.root.children.find(child => child.userData.componentId === "cooler");
+  if (legacyCooler) motion.root.remove(legacyCooler);
+  if (cooler) {
+    unit.updateWorldMatrix(true, true);
+    const box = new T.Box3().setFromObject(cooler);
+    const center = box.getCenter(new T.Vector3());
+    const size = box.getSize(new T.Vector3());
+    // 팬이 있는 면을 앞(+z)으로 맞춘다.
+    const fanCenter = fan ? new T.Box3().setFromObject(fan).getCenter(new T.Vector3()).sub(center) : new T.Vector3(0, 0, 1);
+    const sideways = Math.abs(fanCenter.x) > Math.abs(fanCenter.z);
+    const yaw = sideways ? Math.sign(fanCenter.x) * Math.PI / 2 : fanCenter.z >= 0 ? 0 : Math.PI;
+    const width = sideways ? size.z : size.x;
+    const depth = sideways ? size.x : size.z;
+    const worldScale = unit.getWorldScale(new T.Vector3()).x;
+    const fit = .9 * Math.min(width / coolerSize.x, size.y / coolerSize.y, depth / coolerSize.z);
+    const holder = new T.Group();
+    holder.userData.componentId = "cooler";
+    holder.add(coolerInternals.root);
+    coolerInternals.root.position.copy(motion.root.worldToLocal(center.clone()));
+    coolerInternals.root.rotation.y = yaw;
+    coolerInternals.root.scale.setScalar(fit / worldScale);
+    motion.root.add(holder);
+  }
   if (valve) {
     unit.add(valve.root);
     valve.root.traverse(object => {
@@ -151,7 +177,9 @@ async function buildHydraulicModel() {
   let lastValveTime = 0;
   function animateInternals(time: number, states: Record<ComponentId, Severity>, inspection: ValveInspectionVisual = cleanValve) {
     motion.animate(time, states);
-    const target = inspection.strength;
+    coolerInternals.animate(time, states.cooler);
+    // 점검 결과가 없으면 현재 상태(상태 예시 포함)의 열화 강도로 스풀을 움직인다.
+    const target = inspection.strength > 0 ? inspection.strength : valveSeverity[states.valve];
     const elapsed = T.MathUtils.clamp(time - lastValveTime, 0, .08);
     valveLevel = Math.abs(target - valveLevel) < .001 ? target :
       T.MathUtils.lerp(valveLevel, target, 1 - Math.exp(-elapsed / .22));
@@ -194,12 +222,14 @@ async function buildHydraulicModel() {
 
   function dispose() {
     motion.dispose();
+    coolerInternals.dispose();
     valve?.root.traverse(object => { if (object instanceof T.InstancedMesh) object.dispose(); });
     instances.forEach(instance => instance.dispose());
     for (const resource of resources) resource.dispose();
   }
   pose("assembly", 0);
-  return { unit, pump, fan, pose, reset, dispose, revealInternals, animateInternals, animateExterior, internals: motion.root };
+  return { unit, pump, fan, pose, reset, dispose, revealInternals, animateInternals, animateExterior, internals: motion.root, coolerInternals,
+    setAccumulatorSpread: motion.setAccumulatorSpread };
 }
 
 export type HydraulicModel = Awaited<ReturnType<typeof buildHydraulicModel>>;

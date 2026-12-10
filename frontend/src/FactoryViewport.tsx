@@ -27,13 +27,14 @@ import { rigPartPrice } from "./rig-part-prices";
 import { formatKrw } from "./spare-parts";
 import { hydraulicMotionDescriptions } from "./hydraulic-monitor-motion";
 import type { ValveView } from "./valve-degradation";
+import { valveSeverity } from "./valve-degradation";
 import { valveInspectionVisual } from "./valve-inspection";
+import { createHoverOutline } from "./hover-outline";
+import { createFieldInspection, type FieldInspection, type FieldView } from "./field-inspection";
 import type { MaintenanceRun } from "./maintenance-simulation";
 
 const componentViews = [
-  { view: "section", icon: "cut", label: "내부 단면" },
   { view: "transparent", icon: "seeThrough", label: "투명 보기" },
-  { view: "exploded", icon: "layers", label: "분해 보기" },
 ] as const;
 
 type Renderer = T.WebGLRenderer | SVGRenderer;
@@ -105,6 +106,7 @@ function acquireFactoryStage(forceRebuild = false): CachedFactoryStage | undefin
     if (!context) throw new Error("WebGL2 unavailable");
     renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.localClippingEnabled = true;
     useFactoryTone(renderer);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = T.PCFShadowMap;
@@ -525,16 +527,17 @@ export function FactoryViewport({
   const hydraulicReady = modelStatus === "ready";
   const [cutaway, setCutaway] = useState(false);
   const [foundryView, setFoundryView] = useState<FoundryView>("station");
+  // 첫 화면(공장 전체)에서는 "외부 보기"로 설비 외부를 줌인해 본 뒤 "내부 보기"로 내부 투명 모습을 본다.
+  const [exteriorZoomed, setExteriorZoomed] = useState(false);
   const [circuitView, setCircuitView] = useState(false);
   const [expandedStage, setExpandedStage] = useState(false);
   const [quality, setQuality] = useState<FactoryQuality>("standard");
   const [motionExample, setMotionExample] = useState<Severity | "current">("current");
-  const [componentView, setComponentView] = useState<ValveView>("section");
+  const [componentView, setComponentView] = useState<ValveView>("transparent");
   const pumpExploded = activePart === "pump" && step === "subpart" && componentView === "exploded";
   const valveInspection = useMemo(() => valveInspectionVisual(inspectionRun), [inspectionRun]);
   const [hoveredPart, setHoveredPart] = useState<ComponentId | null>(null);
   const [hoveredDetailName, setHoveredDetailName] = useState<string | null>(null);
-  const [hoveredAccessory, setHoveredAccessory] = useState<string | null>(null);
   const [rendererAttempt, setRendererAttempt] = useState(0);
   const current = useRef({
     rig,
@@ -750,6 +753,26 @@ export function FactoryViewport({
     const overviewPosition = new T.Vector3(...foundryViews.hall.position);
     const overviewTarget = new T.Vector3(...foundryViews.hall.target);
     let post: ReturnType<typeof createFoundryPost> | undefined;
+    // 호버한 개별 설비(펌프·축압기·제어밸브·냉각기)의 실제 메시 외곽선 하이라이트.
+    let outline: ReturnType<typeof createHoverOutline> | undefined;
+    let hoverComponent: ComponentId | undefined;
+    // 설비 점검을 현장 모델 자리에서 그대로 들여다보기(B안). 유압 모델이 준비된 경우에만 쓴다.
+    let field: FieldInspection | undefined;
+    let fieldOwner: unknown;
+    let detailPlacement: { id: ComponentId; matrix: T.Matrix4 } | undefined;
+    let companionPumpMatrix: T.Matrix4 | undefined;
+    let companionPumpRest: T.Matrix4 | undefined;
+    let pumpRest: { position: T.Vector3; quaternion: T.Quaternion; scale: T.Vector3 } | undefined;
+    function fieldInspection() {
+      if (!hydraulic || hydraulic.unit.parent !== scene) return undefined;
+      if (fieldOwner !== hydraulic) {
+        field?.dispose();
+        field = createFieldInspection(hydraulic);
+        fieldOwner = hydraulic;
+        detailPlacement = undefined;
+      }
+      return field;
+    }
     camera.position.copy(overviewPosition);
     camera.lookAt(overviewTarget);
     const controls = new OrbitControls(camera, node);
@@ -770,6 +793,7 @@ export function FactoryViewport({
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       post?.resize(width, height);
+      if (renderer instanceof T.WebGLRenderer) outline?.resize(width, height, Math.min(1.5, renderer.getPixelRatio()));
     }
     if (node.clientWidth && node.clientHeight) {
       resizeViewport();
@@ -791,8 +815,10 @@ export function FactoryViewport({
           targetFrom: T.Vector3;
           targetTo: T.Vector3;
           started: number;
+          elapsed?: number;
         }
       | undefined;
+    let pendingDistanceLimits: [number, number] | undefined;
     let focusedId: RigId | undefined;
     let renderedLabels = "";
     let focusedPart: ComponentId | undefined;
@@ -850,9 +876,19 @@ export function FactoryViewport({
     function usesHydraulicPump(exploded = current.current.pumpExploded) {
       return current.current.step === "subpart" ? exploded || current.current.componentView === "section" : !current.current.embedded;
     }
+    // 현장 점검(B안) 구도. 유압펌프는 사용자가 지정한 구도(오른쪽 앞·낮은 시점, 펌프 몸체 중심으로 회전)를 쓴다.
+    const fieldDirections: Record<ComponentId, T.Vector3Tuple> = {
+      pump: [0.15, 0.18, 0.97], valve: [-0.26, 0.30, 1], accumulator: [0.3, 0.5, 1], cooler: [0.5, 0.24, 1],
+    };
+    // 화면 높이·너비에서 설비가 차지할 비율(작을수록 주변 설비가 더 보인다).
+    const fieldFill: Record<ComponentId, number> = { pump: .45, valve: .45, accumulator: .75, cooler: .5 };
+    const pumpFieldDistance = 2;
     function componentCamera(componentId: ComponentId, internalIndex?: number, exploded?: boolean) {
       const exteriorFraming = componentId === "pump" && current.current.step === "component" ? 1.5 : 1;
-      if (componentId === "pump" && hydraulic && usesHydraulicPump(exploded)) {
+      const inspection = fieldInspection();
+      // 현장 점검 중에는 펌프 분해 보기·내부 부품 선택만 GLB 상세 펌프 경계로 맞추고, 나머지는 펌프 기본 구도를 쓴다.
+      if (componentId === "pump" && hydraulic && usesHydraulicPump(exploded) &&
+        (!inspection || pumpView(exploded) === "exploded" || internalIndex !== undefined)) {
         const view = pumpView(exploded);
         hydraulic.pose(view, gearAngle);
         const partNames = ["housing", "leftGear", "rightGear", "leftGear", "support", "housing", "seal", "housing"];
@@ -866,6 +902,32 @@ export function FactoryViewport({
         return { position: center.clone().addScaledVector(direction, distance * exteriorFraming), target: center };
       }
       const preset = focusPresets[componentId];
+      if (inspection && (internalIndex === undefined || componentId === "cooler" || componentId === "accumulator")) {
+        // 현장 설비를 그 자리에서 줌 인한다. 주변 설비·바닥이 함께 보이도록 여유를 둔다.
+        const explodedAccumulator = componentId === "accumulator" && current.current.step === "subpart" &&
+          current.current.componentView === "exploded";
+        // 축압기 분해 부품은 용기 뒤쪽에 놓이므로 더 높은 시점에서 내려다본다.
+        const direction = new T.Vector3(...(explodedAccumulator ? [0.25, 1.05, 1] as T.Vector3Tuple : fieldDirections[componentId])).normalize();
+        if (componentId === "pump") {
+          const center = inspection.shellBounds("pump").getCenter(new T.Vector3());
+          return { position: center.clone().addScaledVector(direction, pumpFieldDistance), target: center };
+        }
+        const box = inspection.bounds(componentId);
+        const center = box.getCenter(new T.Vector3());
+        const size = box.getSize(new T.Vector3());
+        const lifted = current.current.step === "subpart" && current.current.componentView === "exploded" &&
+          componentId !== "cooler" && componentId !== "accumulator";
+        // 분해 보기는 겉을 들어 올리므로 위로 늘어난 높이까지 담는다.
+        // 축압기는 블래더만 위로 뽑으므로 덜 늘어난다.
+        const rise = componentId === "accumulator" ? [.35, 1.7] : [.55, 2.1];
+        if (lifted) center.y += size.y * rise[0];
+        const height = size.y * (lifted ? rise[1] : 1);
+        const tan = Math.tan(T.MathUtils.degToRad(camera.fov / 2));
+        const fill = explodedAccumulator ? .55 : fieldFill[componentId];
+        const distance = Math.max(.9, height / 2 / (tan * fill),
+          Math.max(size.x, size.z) / 2 / (tan * camera.aspect * fill));
+        return { position: center.clone().addScaledVector(direction, distance), target: center };
+      }
       const component = detailedRig.components[componentId];
       const focusObject = componentId === "valve" && internalIndex === 1
         ? component.parts[1].getObjectByName("우측 복귀 스프링") ?? component.parts[1]
@@ -927,6 +989,8 @@ export function FactoryViewport({
 
     function pickRoots() {
       if (hydraulic?.pump.visible) return [hydraulic.pump];
+      if (current.current.step === "subpart" && detailedRig.root.visible && fieldInspection())
+        return detailedRig.components[current.current.activePart].parts;
       if (hydraulic?.unit.visible) return [hydraulic.unit, ...floor.selectable];
       if (!focusedId) return [machine.root];
       return current.current.step === "subpart" ? detailedRig.components[current.current.activePart].parts
@@ -937,12 +1001,12 @@ export function FactoryViewport({
         const internal = raycaster.intersectObjects(collectVisibleMeshes([hydraulic.internals]), false)[0];
         if (internal) return internal.object;
       }
-      return raycaster.intersectObjects(collectVisibleMeshes(pickRoots()), false)[0]?.object;
-    }
-    function accessoryFrom(hit: T.Object3D | undefined) {
-      let object = hit;
-      while (object && !object.userData.equipmentLabel) object = object.parent ?? undefined;
-      return current.current.step === "rig" && !current.current.cutaway ? object : undefined;
+      const picked = raycaster.intersectObjects(collectVisibleMeshes(pickRoots()), false)[0]?.object;
+      if (picked) return picked;
+      // 내부(투명) 보기 중에도 주변 다른 설비를 눌러 바로 옮겨 갈 수 있게 현장 유닛도 찾는다.
+      if (focusedId && current.current.step === "subpart" && hydraulic?.unit.visible && fieldInspection())
+        return raycaster.intersectObjects(collectVisibleMeshes([hydraulic.unit]), false)[0]?.object;
+      return undefined;
     }
     function onPointerDown(event: PointerEvent) {
       down = { x: event.clientX, y: event.clientY };
@@ -960,17 +1024,6 @@ export function FactoryViewport({
       );
       raycaster.setFromCamera(pointer, camera);
       const hit = pickObject();
-      const accessory = accessoryFrom(hit);
-      if (accessory) {
-        const center = accessory.userData.focusAtHit && hit
-          ? raycaster.intersectObject(hit, false)[0]?.point ?? new T.Box3().setFromObject(hit).getCenter(new T.Vector3())
-          : new T.Box3().setFromObject(accessory).getCenter(new T.Vector3());
-        const offset = new T.Vector3(2.65, 1.73, 3.55);
-        cameraMove = { from: camera.position.clone(), to: center.clone().add(offset),
-          targetFrom: controls.target.clone(), targetTo: center, started: performance.now() };
-        controls.minDistance = 2.2;
-        return;
-      }
       let target: T.Object3D | null = hit ?? null;
       let component: T.Object3D | null = hit ?? null;
       let detailTarget: T.Object3D | null = hit ?? null;
@@ -982,13 +1035,19 @@ export function FactoryViewport({
           ? (detailTarget.userData.detailPartIndex as number)
           : 0;
       while (component && !component.userData.componentId) component = component.parent;
-      if (focusedId && component?.userData.componentId) {
-        const nextPart = component.userData.componentId as ComponentId;
+      // 호버로 넓혀 인식한 설비(하이라이트가 켜진 설비)는 클릭도 같은 설비로 받는다.
+      const clickedPart = (component?.userData.componentId as ComponentId | undefined) ??
+        (current.current.step === "rig" ? hoverComponent : undefined);
+      // 내부 보기에서 다른 설비를 누르면 내부 보기를 유지한 채 그 설비로 이동한다. 같은 설비 겉은 무시.
+      const switchInside = current.current.step === "subpart" && !detailTarget && Boolean(fieldInspection());
+      if (switchInside && clickedPart === current.current.activePart) return;
+      if (focusedId && clickedPart) {
+        const nextPart = clickedPart;
         current.current.onPartSelect(nextPart);
         if (current.current.embedded && current.current.idle) return;
         setInternalPart(partIndex);
         setSubpartFocused(Boolean(detailTarget));
-        const nextStep = detailTarget ? "subpart" : "component";
+        const nextStep = detailTarget || switchInside ? "subpart" : "component";
         setStep(nextStep);
         const active = focusedId ? current.current.rig : undefined;
         if (active) {
@@ -1014,14 +1073,31 @@ export function FactoryViewport({
             targetTo: preset.target,
             started: performance.now(),
           };
-          controls.minDistance = 1.05;
+          controls.minDistance = fieldInspection() ? .6 : 1.05;
           controls.maxDistance = 11;
-          focusedPart = nextPart;
-          focusedInternalPart = partIndex;
-          focusedSubpart = Boolean(detailTarget);
-          focusedStep = nextStep;
+          // focusedPart 등은 React 상태(step)가 실제로 바뀐 뒤 프레임 루프에서 맞춘다. 여기서 미리 바꾸면
+          // 아직 step이 "rig"인 다음 프레임에 '설비 전체로 복귀'로 판단해 줌 아웃했다가 다시 줌 인한다.
         }
         return;
+      }
+      // 절단 설비(절단기·집진 후드·주행 레일 등)를 누르면 절단 지점으로 부드럽게 다가간다.
+      let rigHit: T.Object3D | null = target;
+      while (rigHit && !rigHit.userData.rigId) rigHit = rigHit.parent;
+      const cut = scene.getObjectByName("인발·교정 및 절단·배기");
+      if (!rigHit && cut && (!focusedId || current.current.step === "rig")) {
+        raycaster.setFromCamera(pointer, camera);
+        const hood = raycaster.intersectObjects(collectVisibleMeshes([cut]), false)[0] && cut.getObjectByName("절단기 집진 후드");
+        if (hood) {
+          const focus = hood.getWorldPosition(new T.Vector3());
+          focus.y -= 1.7 * cut.getWorldScale(new T.Vector3()).y;
+          // 라인 앞쪽(+z, 명판 쪽)·약간 상류·조금 위에서 절단 토치와 슬래브를 함께 본다.
+          const offset = new T.Vector3(-2.1, 1.9, 6.3)
+            .multiply(cut.getWorldScale(new T.Vector3()))
+            .applyQuaternion(cut.getWorldQuaternion(new T.Quaternion()));
+          cameraMove = { from: camera.position.clone(), to: focus.clone().add(offset), targetFrom: controls.target.clone(),
+            targetTo: focus, started: performance.now() };
+          return;
+        }
       }
       while (target && !target.userData.rigId) target = target.parent;
       if (target?.userData.rigId) current.current.onSelect(target.userData.rigId as RigId);
@@ -1037,28 +1113,68 @@ export function FactoryViewport({
       );
       raycaster.setFromCamera(pointer, camera);
       const hit = pickObject();
-      const accessory = accessoryFrom(hit);
-      setHoveredAccessory(accessory?.userData.equipmentLabel ?? null);
       let component: T.Object3D | null = hit ?? null;
       let detailTarget: T.Object3D | null = hit ?? null;
       while (detailTarget && detailTarget.userData.detailPartName === undefined)
         detailTarget = detailTarget.parent;
       setHoveredDetailName((detailTarget?.userData.detailPartName as string | undefined) ?? null);
       while (component && !component.userData.componentId) component = component.parent;
-      const id = component?.userData.componentId as ComponentId | undefined;
-      if (hoverPart) detailedRig.components[hoverPart].root.scale.setScalar(1);
+      let id = component?.userData.componentId as ComponentId | undefined;
+      // 설비 바로 위가 아니어도 가장자리 가까이(최대 18px)면 인식한다. 커서에 직접 닿은 설비가 항상 우선이고,
+      // 가까운 고리부터 찾으므로 이웃 설비 영역을 침범하지 않는다.
+      if (!id && current.current.step === "rig") {
+        const nearby = new T.Vector2();
+        search: for (const radius of [7, 12, 18]) {
+          for (let k = 0; k < 8; k++) {
+            const angle = k * Math.PI / 4;
+            nearby.set(
+              pointer.x + Math.cos(angle) * radius * 2 / bounds.width,
+              pointer.y + Math.sin(angle) * radius * 2 / bounds.height,
+            );
+            raycaster.setFromCamera(nearby, camera);
+            let near: T.Object3D | null = pickObject() ?? null;
+            while (near && !near.userData.componentId) near = near.parent;
+            if (near) { id = near.userData.componentId as ComponentId; break search; }
+          }
+        }
+      }
       hoverPart = current.current.step === "rig" && !hydraulic?.unit.visible ? id : undefined;
-      if (hoverPart) detailedRig.components[hoverPart].root.scale.setScalar(1.035);
+      const insideOther = current.current.step === "subpart" && id !== current.current.activePart && Boolean(fieldInspection());
+      setHoverComponent(current.current.step === "rig" || insideOther ? id : undefined);
       setHoveredPart(id ?? null);
-      hostNode.style.cursor = id || accessory ? "pointer" : "grab";
+      hostNode.style.cursor = id ? "pointer" : "grab";
+    }
+    // 설비는 본체·팬·가드·전동기처럼 여러 노드로 나뉘어 있으므로, 같은 설비로 표시된 최상위 노드를 모두 모아 외곽선을 그린다.
+    function componentObjects(id: ComponentId) {
+      const found: T.Object3D[] = [];
+      const visit = (object: T.Object3D) => {
+        if (!object.visible) return;
+        if (object.userData.componentId === id) { found.push(object); return; }
+        object.children.forEach(visit);
+      };
+      const roots = [...pickRoots()];
+      if (current.current.step === "subpart" && hydraulic && !roots.includes(hydraulic.unit)) roots.push(hydraulic.unit);
+      roots.forEach(visit);
+      return found;
+    }
+    function setHoverComponent(id: ComponentId | undefined) {
+      if (id === hoverComponent) return;
+      hoverComponent = id;
+      const objects = id ? componentObjects(id) : [];
+      if (!id || !objects.length) { outline?.set(undefined); return; }
+      if (!outline && renderer instanceof T.WebGLRenderer) {
+        outline = createHoverOutline(renderer, scene, camera);
+        outline.resize(width, height, Math.min(1.5, renderer.getPixelRatio()));
+      }
+      const severity = current.current.rig.components.find(item => item.id === id)?.severity ?? "normal";
+      outline?.set(objects, severity);
     }
     node.addEventListener("pointermove", onPointerMove);
     function onPointerLeave() {
-      if (hoverPart) detailedRig.components[hoverPart].root.scale.setScalar(1);
       hoverPart = undefined;
+      setHoverComponent(undefined);
       setHoveredPart(null);
       setHoveredDetailName(null);
-      setHoveredAccessory(null);
       hostNode.style.cursor = "";
     }
     node.addEventListener("pointerleave", onPointerLeave);
@@ -1177,14 +1293,16 @@ export function FactoryViewport({
           const focusSubpart =
             current.current.step === "subpart" && focusedSubpart ? focusedInternalPart : undefined;
           const preset = componentCamera(focusedPart, focusSubpart);
-          cameraMove = {
+          // 클릭 직후 이미 같은 목적지로 이동 중이면 새로 시작하지 않는다(가속이 다시 시작되며 끊겨 보이는 것 방지).
+          if (!cameraMove || cameraMove.to.distanceTo(preset.position) > 1e-3 ||
+            cameraMove.targetTo.distanceTo(preset.target) > 1e-3) cameraMove = {
             from: camera.position.clone(),
             to: preset.position,
             targetFrom: controls.target.clone(),
             targetTo: preset.target,
             started: now,
           };
-          controls.minDistance = focusedPart === "valve" && focusSubpart !== undefined ? .72 : 1.2;
+          controls.minDistance = fieldInspection() ? .6 : focusedPart === "valve" && focusSubpart !== undefined ? .72 : 1.2;
           controls.maxDistance = 11;
         }
       } else if (
@@ -1245,11 +1363,25 @@ export function FactoryViewport({
       }
       renderedLabels = labelKey;
       if (cameraMove) {
-        const t0 = reducedMotion ? 1 : T.MathUtils.clamp((now - cameraMove.started) / 850, 0, 1);
-        const t = t0 * t0 * (3 - 2 * t0);
+        // 이동 중에는 확대·축소 한계를 풀어 둔다. 이동 시작과 동시에 새 한계(예: 최대 거리 11)를 적용하면
+        // OrbitControls가 카메라를 그 거리로 순간 당겼다가, 보간이 원래 위치 쪽으로 되돌리며 줌 인→아웃→인으로 보인다.
+        if (controls.minDistance !== 0 || controls.maxDistance !== Infinity) {
+          pendingDistanceLimits = [controls.minDistance, controls.maxDistance];
+          controls.minDistance = 0;
+          controls.maxDistance = Infinity;
+        }
+        // 카메라 이동은 OS '동작 줄이기' 설정과 무관하게 부드러운 줌 인으로 보여 준다(사용자 요청 — 이 PC는 해당 설정이 켜져 있다).
+        // 벽시계 대신 프레임 시간을 쌓아 진행한다. 클릭 직후 모델·셰이더 준비로 프레임이 멈춰도 중간을 건너뛰지 않는다.
+        cameraMove.elapsed = (cameraMove.elapsed ?? 0) + Math.min(delta, 34);
+        const t0 = T.MathUtils.clamp(cameraMove.elapsed / 1300, 0, 1);
+        const t = t0 < .5 ? 4 * t0 * t0 * t0 : 1 - Math.pow(-2 * t0 + 2, 3) / 2;
         camera.position.lerpVectors(cameraMove.from, cameraMove.to, t);
         controls.target.lerpVectors(cameraMove.targetFrom, cameraMove.targetTo, t);
-        if (t0 === 1) cameraMove = undefined;
+        if (t0 === 1) {
+          cameraMove = undefined;
+          if (pendingDistanceLimits) [controls.minDistance, controls.maxDistance] = pendingDistanceLimits;
+          pendingDistanceLimits = undefined;
+        }
       }
       const componentFocus = Boolean(
         active && (current.current.step === "component" || current.current.step === "subpart"),
@@ -1268,8 +1400,12 @@ export function FactoryViewport({
       if (valveFocused) {
         const { componentView, valveInspection } = current.current;
         const inside = current.current.step === "subpart";
-        if (!reducedMotion) valveTime += delta / 1000;
-        const target = valveInspection.strength;
+        valveTime += delta / 1000;
+        // 점검 결과가 없으면 현재 상태(또는 상태 예시)에 맞춘 열화 강도로 스풀 동작을 보인다.
+        const example = current.current.motionExample;
+        const valveState = example === "current"
+          ? current.current.rig.components.find(item => item.id === "valve")?.severity ?? "normal" : example;
+        const target = valveInspection.strength > 0 ? valveInspection.strength : valveSeverity[valveState];
         const blend = reducedMotion ? 1 : 1 - Math.exp(-delta / 220);
         valveStrength = Math.abs(target - valveStrength) < .001 ? target : T.MathUtils.lerp(valveStrength, target, blend);
         const spreadTarget = partExploded ? 1 : 0;
@@ -1280,10 +1416,11 @@ export function FactoryViewport({
           current.current.subpartFocused && current.current.internalPart === 1);
       }
       if (hydraulic && assembledModelReady) {
-        hydraulic.unit.visible = !componentFocus;
+        hydraulic.unit.visible = true;
         const showInternals = current.current.cutaway && !componentFocus;
-        hydraulic.revealInternals(showInternals);
-        if (showInternals) {
+        const fieldOwnsInternals = Boolean(fieldInspection()?.owningInternals);
+        if (!fieldOwnsInternals) hydraulic.revealInternals(showInternals);
+        if (showInternals || fieldOwnsInternals) {
           const components = current.current.rig.components;
           const example = current.current.motionExample;
           const statesChanged = lastMotionComponents !== components || lastMotionExample !== example;
@@ -1300,7 +1437,66 @@ export function FactoryViewport({
         hydraulic.unit.userData.rigId = current.current.rig.rigId;
         const showHydraulicPump = pumpFocused && usesHydraulicPump();
         hydraulic.pump.visible = showHydraulicPump;
-        detailedRig.root.visible = componentFocus && !showHydraulicPump;
+        const insideView = current.current.step === "subpart";
+        detailedRig.root.visible = componentFocus && insideView && (pumpFocused || valveFocused) && !showHydraulicPump;
+        const inspection = fieldInspection();
+        // GLB 상세 펌프(단면·분해)는 현장 펌프 내부 기어 자리에 둔다.
+        if (showHydraulicPump && inspection) {
+          pumpRest ??= { position: hydraulic.pump.position.clone(), quaternion: hydraulic.pump.quaternion.clone(), scale: hydraulic.pump.scale.clone() };
+          inspection.pumpTarget()?.decompose(hydraulic.pump.position, hydraulic.pump.quaternion, hydraulic.pump.scale);
+        } else if (pumpRest) {
+          hydraulic.pump.position.copy(pumpRest.position);
+          hydraulic.pump.quaternion.copy(pumpRest.quaternion);
+          hydraulic.pump.scale.copy(pumpRest.scale);
+          pumpRest = undefined;
+        }
+        // 상세 펌프·밸브는 현장 설비 겉 안쪽에 맞춰 넣는다.
+        if (detailedRig.root.visible && inspection) {
+          const id = current.current.activePart;
+          const componentRoot = detailedRig.components[id].root;
+          componentRoot.updateMatrix();
+          if (detailPlacement?.id !== id) {
+            const target = inspection.detailTarget(id as "pump" | "valve", componentRoot);
+            detailPlacement = target ? { id, matrix: target } : undefined;
+          }
+          if (detailPlacement) {
+            detailedRig.root.matrixAutoUpdate = false;
+            detailedRig.root.matrix.copy(detailPlacement.matrix).multiply(componentRoot.matrix.clone().invert());
+            detailedRig.root.matrixWorldNeedsUpdate = true;
+          }
+        } else if (!detailedRig.root.matrixAutoUpdate) {
+          detailedRig.root.matrixAutoUpdate = true;
+          detailPlacement = undefined;
+        }
+        // 제어밸브 투명 보기: 옆 유압펌프도 펌프를 눌렀을 때와 같은 상세 모델(투명 겉·기어·흐름)로 현장 펌프 자리에 그린다.
+        const pumpModel = detailedRig.components.pump;
+        const companionPump = valveFocused && insideView && detailedRig.root.visible && Boolean(detailPlacement) &&
+          current.current.componentView === "transparent" && Boolean(inspection);
+        if (companionPump && inspection) {
+          if (!companionPumpMatrix) {
+            pumpModel.root.updateMatrix();
+            detailedRig.root.updateMatrixWorld(true);
+            const target = inspection.detailTarget("pump", pumpModel.root);
+            companionPumpRest = pumpModel.root.matrix.clone();
+            companionPumpMatrix = target && detailedRig.root.matrix.clone().invert().multiply(target);
+          }
+          if (companionPumpMatrix) {
+            pumpModel.root.matrixAutoUpdate = false;
+            pumpModel.root.matrix.copy(companionPumpMatrix);
+            pumpModel.root.matrixWorldNeedsUpdate = true;
+            pumpModel.root.visible = true;
+            detailedRig.setInspectionView("pump", "transparent");
+            const example = current.current.motionExample;
+            detailedRig.animate(equipmentTime, "pump", example === "current"
+              ? current.current.rig.components.find(item => item.id === "pump")?.severity ?? "normal" : example);
+          }
+        } else if (companionPumpMatrix || companionPumpRest) {
+          if (companionPumpRest) pumpModel.root.matrix.copy(companionPumpRest);
+          pumpModel.root.matrixAutoUpdate = true;
+          pumpModel.root.visible = current.current.activePart === "pump";
+          detailedRig.setInspectionView("pump", "exterior");
+          companionPumpMatrix = companionPumpRest = undefined;
+        }
         if (showHydraulicPump) {
           const view = pumpView();
           if (view !== "open") gearAngle = 0;
@@ -1324,7 +1520,14 @@ export function FactoryViewport({
       const pumpSpread = pumpOpen ? spread : 0;
       if (pumpCover) pumpCover.position.z = coverDepth + 1.62 * pumpSpread;
       pumpPlates.forEach(({ plate, depth, offset }) => { plate.position.z = depth + offset * pumpSpread; });
-      floor.visible = !componentFocus;
+      floor.visible = true;
+      // 현장 설비 겉: 외부 보기는 그대로, 내부 보기는 단면·투명·분리(들어 올림).
+      const fieldView: FieldView = componentFocus && current.current.step === "subpart"
+        ? (current.current.componentView as FieldView) : "exterior";
+      hydraulic?.setAccumulatorSpread(partExploded && current.current.activePart === "accumulator" ? spread : 0);
+      hydraulic?.coolerInternals.setSpread(valveFocused || !partExploded || current.current.activePart !== "cooler" ? 0 : spread);
+      fieldInspection()?.apply(componentFocus ? current.current.activePart : undefined, fieldView, camera.position,
+        valveFocused ? valveSpread : partExploded ? spread : 0);
       const layoutActive = !componentFocus && ["layout", "safety"].includes(current.current.foundryView);
       floor.hall.visible = !layoutActive;
       floor.gallery.visible = !layoutActive;
@@ -1354,6 +1557,14 @@ export function FactoryViewport({
         lampMaterial.emissive.set(tint);
       }
       machine.overallSeverity = latest.overallSeverity;
+      // 내부 보기(설비 클릭 후)는 실행 여부·동작 줄이기 설정과 무관하게 상태별 애니메이션을 돌린다.
+      const inspecting = componentFocus && current.current.step === "subpart";
+      const exampleState = (id: ComponentId): Severity => current.current.motionExample === "current"
+        ? active?.components.find(item => item.id === id)?.severity ?? "normal" : current.current.motionExample;
+      if (inspecting && !(!reducedMotion && current.current.running)) {
+        equipmentTime += delta;
+        if (!valveFocused) detailedRig.animate(equipmentTime, current.current.activePart, exampleState(current.current.activePart));
+      }
       if (!reducedMotion && current.current.running) {
         equipmentTime += delta;
         machine.fan.rotation.z = equipmentTime * 0.0019;
@@ -1365,13 +1576,15 @@ export function FactoryViewport({
           (current.current.step === "component" || current.current.step === "subpart")
         ) {
           const state = active.components.find((item) => item.id === current.current.activePart);
-          if (state && !valveFocused) detailedRig.animate(equipmentTime, current.current.activePart, state.severity);
+          if (state && !valveFocused) detailedRig.animate(equipmentTime, current.current.activePart, exampleState(state.id));
         }
       }
       if (liveFlow && liveLeak) {
-        const severity = active?.components.find(item => item.id === "pump")?.severity;
-        liveFlow.dots.visible = pumpOpen && !hydraulic;
-        liveLeak.group.visible = pumpOpen && !hydraulic && (severity === "caution" || severity === "risk");
+        const severity = exampleState("pump");
+        // 상세(GLB 아님) 펌프가 보이는 내부 보기(현장 투명 보기 포함)에서 정상 흐름·누설 역류를 상태별로 보인다.
+        const detailedPumpShown = (pumpOpen && (!hydraulic || (detailedRig.root.visible && !hydraulic.pump.visible))) || Boolean(companionPumpMatrix);
+        liveFlow.dots.visible = detailedPumpShown;
+        liveLeak.group.visible = detailedPumpShown && (severity === "caution" || severity === "risk");
         if (liveFlow.dots.visible) liveFlow.update(equipmentTime / 1000);
         if (liveLeak.group.visible) liveLeak.update(equipmentTime / 1000, "sequence", severity === "risk" ? 2 : 1, 0, 0.82 * pumpSpread);
       }
@@ -1411,7 +1624,7 @@ export function FactoryViewport({
         camera.lookAt(controls.target);
       }
       // 공정 동작은 화면의 핵심 내용이므로 OS의 '동작 줄이기' 설정과 무관하게 재생한다(사용자 요청).
-      const productionInView = !vector && !componentFocus && !layoutActive &&
+      const productionInView = !vector && !layoutActive &&
         camera.position.distanceTo(floor.production.clip.center) < 43;
       // 연주 공정(슬래브 이송·절단)은 가상 운전 실행 여부와 무관하게 화면에 보이면 항상 자동으로 움직인다.
       floor.production.setMistVisible(productionInView && quality !== "low");
@@ -1436,7 +1649,9 @@ export function FactoryViewport({
           stage.renderer.info.autoReset = false;
           stage.renderer.info.reset();
         }
-        if (post && !componentFocus && !current.current.cutaway && !layoutActive && !current.current.circuitView) post.render();
+        const outlined = outline?.step(delta) ?? false;
+        if (outlined && outline) outline.render();
+        else if (post && !componentFocus && !current.current.cutaway && !layoutActive && !current.current.circuitView) post.render();
         else renderer.render(scene, camera);
         if (stage && import.meta.env.DEV) {
           const { calls, triangles } = stage.renderer.info.render;
@@ -1500,7 +1715,9 @@ export function FactoryViewport({
           }
           projected.copy(anchor).project(camera);
           const visible = projected.z > -1 && projected.z < 1 && Math.abs(projected.x) < .98 && Math.abs(projected.y) < .94;
+          // 상시 이름표 대신 호버한 설비의 이름표만 보이고, 투명도 전환으로 부드럽게 나타나고 사라진다.
           pin.style.visibility = visible ? "visible" : "hidden";
+          pin.dataset.hover = String(id === hoverComponent);
           if (visible) visiblePins.push({ pin, x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2,
             w: pin.offsetWidth, h: pin.offsetHeight });
         }
@@ -1538,6 +1755,7 @@ export function FactoryViewport({
       disposed = true;
       moveToInspection.current=()=>{};
       post?.dispose();
+      outline?.dispose();
       window.removeEventListener("keydown", onWalkKey);
       window.removeEventListener("keyup", onWalkKey);
       window.removeEventListener("blur", clearWalkKeys);
@@ -1564,6 +1782,13 @@ export function FactoryViewport({
         if (liveLeak) liveLeak.group.visible = false;
         floor.visible = true;
         machine.root.visible = false;
+        field?.dispose();
+        detailedRig.root.matrixAutoUpdate = true;
+        if (pumpRest && hydraulic) {
+          hydraulic.pump.position.copy(pumpRest.position);
+          hydraulic.pump.quaternion.copy(pumpRest.quaternion);
+          hydraulic.pump.scale.copy(pumpRest.scale);
+        }
         if (hydraulic?.unit.parent === scene) hydraulic.reset();
         renderer.domElement.remove();
         return;
@@ -1632,7 +1857,7 @@ export function FactoryViewport({
   const priorityItem = focusedRig?.priority.find((item) => item.severity !== "normal");
 
   function selectComponent(id: ComponentId) {
-    setComponentView("section");
+    setComponentView("transparent");
     onPartSelect(id);
     setInternalPart(0);
     setSubpartFocused(false);
@@ -1647,7 +1872,7 @@ export function FactoryViewport({
 
   function showExteriorView() {
     setCutaway(false);
-    setComponentView("section");
+    setComponentView("transparent");
     setPumpDriving(false);
     setSubpartFocused(false);
     if (step !== "rig") {
@@ -1899,6 +2124,7 @@ export function FactoryViewport({
       title="시점 초기화"
       onClick={() => {
         setSubpartFocused(false);
+        setExteriorZoomed(false);
         resetCamera.current(pumpExploded, true);
       }}
     >
@@ -1994,20 +2220,23 @@ export function FactoryViewport({
           <div className="embedded-stage-topbar">
             <div className="embedded-stage-actions">
               {rigBackButton}
+              {/* 한 버튼: 첫 화면 → "외부 보기"(설비 전체 외부 줌인) → "내부 보기"(설비 전체 내부 투명) → "외부 보기"… */}
               {step === "rig" && hydraulicReady && (
-                <button
-                  type="button"
-                  className="factory-camera-reset"
-                  onClick={toggleInterior}
-                >
-                  {cutaway ? "외부 보기" : "내부 보기"}
+                <button type="button" className="factory-camera-reset" onClick={() => {
+                  if (cutaway) { showExteriorView(); setExteriorZoomed(true); }
+                  else if (!exteriorZoomed) {
+                    if (foundryView === "layout" || foundryView === "safety") setFoundryView("station");
+                    resetCamera.current(false);
+                    setExteriorZoomed(true);
+                  } else toggleInterior();
+                }}>
+                  {cutaway || !exteriorZoomed ? "외부 보기" : "내부 보기"}
                 </button>
               )}
               {cameraResetButton}
               {cameraViewControl}
               {inspectionLocationControl}
               {circuitButton}
-              {fullscreenButton}
               {qualityControl}
             </div>
           </div>
@@ -2042,12 +2271,6 @@ export function FactoryViewport({
               </span>
             </button>
           ))}
-          {(hoveredAccessory || hoveredPart) && step === "rig" && (
-            <span className="factory-hover-label">
-              {hoveredAccessory ? `${hoveredAccessory} · 클릭해 확대`
-                : `${rig.components.find((item) => item.id === hoveredPart)?.name} · 클릭해 상태 확인`}
-            </span>
-          )}
           {renderMode === "unavailable" && (
             <div className="factory-fallback" role="alert">
               <strong>3D 설비 화면을 불러오지 못했습니다.</strong>

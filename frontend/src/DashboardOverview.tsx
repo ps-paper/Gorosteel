@@ -1,9 +1,9 @@
 import type { NormalFeed } from "./normal-feed";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "./Icons";
 import { Link } from "react-router";
-import { formatIndicator, indicators, linePath, representativeIndicators } from "./component-sensors";
+import { componentIndicators, formatIndicator, indicators, linePath, representativeIndicators } from "./component-sensors";
 import { recentCycleCount, recentRange } from "./sensor-statistics";
 import { maintenanceConfig, sensorBaselines, sourceRow } from "./maintenance-dataset";
 import type { Observation } from "./maintenance-simulation";
@@ -14,6 +14,7 @@ import { currentObservation, rankMaintenance } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
 import { FactorySuspense, LazyFactoryViewport } from "./factory-loader";
 import { rigId } from "./uci-mapping";
+import { severityColors } from "./severity-colors";
 
 function StatusBadge({ severity }: { severity: Severity }) {
   return (
@@ -108,6 +109,50 @@ function KeySensorCard({ item, observation, history, health, retrospective, sele
   );
 }
 
+/**
+ * 설비 데이터 정보: 센서 시계열(구성품별 주요 센서·대표 지표·건강지수)을 현재 관측 Cycle 기준으로 한 표에 모은다.
+ */
+function EquipmentDataPanel({ rig, observation, healthFor }: {
+  rig?: RigData;
+  observation?: Observation;
+  healthFor: (id: ComponentId) => number | undefined;
+}) {
+  const row = observation ? sourceRow(observation.source) : undefined;
+  const value = (indicator: keyof typeof indicators) => {
+    const raw = row?.features[indicator as keyof NonNullable<typeof row>["features"]];
+    return Number.isFinite(raw) ? (raw as number).toFixed(indicators[indicator].decimals) : "—";
+  };
+  return (
+    <section className="panel ops-panel equipment-data-panel" aria-labelledby="equipment-data-title">
+      <div className="ops-panel-heading">
+        <h2 id="equipment-data-title">설비 데이터 정보</h2>
+      </div>
+      <table className="equipment-data-table">
+        <thead>
+          <tr><th scope="col">설비</th><th scope="col">주요 센서</th><th scope="col">대표 지표</th><th scope="col">건강지수</th><th scope="col">상태</th></tr>
+        </thead>
+        <tbody>
+          {(rig?.components ?? []).map(item => {
+            const representative = representativeIndicators[item.id];
+            const primary = componentIndicators[item.id].primary.find(id => id !== representative)!;
+            const health = healthFor(item.id);
+            return (
+              <tr key={item.id} data-severity={item.severity}>
+                <th scope="row">{item.name}</th>
+                <td title={`${indicators[primary].name} (${primary})`}>{value(primary)}<small>{indicators[primary].unit}</small></td>
+                <td title={`${indicators[representative].name} (${representative})`}>{value(representative)}<small>{indicators[representative].unit}</small></td>
+                <td>{health === undefined ? "—" : health.toFixed(2)}</td>
+                <td><StatusBadge severity={item.severity} /></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!rig && <p className="dashboard-sensor-empty">운전 시작 후 표시</p>}
+    </section>
+  );
+}
+
 export function DashboardOverview({
   rig: selectedRig,
   normalFeed,
@@ -140,11 +185,71 @@ export function DashboardOverview({
     if (!maintenance.loading) setViewportStarted(true);
   }, [maintenance.loading]);
   const activeSample = activeRun && currentObservation(activeRun);
+  // 배경 3D의 도구 막대·범례·점검 패널을 오버레이 사이(가운데 영역)에 맞추도록 위치를 CSS 변수로 넘긴다.
+  const hero = useRef<HTMLDivElement>(null);
+  // 3D 화면을 조작(드래그·휠)하는 동안 오버레이 패널을 숨기고, 조작이 멈춘 뒤 1.5초 지나면 다시 보인다(상단 제목 줄은 유지).
+  const backdrop = useRef<HTMLDivElement>(null);
+  const [interacting, setInteracting] = useState(false);
+  useEffect(() => {
+    const node = backdrop.current;
+    if (!node) return;
+    let timer: number | undefined;
+    let dragging = false;
+    const hide = () => { window.clearTimeout(timer); setInteracting(true); };
+    const showLater = (delay = 1500) => { window.clearTimeout(timer); timer = window.setTimeout(() => setInteracting(false), delay); };
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target instanceof HTMLCanvasElement)) return;
+      dragging = true; hide();
+    };
+    // 3D 도구 막대(내부 보기·시점 초기화·배치도 등) 버튼도 시점을 움직이므로 같은 방식으로 숨긴다.
+    // 카메라 이동(약 1.3초)이 끝난 뒤 1.5초 지나 다시 보인다.
+    const onToolClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".embedded-stage-actions button, .factory-component-view-actions button")) return;
+      hide(); showLater(1300 + 1500);
+    };
+    const onMove = () => { if (dragging) hide(); };
+    const onUp = () => { if (!dragging) return; dragging = false; showLater(); };
+    node.addEventListener("click", onToolClick);
+    const onWheel = (event: WheelEvent) => {
+      if (!(event.target instanceof HTMLCanvasElement)) return;
+      hide(); showLater();
+    };
+    node.addEventListener("pointerdown", onDown);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    node.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      node.removeEventListener("click", onToolClick);
+      node.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      node.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    const node = hero.current;
+    if (!node) return;
+    const update = () => {
+      const top = node.getBoundingClientRect().top + window.scrollY;
+      const sensors = node.querySelector<HTMLElement>(".dashboard-sensor-overlay");
+      const bottom = sensors ? sensors.getBoundingClientRect().top + window.scrollY : top + node.offsetHeight;
+      document.documentElement.style.setProperty("--hero-top", `${Math.round(top)}px`);
+      document.documentElement.style.setProperty("--hero-bottom", `${Math.round(bottom)}px`);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    window.addEventListener("resize", update);
+    return () => { observer.disconnect(); window.removeEventListener("resize", update); };
+  }, []);
   const pumpReference = selectedRig && activeRun && activeSample?.source === selectedRig.sourceCycleId
     ? maintenance.referenceFor(activeRun, activeSample.source, "pump", activeSample.models.pump?.reference) : undefined;
 
   return (
-    <div className="page-content home-content ops-overview">
+    <div className="page-content home-content ops-overview dashboard-immersive" data-interacting={interacting}>
       <section className="panel ops-panel dashboard-playback" aria-label="운전 제어">
         {maintenance.restoring || (maintenance.selected && maintenance.historyLoading)
           ? <p role="status">저장된 실행 불러오는 중</p>
@@ -155,8 +260,8 @@ export function DashboardOverview({
         {maintenance.storageError && <p role="alert" className="sim-cycle-error">브라우저에 실행 기록을 저장하지 못했습니다.</p>}
       </section>
 
-      <div className="dashboard-monitor-split">
-        <div className="dashboard-3d-pane">
+      {/* 3D 모니터링 화면을 페이지 전체 배경으로 깔고, 상태 패널·센서 카드는 그 위 반투명 오버레이로 둔다. */}
+      <div className="dashboard-3d-backdrop" ref={backdrop}>
           {viewportStarted ? <FactorySuspense compact fallbackText="HYD-01 3D 설비 불러오는 중…">
             <LazyFactoryViewport
               embedded
@@ -176,8 +281,15 @@ export function DashboardOverview({
               onPartDetail={onDetail}
             />
           </FactorySuspense> : <div className="panel rig-loading rig-loading-compact" role="status">HYD-01 3D 설비 불러오는 중…</div>}
-        </div>
+      </div>
 
+      <div className="dashboard-hero" ref={hero}>
+        <div className="dashboard-left-pane">
+          <EquipmentDataPanel rig={selectedRig} observation={normalFeed ? normalFeed.observation : observation}
+            healthFor={id => normalFeed || !run || !observation ? undefined
+              : maintenance.referenceFor(run, observation.source, id, observation.models[id]?.reference)?.health} />
+        </div>
+        <div className="dashboard-hero-center" aria-hidden="true" />
         <div className="dashboard-right-pane">
           <section className="panel ops-panel ops-component-panel" aria-labelledby="ops-component-title">
             <div className="ops-panel-heading">
@@ -274,28 +386,36 @@ export function DashboardOverview({
             </div>
           </section>
         </div>
-      </div>
 
-      <section className="panel ops-panel" aria-labelledby="key-sensors-title">
-        <div className="ops-panel-heading">
-          <h2 id="key-sensors-title">핵심 센서 모니터링</h2>
-          <span className="ops-component-selection">최근 관측 Cycle 기준 · 카드 클릭 시 센서 시계열 이동</span>
-        </div>
-        {selectedRig && (normalFeed || (run && observation)) ? <div className="key-sensor-grid">
-          {selectedRig.components.map(item => (
-            <KeySensorCard
-              key={item.id}
-              item={item}
-              observation={normalFeed ? normalFeed.observation : observation!}
-              history={normalFeed ? normalFeed.history : run!.observations}
-              health={normalFeed || !run || !observation ? undefined : maintenance.referenceFor(run, observation.source, item.id, observation.models[item.id]?.reference)?.health}
-              retrospective={!normalFeed && run ? !run.referenceVersion : false}
-              selected={item.id === trendComponent}
-              onOpen={() => onTrendComponent(item.id)}
-            />
-          ))}
-        </div> : <p className="dashboard-sensor-empty">가상 운전을 시작하면 실시간 센서 추이와 건강지수가 표시됩니다.</p>}
-      </section>
+        <section className="panel ops-panel dashboard-sensor-overlay" aria-labelledby="key-sensors-title">
+          <div className="ops-panel-heading">
+            <div className="key-sensors-title-row">
+            <h2 id="key-sensors-title">핵심 센서 모니터링</h2>
+            {/* 3D 화면 안에 있던 상태 범례를 제목 오른쪽으로 옮겼다. */}
+            <div className="embedded-stage-legend" aria-label="상태 범례">
+              {(["normal", "observe", "caution", "risk"] as const).map(severity => (
+                <span key={severity}><i style={{ background: severityColors[severity] }} />{statusText[severity]}</span>
+              ))}
+            </div>
+          </div>
+            <span className="ops-component-selection">최근 관측 Cycle 기준 · 카드 클릭 시 센서 시계열 이동</span>
+          </div>
+          {selectedRig && (normalFeed || (run && observation)) ? <div className="key-sensor-grid">
+            {selectedRig.components.map(item => (
+              <KeySensorCard
+                key={item.id}
+                item={item}
+                observation={normalFeed ? normalFeed.observation : observation!}
+                history={normalFeed ? normalFeed.history : run!.observations}
+                health={normalFeed || !run || !observation ? undefined : maintenance.referenceFor(run, observation.source, item.id, observation.models[item.id]?.reference)?.health}
+                retrospective={!normalFeed && run ? !run.referenceVersion : false}
+                selected={item.id === trendComponent}
+                onOpen={() => onTrendComponent(item.id)}
+              />
+            ))}
+          </div> : <p className="dashboard-sensor-empty">가상 운전을 시작하면 실시간 센서 추이와 건강지수가 표시됩니다.</p>}
+        </section>
+      </div>
 
       {/* 타임라인은 실행 중인 운전(또는 직접 고른 기록)을 기록한다. 정상 운전 피드는 기록하지 않는다. */}
       <MaintenanceTimeline run={maintenance.selected ? run : maintenance.current} />
