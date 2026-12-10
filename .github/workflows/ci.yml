@@ -6,7 +6,8 @@ on:
   pull_request:
     branches: [develop, main]
   push:
-    branches: [develop]
+    branches: [develop, main]
+    tags: ["v*"]          # 12/10 안정화: main 병합과 릴리스 태그(v1.0.0 등)도 같은 시험을 거친다
 
 permissions:
   contents: read

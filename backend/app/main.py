@@ -39,7 +39,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Gorosteel 유압 시스템 이상진단 API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Gorosteel 유압 시스템 이상진단 API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
