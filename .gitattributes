@@ -1,0 +1,2 @@
+*.sh text eol=lf
+ml/models/handoff/manifest.json text eol=lf

@@ -1,0 +1,34 @@
+{
+  "method": "outer 5 blocks, feature group selected on inner 4 blocks by macro F1 subject to worst recall>=.90",
+  "macro_F1": 0.74603,
+  "worst_recall": 0.99629,
+  "normal_to_worst": 190,
+  "normal_n": 599,
+  "folds": [
+    {
+      "fold": 1,
+      "features": "without_CE_CP",
+      "inner_rule_feasible": true
+    },
+    {
+      "fold": 2,
+      "features": "without_TS_CE_CP",
+      "inner_rule_feasible": true
+    },
+    {
+      "fold": 3,
+      "features": "without_CE_CP",
+      "inner_rule_feasible": true
+    },
+    {
+      "fold": 4,
+      "features": "D8_all",
+      "inner_rule_feasible": false
+    },
+    {
+      "fold": 5,
+      "features": "without_TS_CE_CP",
+      "inner_rule_feasible": true
+    }
+  ]
+}

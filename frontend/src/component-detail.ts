@@ -1,0 +1,85 @@
+import { indicators } from "./component-sensors";
+import type { Indicator } from "./component-sensors";
+import { equipment, sampleSeries } from "./monitoring";
+import type { ComponentId } from "./monitoring";
+import { replayCycles } from "./uci-mapping";
+import type { ReplayCycle } from "./uci-mapping";
+import { summarize } from "./sensor-statistics";
+
+export const componentDetailPath = (id: ComponentId) => `/equipment/${id}`;
+
+const switchPressure = "PS1_switch";
+type EvidenceId = Indicator | typeof switchPressure;
+
+export const detailSpecs = {
+  cooler: {
+    levels: [100, 20, 3], confidence: "매우 높음", limits: null,
+    evidence: ["CE_mean", "CP_mean", "TS1_mean"],
+    evidenceNote: "냉각 효율과 동력을 온도 변화와 함께 비교합니다.",
+    reason: "냉각 효율 저하, 열교환기 오염 또는 냉각 흐름 부족 가능성을 점검합니다.",
+    checks: ["냉각 팬 작동 여부 및 모터 전류 확인", "열교환기 핀 오염 및 막힘 확인", "냉각수 또는 공기의 흐름 확인", "입·출구 온도 차 확인", "유압유 온도 상승 여부 확인"],
+  },
+  valve: {
+    levels: [100, 90, 80, 73], confidence: "높음", limits: { p: .815, f: .13, trajectories: 36 },
+    evidence: [switchPressure, "PS2_std", "FS1_mean"],
+    evidenceNote: "전환 시점의 압력과 Cycle 전체의 압력 변동 및 유량을 함께 확인합니다.",
+    reason: "전환 지연과 관련해 스풀 작동, 오염, 구동부 및 파일럿 압력을 점검합니다.",
+    checks: ["스풀 고착 및 마모 여부 확인", "유압유 오염 및 필터 막힘 확인", "솔레노이드 전압 및 코일 상태 확인", "스프링 피로 여부 확인", "파일럿 압력 확인"],
+  },
+  pump: {
+    levels: [0, 1, 2], confidence: "높음", limits: { p: .75, f: .25, trajectories: 12 },
+    evidence: ["FS1_mean", "SE_mean", "EPS1_mean"],
+    evidenceNote: "유량과 효율을 모터 전력과 함께 비교해 내부 누설 점검에 참고합니다.",
+    reason: "내부 누설, 흡입 측 공기 유입 및 구동부 정렬 상태를 순서대로 점검합니다.",
+    checks: ["내부 누설 및 드레인 유량 확인", "내부 부품 마모 여부 확인", "흡입 측 공기 유입 및 캐비테이션 소음 확인", "펌프 케이싱 온도 및 진동 확인", "커플링 정렬 상태 확인"],
+  },
+  accumulator: {
+    levels: [130, 115, 100, 90], confidence: "낮음", limits: { p: .8125, f: .125, trajectories: 3 },
+    evidence: ["PS1_mean", "PS1_std", "TS1_mean"],
+    evidenceNote: "압력 수준과 변동을 유온과 함께 확인합니다.",
+    reason: "예충전 압력 저하와 가스 누설 가능성을 현장에서 확인합니다.",
+    checks: ["질소 예충전 압력 직접 측정 및 온도 보정 비교", "가스 충전 밸브 누설 확인", "블래더 및 피스톤 씰 손상 확인", "축압기 출구 압력 변동 확인"],
+  },
+} satisfies Record<ComponentId, {
+  levels: number[]; confidence: string; limits: { p: number; f: number; trajectories: number } | null;
+  evidence: EvidenceId[]; evidenceNote: string; reason: string; checks: string[];
+}>;
+
+export function healthIndex(id: ComponentId, label: number | undefined) {
+  if (label === undefined || !detailSpecs[id].levels.includes(label)) return undefined;
+  if (id === "pump") return 1 - label / 2;
+  const levels = detailSpecs[id].levels;
+  const healthy = levels[0];
+  const degraded = levels[levels.length - 1];
+  return (label - degraded) / (healthy - degraded);
+}
+
+const stableNormal = replayCycles.filter(row =>
+  row.labels[4] === 0 && equipment.every((item, index) => row.labels[index] === item.baseline),
+);
+
+function readEvidence(row: ReplayCycle, id: EvidenceId) {
+  if (id !== switchPressure) return row.features[id];
+  const window = sampleSeries(row.id)?.PS1.slice(5, 10);
+  return window?.length === 5 && window.every(Number.isFinite)
+    ? window.reduce((sum, value) => sum + value, 0) / window.length : undefined;
+}
+
+export function monitoringEvidence(component: ComponentId, row: ReplayCycle) {
+  const references = stableNormal.filter(normal => normal.id !== row.id);
+  return detailSpecs[component].evidence.map(id => {
+    const meta = id === switchPressure
+      ? { name: "전환 구간 PS1 (5–10초) 평균", unit: "bar", decimals: 2 }
+      : indicators[id];
+    const baselineValues = references.flatMap(normal => {
+      const value = readEvidence(normal, id);
+      return value !== undefined && Number.isFinite(value) ? [value] : [];
+    });
+    const stats = summarize(baselineValues);
+    return {
+      id, ...meta, current: readEvidence(row, id),
+      baseline: stats?.mean, minimum: stats?.min, maximum: stats?.max, count: stats?.count ?? 0,
+      unavailable: id === switchPressure ? "전환 구간 데이터 미확보" : "측정값 미확보",
+    };
+  });
+}

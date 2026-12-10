@@ -1,0 +1,29 @@
+{
+  "run": "D8_nested_threshold",
+  "macro_F1": 0.74133,
+  "worst_recall": 0.99505,
+  "normal_to_worst": 194,
+  "normal_n": 599,
+  "choices": [
+    {
+      "fold": 1,
+      "threshold": 0.99
+    },
+    {
+      "fold": 2,
+      "threshold": 0.99
+    },
+    {
+      "fold": 3,
+      "threshold": 0.6
+    },
+    {
+      "fold": 4,
+      "threshold": 0.5
+    },
+    {
+      "fold": 5,
+      "threshold": 0.5
+    }
+  ]
+}

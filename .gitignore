@@ -5,6 +5,10 @@ data/processed/hyd_1hz.csv
 # 학습된 모델
 ml/models/*
 !ml/models/.gitkeep
+!ml/models/uci-lda-health.json
+!ml/models/pf-curves.json
+!ml/models/manifest.json
+!ml/models/handoff/
 
 # Python
 __pycache__/
@@ -21,9 +25,22 @@ dist/
 .env
 .env.*
 
-# 팀 문서(PDF·엑셀 산출물): 로컬 보관용, 저장소에 올리지 않음
-문서/
+# 팀 문서(문서/)는 저장소에 올림. Office 잠금 파일만 제외
+~$*
 
 # SOA 실험 캐시·결과 (스크립트로 재생성)
 ml/experiments/soa/cache/
 ml/experiments/soa/outputs/
+
+# AI 도구 설정 (개인 환경용, 저장소에 올리지 않음)
+.agents/
+.codex/
+.figma/
+.impeccable/
+.claude/
+AGENTS.md
+CLAUDE.md
+
+# 백업 파일
+backups/
+*.zip

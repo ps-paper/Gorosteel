@@ -1,0 +1,506 @@
+{
+  "version": "spare-virtual-v2",
+  "asOf": "2026-12-07",
+  "decision": "D10",
+  "note": "시연용 가상 데이터. 재고·예약·입고·납기·품번은 모두 가상, 단가는 유사 부품의 공개 판매가(출처 URL) 또는 가정. UCI 실험 장치의 실제 품번이 아니며 현장 적용 전 실제 품번·견적으로 교체(TBD-13). 교체 후보 규칙은 정비 지식 기반 참고(TBD-14, 현업 확인 전). 3D 화면의 세부 부품 단가(박진규 조사표)와 겹치는 블래더 키트는 이 파일 값으로 통일.",
+  "currency": "KRW",
+  "fxAssumption": {
+    "usdToKrw": 1400,
+    "virtual": true,
+    "note": "단가 환산용 가정 환율"
+  },
+  "scenario": {
+    "inspectionInDays": 8,
+    "virtual": true,
+    "note": "화면 시뮬레이션의 다음 정기점검까지 남은 일수가 있으면 그 값을 쓰고, 없을 때만 이 기본값을 씀"
+  },
+  "formulas": {
+    "shortage": "max(0, required - (available - reserved) - 정비일 전(arrivalInDays <= 점검까지 일수) 도착 입고 수량)",
+    "prepDeadline": "점검일 - leadTimeDays",
+    "orderSlackDays": "점검까지 일수 - leadTimeDays",
+    "method": "shortage == 0 → reserve(예약) / shortage > 0 그리고 slack >= 0 → order(발주) / shortage > 0 그리고 slack < 0 → review(대체 재고·조기 발주·일정 조정 검토)"
+  },
+  "methodLabels": {
+    "reserve": "예약",
+    "order": "발주",
+    "review": "대체 재고·조기 발주·일정 조정 검토"
+  },
+  "messages": {
+    "confirm": "정비 지식 기반 참고 · 정비 담당자 확인 후 확정",
+    "lowConfidence": "신뢰도 낮음 · 담당자 확인 후 발주",
+    "heldByCoolerRisk": "냉각기 위험 상태라 축압기 예비품 안내를 보류합니다. 냉각기 점검을 먼저 하세요 (FR-24)",
+    "virtualTag": "가상",
+    "assumedTag": "가정",
+    "prestock": "RUL 하한(시간 단위)이 납기(일 단위)보다 짧아 경보 뒤 발주로는 늦습니다. 1세트를 미리 확보하고, 사용하면 보충 발주합니다.",
+    "replenish": "예비품을 사용하면 같은 수량을 보충 발주합니다"
+  },
+  "parts": [
+    {
+      "partId": "pump-repair-kit",
+      "name": "펌프 수리 키트 (카트리지·씰)",
+      "partNo": "GS-PMP-RK-01",
+      "unit": "세트",
+      "unitPriceKrw": 830186,
+      "price": {
+        "usd": 592.99,
+        "source": "https://zoro.com/danfoss-vickers-vane-pump-cartridge-kit-45v60-hydraulic-pump-parts-and-accessory-02-102575/i/G511672267",
+        "basis": "유사 부품 공개 판매가 (Danfoss/Vickers 45V60 베인 펌프 카트리지 키트, Zoro, 2026-12-07 확인)",
+        "assumed": false
+      },
+      "stock": {
+        "available": 0,
+        "reserved": 0
+      },
+      "inbound": [],
+      "leadTimeDays": 5,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": false
+      },
+      "prestockRecommended": true
+    },
+    {
+      "partId": "pump-unit",
+      "name": "교체용 유압 펌프",
+      "partNo": "GS-PMP-UN-01",
+      "unit": "대",
+      "unitPriceKrw": 3500000,
+      "price": {
+        "usd": null,
+        "source": null,
+        "basis": "가정 (공개 판매가 미확인)",
+        "assumed": true
+      },
+      "stock": {
+        "available": 0,
+        "reserved": 0
+      },
+      "inbound": [],
+      "leadTimeDays": 10,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": true
+      },
+      "prestockRecommended": false
+    },
+    {
+      "partId": "return-filter-element",
+      "name": "리턴 필터 엘리먼트 (10 µm)",
+      "partNo": "GS-FLT-RE-10",
+      "unit": "개",
+      "unitPriceKrw": 110866,
+      "price": {
+        "usd": 79.19,
+        "source": "https://zoro.com/hycon-hydraulic-filter-element-0160r010bn4hc/i/G310112520",
+        "basis": "유사 부품 공개 판매가 (0160R010BN4HC 호환 엘리먼트, Zoro, 2026-12-07 확인)",
+        "assumed": false
+      },
+      "stock": {
+        "available": 4,
+        "reserved": 1
+      },
+      "inbound": [],
+      "leadTimeDays": 3,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": false
+      },
+      "prestockRecommended": true
+    },
+    {
+      "partId": "proportional-valve",
+      "name": "비례 방향 제어 밸브",
+      "partNo": "GS-VLV-PD-06",
+      "unit": "개",
+      "unitPriceKrw": 5098800,
+      "price": {
+        "usd": 3642.0,
+        "source": "https://buyrexroth.com/product/R900928726",
+        "basis": "유사 부품 공개 판매가 (Rexroth 4WREE6E08 비례 방향 밸브, buyrexroth, 2026-12-07 확인)",
+        "assumed": false
+      },
+      "stock": {
+        "available": 0,
+        "reserved": 0
+      },
+      "inbound": [
+        {
+          "qty": 1,
+          "arrivalInDays": 3
+        }
+      ],
+      "leadTimeDays": 21,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": false
+      },
+      "prestockRecommended": true
+    },
+    {
+      "partId": "oil-cooler",
+      "name": "공랭식 오일 쿨러 (팬 포함)",
+      "partNo": "GS-CLR-AO-30",
+      "unit": "대",
+      "unitPriceKrw": 1200000,
+      "price": {
+        "usd": null,
+        "source": null,
+        "basis": "가정 (산업용 공개 판매가 미확인)",
+        "assumed": true
+      },
+      "stock": {
+        "available": 0,
+        "reserved": 0
+      },
+      "inbound": [],
+      "leadTimeDays": 14,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": true
+      },
+      "prestockRecommended": false
+    },
+    {
+      "partId": "accumulator-charging-kit",
+      "name": "축압기 질소 충전·측정 키트 (공구)",
+      "partNo": "GS-ACC-CK-01",
+      "unit": "세트",
+      "unitPriceKrw": 1254120,
+      "price": {
+        "usd": 895.8,
+        "source": "https://www.motion.com/products/sku/07783702",
+        "basis": "유사 부품 공개 판매가 (HYDAC FPU-1 충전·측정 장치 본체, Motion, 2026-12-07 확인)",
+        "assumed": false
+      },
+      "stock": {
+        "available": 1,
+        "reserved": 0
+      },
+      "inbound": [],
+      "leadTimeDays": 7,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": false
+      },
+      "prestockRecommended": false
+    },
+    {
+      "partId": "accumulator-bladder-kit",
+      "name": "축압기 블래더 키트 (4 L)",
+      "partNo": "GS-ACC-BK-04",
+      "unit": "세트",
+      "unitPriceKrw": 694386,
+      "price": {
+        "usd": 495.99,
+        "source": "https://zoro.com/hydac-hydac-repair-kit-4l-buna-accumulator-bladder-seal-kit-repair-kit-4l-buna/i/G110804144",
+        "basis": "유사 부품 공개 판매가 (HYDAC 4L Buna 블래더 키트, Zoro, 2026-12-07 확인)",
+        "assumed": false
+      },
+      "stock": {
+        "available": 0,
+        "reserved": 0
+      },
+      "inbound": [
+        {
+          "qty": 1,
+          "arrivalInDays": 10
+        }
+      ],
+      "leadTimeDays": 7,
+      "virtual": {
+        "partNo": true,
+        "stock": true,
+        "inbound": true,
+        "leadTimeDays": true,
+        "unitPrice": false
+      },
+      "prestockRecommended": false
+    }
+  ],
+  "rules": [
+    {
+      "component": "pump",
+      "severity": "caution",
+      "candidates": [
+        {
+          "partId": "pump-repair-kit",
+          "qty": 1
+        }
+      ],
+      "work": "토출 유량·케이스 드레인 확인, 오일 오염·온도 점검",
+      "note": "내부 누설 초기. 하우징·축이 정상이면 수리 키트로 정비"
+    },
+    {
+      "component": "pump",
+      "severity": "risk",
+      "candidates": [
+        {
+          "partId": "pump-repair-kit",
+          "qty": 1
+        }
+      ],
+      "alternatives": [
+        {
+          "partId": "pump-unit",
+          "qty": 1,
+          "when": "기어·하우징 마모가 크거나 수리비가 신품의 절반을 넘을 때"
+        }
+      ],
+      "work": "분해 점검 후 수리 또는 교체 결정",
+      "note": "대표 예시 (FR-34)"
+    },
+    {
+      "component": "valve",
+      "severity": "observe",
+      "candidates": [],
+      "work": "응답 지연 추이 관찰, 오일 오염도(ISO 4406) 확인"
+    },
+    {
+      "component": "valve",
+      "severity": "caution",
+      "candidates": [
+        {
+          "partId": "return-filter-element",
+          "qty": 1
+        }
+      ],
+      "work": "필터 차압 확인·엘리먼트 교체, 오일 오염도 확인",
+      "note": "비례 밸브 응답 저하의 흔한 원인은 오일 오염(스풀 고착)"
+    },
+    {
+      "component": "valve",
+      "severity": "risk",
+      "candidates": [
+        {
+          "partId": "proportional-valve",
+          "qty": 1
+        },
+        {
+          "partId": "return-filter-element",
+          "qty": 1
+        }
+      ],
+      "work": "밸브 교체 전 시스템 플러싱·필터 교체",
+      "note": "오염 원인을 없애지 않으면 새 밸브도 같은 고장"
+    },
+    {
+      "component": "cooler",
+      "severity": "caution",
+      "candidates": [],
+      "work": "쿨러 코어 청소(저압 공기), 팬 회전 확인",
+      "note": "효율 저하의 주원인은 코어 막힘·팬 이상. 부품보다 청소가 먼저"
+    },
+    {
+      "component": "cooler",
+      "severity": "risk",
+      "candidates": [
+        {
+          "partId": "oil-cooler",
+          "qty": 1
+        }
+      ],
+      "work": "청소·팬 점검 후에도 효율이 낮으면 교체",
+      "note": "냉각기 위험 시 축압기 예비품 안내 보류 (FR-24)"
+    },
+    {
+      "component": "accumulator",
+      "severity": "observe",
+      "candidates": [],
+      "work": "질소 예압 측정",
+      "lowConfidence": true
+    },
+    {
+      "component": "accumulator",
+      "severity": "caution",
+      "candidates": [
+        {
+          "partId": "accumulator-charging-kit",
+          "qty": 1
+        }
+      ],
+      "work": "질소 예압 측정·재충전 (공구 보유 여부 확인)",
+      "note": "가스 압력 저하는 먼저 재충전",
+      "lowConfidence": true,
+      "heldWhen": {
+        "component": "cooler",
+        "severity": "risk"
+      }
+    },
+    {
+      "component": "accumulator",
+      "severity": "risk",
+      "candidates": [
+        {
+          "partId": "accumulator-bladder-kit",
+          "qty": 1
+        }
+      ],
+      "work": "가스 쪽에 오일이 있거나 재충전 후에도 압력이 빠지면 블래더 교체 (가스 밸브 코어 먼저 확인)",
+      "lowConfidence": true,
+      "heldWhen": {
+        "component": "cooler",
+        "severity": "risk"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "component": "pump",
+      "severity": "risk",
+      "partId": "pump-repair-kit",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 1,
+      "orderSlackDays": 3,
+      "prepDeadlineInDays": 3,
+      "method": "order",
+      "estimatedCostKrw": 830186,
+      "memo": "요구사항 예시: 점검 8일, 납기 5일, 재고 0 → 부족 1, 여유 3일, 발주",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "pump",
+      "severity": "risk",
+      "partId": "pump-unit",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 1,
+      "orderSlackDays": -2,
+      "prepDeadlineInDays": -2,
+      "method": "review",
+      "estimatedCostKrw": 3500000,
+      "memo": "대체 후보: 납기 10일 > 점검 8일",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "valve",
+      "severity": "caution",
+      "partId": "return-filter-element",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 0,
+      "orderSlackDays": 5,
+      "prepDeadlineInDays": 5,
+      "method": "reserve",
+      "estimatedCostKrw": 110866,
+      "memo": "가용 4 − 예약 1 = 3 ≥ 1",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "valve",
+      "severity": "risk",
+      "partId": "proportional-valve",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 0,
+      "orderSlackDays": -13,
+      "prepDeadlineInDays": -13,
+      "method": "reserve",
+      "estimatedCostKrw": 5098800,
+      "memo": "3일 뒤 입고분이 점검 전 도착 → 부족 0",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "cooler",
+      "severity": "risk",
+      "partId": "oil-cooler",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 1,
+      "orderSlackDays": -6,
+      "prepDeadlineInDays": -6,
+      "method": "review",
+      "estimatedCostKrw": 1200000,
+      "memo": "납기 14일 > 점검 8일",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "accumulator",
+      "severity": "caution",
+      "partId": "accumulator-charging-kit",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 0,
+      "orderSlackDays": 1,
+      "prepDeadlineInDays": 1,
+      "method": "reserve",
+      "estimatedCostKrw": 1254120,
+      "memo": "공구 1세트 보유",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "accumulator",
+      "severity": "risk",
+      "partId": "accumulator-bladder-kit",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 1,
+      "orderSlackDays": 1,
+      "prepDeadlineInDays": 1,
+      "method": "order",
+      "estimatedCostKrw": 694386,
+      "memo": "10일 뒤 입고분은 점검 뒤 도착 → 빼지 않음",
+      "scenario": "stock-0"
+    },
+    {
+      "component": "pump",
+      "severity": "risk",
+      "partId": "pump-repair-kit",
+      "scenario": "prestock-1",
+      "inspectionInDays": 8,
+      "required": 1,
+      "shortage": 0,
+      "orderSlackDays": 3,
+      "prepDeadlineInDays": 3,
+      "method": "reserve",
+      "estimatedCostKrw": 830186,
+      "memo": "사전 확보 1세트 → 즉시 예약, 사용 후 보충 발주"
+    }
+  ],
+  "strategy": {
+    "summary": "사전 확보 + 보충 발주. PR #31의 RUL 하한은 시간 단위(펌프 최대 420분, 밸브 최대 169분, 가상 1사이클=12분)라 일 단위 납기보다 짧아 경보 뒤 발주로는 늦습니다. 펌프·밸브의 주요 예비품은 1세트를 미리 확보해 두고, 사용하면 보충 발주합니다. 축압기·냉각기는 검증된 RUL이 없어 정기점검 일정과 부품 중요도로 준비합니다.",
+    "basis": "박진규, 고로스틸 삼차원 설비 부품 가격 조사 PR31 RUL 반영본 (2026-12-07)",
+    "rulGate": "경보 시 RUL 하한 − (부품 확보 시간 + 교체·복구 확인 시간 + 안전 여유) < 0 이면 조기점검. 판단은 화면의 maintenanceDecision을 따르고, 이 파일의 계산(정기점검까지 일수 − 납기)은 계획 정비의 준비 시점 계산용"
+  },
+  "scenarios": [
+    {
+      "id": "stock-0",
+      "name": "재고 없음 (요구사항 예시)",
+      "inspectionInDays": 8,
+      "overrides": {},
+      "note": "parts의 재고 그대로. 펌프 → 부족 1, 여유 3일, 발주"
+    },
+    {
+      "id": "prestock-1",
+      "name": "사전 확보 1세트",
+      "inspectionInDays": 8,
+      "overrides": {
+        "pump-repair-kit": {
+          "available": 1
+        },
+        "proportional-valve": {
+          "available": 1
+        }
+      },
+      "note": "사전 확보 품목을 1세트씩 보유. 경보 시 즉시 예약, 사용 후 보충 발주. 시뮬레이터에서 stock-0과 부품 확보 시간·부품 대기 정지시간을 비교"
+    }
+  ]
+}

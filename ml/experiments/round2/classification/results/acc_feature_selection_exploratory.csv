@@ -1,0 +1,15 @@
+features,kbest,n_features,macro_F1,worst_recall,normal_to_worst
+all,all,415,0.74218,0.99505,200
+all,40,415,0.5011,0.81312,221
+all,100,415,0.64698,0.86757,56
+all,200,415,0.7211,0.9802,137
+no_TS_CE_CP,all,319,0.75353,0.99629,182
+no_TS_CE_CP,100,319,0.70551,0.99505,56
+no_TS,all,351,0.7334,0.99505,185
+no_TS,100,351,0.69667,1.0,56
+no_CE_CP,all,383,0.75508,0.99381,190
+no_CE_CP,100,383,0.64785,0.86881,56
+only_pressure_flow_energy,all,287,0.74702,0.98144,226
+only_pressure_flow_energy,100,287,0.72869,1.0,51
+only_stds_fft,all,176,0.73907,0.93193,237
+only_stds_fft,100,176,0.70632,0.92079,50

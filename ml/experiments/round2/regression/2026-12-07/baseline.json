@@ -1,0 +1,262 @@
+[
+  {
+    "run": "D8_baseline",
+    "part": "cooler",
+    "feature_count": 415,
+    "R2": 0.98335,
+    "MAE": 0.03106,
+    "first_block": {
+      "fold": 1,
+      "cooler_conditions": [
+        3
+      ],
+      "n": 441,
+      "R2": 0.0,
+      "MAE": 0.0595
+    },
+    "folds": [
+      {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.0,
+        "MAE": 0.0595
+      },
+      {
+        "fold": 2,
+        "cooler_conditions": [
+          3,
+          20
+        ],
+        "n": 441,
+        "R2": 0.76188,
+        "MAE": 0.03073
+      },
+      {
+        "fold": 3,
+        "cooler_conditions": [
+          20
+        ],
+        "n": 441,
+        "R2": -1.06464506753806e+30,
+        "MAE": 0.02275
+      },
+      {
+        "fold": 4,
+        "cooler_conditions": [
+          20,
+          100
+        ],
+        "n": 441,
+        "R2": 0.97088,
+        "MAE": 0.02135
+      },
+      {
+        "fold": 5,
+        "cooler_conditions": [
+          100
+        ],
+        "n": 441,
+        "R2": 0.0,
+        "MAE": 0.02095
+      }
+    ]
+  },
+  {
+    "run": "D8_baseline",
+    "part": "valve",
+    "feature_count": 415,
+    "R2": 0.99384,
+    "MAE": 0.00501,
+    "first_block": {
+      "fold": 1,
+      "cooler_conditions": [
+        3
+      ],
+      "n": 441,
+      "R2": 0.9998,
+      "MAE": 0.00118
+    },
+    "folds": [
+      {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.9998,
+        "MAE": 0.00118
+      },
+      {
+        "fold": 2,
+        "cooler_conditions": [
+          3,
+          20
+        ],
+        "n": 441,
+        "R2": 0.96872,
+        "MAE": 0.02149
+      },
+      {
+        "fold": 3,
+        "cooler_conditions": [
+          20
+        ],
+        "n": 441,
+        "R2": 0.99996,
+        "MAE": 0.00047
+      },
+      {
+        "fold": 4,
+        "cooler_conditions": [
+          20,
+          100
+        ],
+        "n": 441,
+        "R2": 1.0,
+        "MAE": 0.0
+      },
+      {
+        "fold": 5,
+        "cooler_conditions": [
+          100
+        ],
+        "n": 441,
+        "R2": 0.99866,
+        "MAE": 0.00191
+      }
+    ]
+  },
+  {
+    "run": "D8_baseline",
+    "part": "pump",
+    "feature_count": 415,
+    "R2": 0.95648,
+    "MAE": 0.02551,
+    "first_block": {
+      "fold": 1,
+      "cooler_conditions": [
+        3
+      ],
+      "n": 441,
+      "R2": 0.94901,
+      "MAE": 0.02116
+    },
+    "folds": [
+      {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": 0.94901,
+        "MAE": 0.02116
+      },
+      {
+        "fold": 2,
+        "cooler_conditions": [
+          3,
+          20
+        ],
+        "n": 441,
+        "R2": 0.87806,
+        "MAE": 0.05654
+      },
+      {
+        "fold": 3,
+        "cooler_conditions": [
+          20
+        ],
+        "n": 441,
+        "R2": 0.9899,
+        "MAE": 0.00934
+      },
+      {
+        "fold": 4,
+        "cooler_conditions": [
+          20,
+          100
+        ],
+        "n": 441,
+        "R2": 0.95011,
+        "MAE": 0.03743
+      },
+      {
+        "fold": 5,
+        "cooler_conditions": [
+          100
+        ],
+        "n": 441,
+        "R2": 0.99936,
+        "MAE": 0.0031
+      }
+    ]
+  },
+  {
+    "run": "D8_baseline",
+    "part": "acc",
+    "feature_count": 415,
+    "R2": 0.6903,
+    "MAE": 0.15176,
+    "first_block": {
+      "fold": 1,
+      "cooler_conditions": [
+        3
+      ],
+      "n": 441,
+      "R2": -6.09447,
+      "MAE": 0.32605
+    },
+    "folds": [
+      {
+        "fold": 1,
+        "cooler_conditions": [
+          3
+        ],
+        "n": 441,
+        "R2": -6.09447,
+        "MAE": 0.32605
+      },
+      {
+        "fold": 2,
+        "cooler_conditions": [
+          3,
+          20
+        ],
+        "n": 441,
+        "R2": 0.54021,
+        "MAE": 0.0827
+      },
+      {
+        "fold": 3,
+        "cooler_conditions": [
+          20
+        ],
+        "n": 441,
+        "R2": 0.9276,
+        "MAE": 0.08052
+      },
+      {
+        "fold": 4,
+        "cooler_conditions": [
+          20,
+          100
+        ],
+        "n": 441,
+        "R2": 0.90627,
+        "MAE": 0.09178
+      },
+      {
+        "fold": 5,
+        "cooler_conditions": [
+          100
+        ],
+        "n": 441,
+        "R2": 0.60292,
+        "MAE": 0.17774
+      }
+    ]
+  }
+]

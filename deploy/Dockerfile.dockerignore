@@ -1,0 +1,12 @@
+# deploy/Dockerfile 전용: 필요한 폴더만 빌드에 넣는다 (node_modules, 원본 데이터, 문서 제외)
+*
+!frontend
+!가설검증/results
+!backend/requirements.txt
+!backend/app
+!data/processed
+!ml/models
+frontend/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc

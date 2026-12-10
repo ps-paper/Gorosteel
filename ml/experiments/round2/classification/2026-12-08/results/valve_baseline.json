@@ -1,0 +1,243 @@
+{
+  "stableRows": 1449,
+  "normalReferenceRows": 369,
+  "metrics": [
+    "PS2_mean",
+    "PS2_std",
+    "FS1_mean"
+  ],
+  "windows": {
+    "min_max": {
+      "bounds": {
+        "PS2_mean": [
+          104.973305,
+          131.589089
+        ],
+        "PS2_std": [
+          45.203186,
+          58.976557
+        ],
+        "FS1_mean": [
+          2.12356,
+          6.719342
+        ]
+      },
+      "levels": {
+        "100": {
+          "n": 369,
+          "anyOutside": 0,
+          "anyOutsidePct": 0.0,
+          "byMetric": {
+            "PS2_mean": 0,
+            "PS2_std": 0,
+            "FS1_mean": 0
+          }
+        },
+        "90": {
+          "n": 360,
+          "anyOutside": 8,
+          "anyOutsidePct": 2.22,
+          "byMetric": {
+            "PS2_mean": 4,
+            "PS2_std": 1,
+            "FS1_mean": 4
+          }
+        },
+        "80": {
+          "n": 360,
+          "anyOutside": 7,
+          "anyOutsidePct": 1.94,
+          "byMetric": {
+            "PS2_mean": 5,
+            "PS2_std": 2,
+            "FS1_mean": 2
+          }
+        },
+        "73": {
+          "n": 360,
+          "anyOutside": 34,
+          "anyOutsidePct": 9.44,
+          "byMetric": {
+            "PS2_mean": 31,
+            "PS2_std": 3,
+            "FS1_mean": 3
+          }
+        }
+      }
+    },
+    "p01_p99": {
+      "bounds": {
+        "PS2_mean": [
+          105.149107,
+          123.43275
+        ],
+        "PS2_std": [
+          45.318743,
+          56.760718
+        ],
+        "FS1_mean": [
+          3.257152,
+          6.712593
+        ]
+      },
+      "levels": {
+        "100": {
+          "n": 369,
+          "anyOutside": 15,
+          "anyOutsidePct": 4.07,
+          "byMetric": {
+            "PS2_mean": 8,
+            "PS2_std": 8,
+            "FS1_mean": 8
+          }
+        },
+        "90": {
+          "n": 360,
+          "anyOutside": 57,
+          "anyOutsidePct": 15.83,
+          "byMetric": {
+            "PS2_mean": 9,
+            "PS2_std": 52,
+            "FS1_mean": 4
+          }
+        },
+        "80": {
+          "n": 360,
+          "anyOutside": 66,
+          "anyOutsidePct": 18.33,
+          "byMetric": {
+            "PS2_mean": 14,
+            "PS2_std": 54,
+            "FS1_mean": 7
+          }
+        },
+        "73": {
+          "n": 360,
+          "anyOutside": 95,
+          "anyOutsidePct": 26.39,
+          "byMetric": {
+            "PS2_mean": 43,
+            "PS2_std": 56,
+            "FS1_mean": 30
+          }
+        }
+      }
+    },
+    "p05_p95_current": {
+      "bounds": {
+        "PS2_mean": [
+          105.660287,
+          123.098796
+        ],
+        "PS2_std": [
+          45.512837,
+          56.643072
+        ],
+        "FS1_mean": [
+          3.283095,
+          6.698216
+        ]
+      },
+      "levels": {
+        "100": {
+          "n": 369,
+          "anyOutside": 79,
+          "anyOutsidePct": 21.41,
+          "byMetric": {
+            "PS2_mean": 38,
+            "PS2_std": 38,
+            "FS1_mean": 38
+          }
+        },
+        "90": {
+          "n": 360,
+          "anyOutside": 119,
+          "anyOutsidePct": 33.06,
+          "byMetric": {
+            "PS2_mean": 49,
+            "PS2_std": 61,
+            "FS1_mean": 33
+          }
+        },
+        "80": {
+          "n": 360,
+          "anyOutside": 108,
+          "anyOutsidePct": 30.0,
+          "byMetric": {
+            "PS2_mean": 56,
+            "PS2_std": 54,
+            "FS1_mean": 26
+          }
+        },
+        "73": {
+          "n": 360,
+          "anyOutside": 118,
+          "anyOutsidePct": 32.78,
+          "byMetric": {
+            "PS2_mean": 66,
+            "PS2_std": 56,
+            "FS1_mean": 41
+          }
+        }
+      }
+    },
+    "p10_p90": {
+      "bounds": {
+        "PS2_mean": [
+          105.811688,
+          123.016133
+        ],
+        "PS2_std": [
+          45.588773,
+          56.622973
+        ],
+        "FS1_mean": [
+          3.318849,
+          6.692324
+        ]
+      },
+      "levels": {
+        "100": {
+          "n": 369,
+          "anyOutside": 134,
+          "anyOutsidePct": 36.31,
+          "byMetric": {
+            "PS2_mean": 74,
+            "PS2_std": 74,
+            "FS1_mean": 74
+          }
+        },
+        "90": {
+          "n": 360,
+          "anyOutside": 139,
+          "anyOutsidePct": 38.61,
+          "byMetric": {
+            "PS2_mean": 69,
+            "PS2_std": 66,
+            "FS1_mean": 64
+          }
+        },
+        "80": {
+          "n": 360,
+          "anyOutside": 132,
+          "anyOutsidePct": 36.67,
+          "byMetric": {
+            "PS2_mean": 70,
+            "PS2_std": 56,
+            "FS1_mean": 57
+          }
+        },
+        "73": {
+          "n": 360,
+          "anyOutside": 118,
+          "anyOutsidePct": 32.78,
+          "byMetric": {
+            "PS2_mean": 66,
+            "PS2_std": 56,
+            "FS1_mean": 53
+          }
+        }
+      }
+    }
+  }
+}

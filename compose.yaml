@@ -1,0 +1,65 @@
+# 고로쇠 개발 환경 (12/4, WBS 4.2.6)
+# 실행: docker compose up --build -d  →  화면 http://localhost:5173/
+# 기준: docs/backend-docker-handoff.md (브라우저 /api → Vite 프록시 → backend:8000)
+# Windows + Compose v5에서 빌드가 'additional privileges requested'로 멈추면 (buildx 경로 처리 문제)
+#   PowerShell: $env:BUILDX_BAKE_ENTITLEMENTS_FS=0   (한 번만 영구 설정: setx BUILDX_BAKE_ENTITLEMENTS_FS 0)
+name: gorosteel
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file:                                           # 2주 리포트 메일 설정 (backend/env.example 참고). 파일이 없어도 실행됨
+      - path: ./backend/.env
+        required: false
+    volumes:
+      - ./data/processed:/workspace/data/processed:ro   # UCI 사이클 CSV (D8 새 CSV로 교체 예정)
+      - ./ml/models:/workspace/ml/models:ro             # 모델 파일: 이미지 재빌드 없이 교체
+      - sqlite_data:/workspace/backend/data             # 정비 기록 SQLite, 재생성 후에도 유지
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).status == 200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 60s   # 12/10 안정화: 시작 직후 결과 파일 읽기로 약 40초 느린 경우가 있어 20s → 60s (테스트 결과서 T-01 관찰)
+      retries: 5
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      API_PROXY_TARGET: http://backend:8000
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 재학습 파이프라인 (D9, WBS 4.5): 기본 실행에는 포함하지 않는다.
+  # 실행: docker compose --profile pipeline up --build -d airflow  →  http://localhost:18080/ (DAG gorosteel_retrain)
+  # 호스트 포트 18080: Windows가 1024~15000 안의 포트(예: 8046~8145)를 Hyper-V/WSL용으로 예약해 8080이 막히는 경우가 있음.
+  #   다른 포트를 쓰려면 PowerShell에서 $env:AIRFLOW_PORT=18081 후 실행. 막힌 범위 확인: netsh interface ipv4 show excludedportrange protocol=tcp
+  # 로그인: 사용자 admin, 비밀번호는  docker compose exec airflow cat /opt/airflow/standalone_admin_password.txt
+  airflow:
+    profiles: ["pipeline"]
+    build:
+      context: .
+      dockerfile: ml/pipeline/Dockerfile
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-18080}:8080"
+    environment:
+      GOROSTEEL_BACKEND_URL: http://backend:8000   # 배포 후 /api/health의 modelVersion 확인
+    volumes:
+      - ./ml:/workspace/ml          # DAG·실험 코드·특징 캐시, 배포 대상 ml/models (백엔드가 읽는 같은 폴더)
+      - ./data:/workspace/data:ro   # UCI 원본(data/raw)과 처리 CSV
+      - airflow_home:/opt/airflow   # Airflow 메타 DB(SQLite)·로그
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  sqlite_data:
+  airflow_home:

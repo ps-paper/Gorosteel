@@ -1,0 +1,1007 @@
+{
+  "handoff": "D16 · 12/9 모델 인계 (분류 4 + 회귀 4)",
+  "createdAt": "2026-12-08T02:00:34",
+  "gitCommit": null,
+  "trainingData": {
+    "source": "UCI hydraulic 2,205 사이클 전체 (raw/profile.txt + 센서 원본)",
+    "features": "D8 v2 415개 (ml/experiments/soa/features.py)",
+    "profileSha256": "867987ca884b2f0fd607ad3918329eba887d095af2befa21122cea518eaa584a",
+    "backendCsv": "data/processed/hyd_cycles_v2.csv (특징 열이 inputColumns와 같은 이름·순서)"
+  },
+  "inputColumns": [
+    "PS1_mean",
+    "PS1_std",
+    "PS1_min",
+    "PS1_max",
+    "PS2_mean",
+    "PS2_std",
+    "PS2_max",
+    "PS3_mean",
+    "PS3_std",
+    "PS3_max",
+    "PS5_mean",
+    "PS5_std",
+    "PS5_min",
+    "PS5_max",
+    "PS6_mean",
+    "PS6_std",
+    "PS6_min",
+    "PS6_max",
+    "EPS1_mean",
+    "EPS1_std",
+    "EPS1_min",
+    "EPS1_max",
+    "FS1_sat_n",
+    "FS1_mean",
+    "FS1_std",
+    "FS1_min",
+    "FS1_max",
+    "FS2_mean",
+    "FS2_std",
+    "FS2_min",
+    "FS2_max",
+    "TS1_mean",
+    "TS1_std",
+    "TS1_min",
+    "TS1_max",
+    "TS2_mean",
+    "TS2_std",
+    "TS2_min",
+    "TS2_max",
+    "TS3_mean",
+    "TS3_std",
+    "TS3_min",
+    "TS3_max",
+    "TS4_mean",
+    "TS4_std",
+    "TS4_min",
+    "TS4_max",
+    "VS1_mean",
+    "VS1_std",
+    "VS1_min",
+    "VS1_max",
+    "CE_mean",
+    "CE_std",
+    "CE_min",
+    "CE_max",
+    "CP_mean",
+    "CP_std",
+    "CP_min",
+    "CP_max",
+    "SE_mean",
+    "SE_std",
+    "SE_min",
+    "SE_max",
+    "PS1_s0_mean",
+    "PS1_s0_std",
+    "PS1_s1_mean",
+    "PS1_s1_std",
+    "PS1_s2_mean",
+    "PS1_s2_std",
+    "PS1_s3_mean",
+    "PS1_s3_std",
+    "PS1_s4_mean",
+    "PS1_s4_std",
+    "PS1_s5_mean",
+    "PS1_s5_std",
+    "PS1_s6_mean",
+    "PS1_s6_std",
+    "PS1_s7_mean",
+    "PS1_s7_std",
+    "PS1_s8_mean",
+    "PS1_s8_std",
+    "PS1_s9_mean",
+    "PS1_s9_std",
+    "PS1_s10_mean",
+    "PS1_s10_std",
+    "PS1_s11_mean",
+    "PS1_s11_std",
+    "PS1_fft0",
+    "PS1_fft1",
+    "PS1_fft2",
+    "PS1_fft3",
+    "PS1_fft4",
+    "PS1_fft5",
+    "PS1_fft6",
+    "PS1_fft7",
+    "PS2_s0_mean",
+    "PS2_s0_std",
+    "PS2_s1_mean",
+    "PS2_s1_std",
+    "PS2_s2_mean",
+    "PS2_s2_std",
+    "PS2_s3_mean",
+    "PS2_s3_std",
+    "PS2_s4_mean",
+    "PS2_s4_std",
+    "PS2_s5_mean",
+    "PS2_s5_std",
+    "PS2_s6_mean",
+    "PS2_s6_std",
+    "PS2_s7_mean",
+    "PS2_s7_std",
+    "PS2_s8_mean",
+    "PS2_s8_std",
+    "PS2_s9_mean",
+    "PS2_s9_std",
+    "PS2_s10_mean",
+    "PS2_s10_std",
+    "PS2_s11_mean",
+    "PS2_s11_std",
+    "PS2_fft0",
+    "PS2_fft1",
+    "PS2_fft2",
+    "PS2_fft3",
+    "PS2_fft4",
+    "PS2_fft5",
+    "PS2_fft6",
+    "PS2_fft7",
+    "PS3_s0_mean",
+    "PS3_s0_std",
+    "PS3_s1_mean",
+    "PS3_s1_std",
+    "PS3_s2_mean",
+    "PS3_s2_std",
+    "PS3_s3_mean",
+    "PS3_s3_std",
+    "PS3_s4_mean",
+    "PS3_s4_std",
+    "PS3_s5_mean",
+    "PS3_s5_std",
+    "PS3_s6_mean",
+    "PS3_s6_std",
+    "PS3_s7_mean",
+    "PS3_s7_std",
+    "PS3_s8_mean",
+    "PS3_s8_std",
+    "PS3_s9_mean",
+    "PS3_s9_std",
+    "PS3_s10_mean",
+    "PS3_s10_std",
+    "PS3_s11_mean",
+    "PS3_s11_std",
+    "PS3_fft0",
+    "PS3_fft1",
+    "PS3_fft2",
+    "PS3_fft3",
+    "PS3_fft4",
+    "PS3_fft5",
+    "PS3_fft6",
+    "PS3_fft7",
+    "PS5_s0_mean",
+    "PS5_s0_std",
+    "PS5_s1_mean",
+    "PS5_s1_std",
+    "PS5_s2_mean",
+    "PS5_s2_std",
+    "PS5_s3_mean",
+    "PS5_s3_std",
+    "PS5_s4_mean",
+    "PS5_s4_std",
+    "PS5_s5_mean",
+    "PS5_s5_std",
+    "PS5_s6_mean",
+    "PS5_s6_std",
+    "PS5_s7_mean",
+    "PS5_s7_std",
+    "PS5_s8_mean",
+    "PS5_s8_std",
+    "PS5_s9_mean",
+    "PS5_s9_std",
+    "PS5_s10_mean",
+    "PS5_s10_std",
+    "PS5_s11_mean",
+    "PS5_s11_std",
+    "PS5_fft0",
+    "PS5_fft1",
+    "PS5_fft2",
+    "PS5_fft3",
+    "PS5_fft4",
+    "PS5_fft5",
+    "PS5_fft6",
+    "PS5_fft7",
+    "PS6_s0_mean",
+    "PS6_s0_std",
+    "PS6_s1_mean",
+    "PS6_s1_std",
+    "PS6_s2_mean",
+    "PS6_s2_std",
+    "PS6_s3_mean",
+    "PS6_s3_std",
+    "PS6_s4_mean",
+    "PS6_s4_std",
+    "PS6_s5_mean",
+    "PS6_s5_std",
+    "PS6_s6_mean",
+    "PS6_s6_std",
+    "PS6_s7_mean",
+    "PS6_s7_std",
+    "PS6_s8_mean",
+    "PS6_s8_std",
+    "PS6_s9_mean",
+    "PS6_s9_std",
+    "PS6_s10_mean",
+    "PS6_s10_std",
+    "PS6_s11_mean",
+    "PS6_s11_std",
+    "PS6_fft0",
+    "PS6_fft1",
+    "PS6_fft2",
+    "PS6_fft3",
+    "PS6_fft4",
+    "PS6_fft5",
+    "PS6_fft6",
+    "PS6_fft7",
+    "EPS1_s0_mean",
+    "EPS1_s0_std",
+    "EPS1_s1_mean",
+    "EPS1_s1_std",
+    "EPS1_s2_mean",
+    "EPS1_s2_std",
+    "EPS1_s3_mean",
+    "EPS1_s3_std",
+    "EPS1_s4_mean",
+    "EPS1_s4_std",
+    "EPS1_s5_mean",
+    "EPS1_s5_std",
+    "EPS1_s6_mean",
+    "EPS1_s6_std",
+    "EPS1_s7_mean",
+    "EPS1_s7_std",
+    "EPS1_s8_mean",
+    "EPS1_s8_std",
+    "EPS1_s9_mean",
+    "EPS1_s9_std",
+    "EPS1_s10_mean",
+    "EPS1_s10_std",
+    "EPS1_s11_mean",
+    "EPS1_s11_std",
+    "EPS1_fft0",
+    "EPS1_fft1",
+    "EPS1_fft2",
+    "EPS1_fft3",
+    "EPS1_fft4",
+    "EPS1_fft5",
+    "EPS1_fft6",
+    "EPS1_fft7",
+    "FS1_s0_mean",
+    "FS1_s0_std",
+    "FS1_s1_mean",
+    "FS1_s1_std",
+    "FS1_s2_mean",
+    "FS1_s2_std",
+    "FS1_s3_mean",
+    "FS1_s3_std",
+    "FS1_s4_mean",
+    "FS1_s4_std",
+    "FS1_s5_mean",
+    "FS1_s5_std",
+    "FS1_s6_mean",
+    "FS1_s6_std",
+    "FS1_s7_mean",
+    "FS1_s7_std",
+    "FS1_s8_mean",
+    "FS1_s8_std",
+    "FS1_s9_mean",
+    "FS1_s9_std",
+    "FS1_s10_mean",
+    "FS1_s10_std",
+    "FS1_s11_mean",
+    "FS1_s11_std",
+    "FS1_fft0",
+    "FS1_fft1",
+    "FS1_fft2",
+    "FS1_fft3",
+    "FS1_fft4",
+    "FS1_fft5",
+    "FS1_fft6",
+    "FS1_fft7",
+    "FS2_s0_mean",
+    "FS2_s0_std",
+    "FS2_s1_mean",
+    "FS2_s1_std",
+    "FS2_s2_mean",
+    "FS2_s2_std",
+    "FS2_s3_mean",
+    "FS2_s3_std",
+    "FS2_s4_mean",
+    "FS2_s4_std",
+    "FS2_s5_mean",
+    "FS2_s5_std",
+    "FS2_s6_mean",
+    "FS2_s6_std",
+    "FS2_s7_mean",
+    "FS2_s7_std",
+    "FS2_s8_mean",
+    "FS2_s8_std",
+    "FS2_s9_mean",
+    "FS2_s9_std",
+    "FS2_s10_mean",
+    "FS2_s10_std",
+    "FS2_s11_mean",
+    "FS2_s11_std",
+    "FS2_fft0",
+    "FS2_fft1",
+    "FS2_fft2",
+    "FS2_fft3",
+    "FS2_fft4",
+    "FS2_fft5",
+    "FS2_fft6",
+    "FS2_fft7",
+    "TS1_s0_mean",
+    "TS1_s1_mean",
+    "TS1_s2_mean",
+    "TS1_s3_mean",
+    "TS1_s4_mean",
+    "TS1_s5_mean",
+    "TS1_s6_mean",
+    "TS1_s7_mean",
+    "TS1_s8_mean",
+    "TS1_s9_mean",
+    "TS1_s10_mean",
+    "TS1_s11_mean",
+    "TS2_s0_mean",
+    "TS2_s1_mean",
+    "TS2_s2_mean",
+    "TS2_s3_mean",
+    "TS2_s4_mean",
+    "TS2_s5_mean",
+    "TS2_s6_mean",
+    "TS2_s7_mean",
+    "TS2_s8_mean",
+    "TS2_s9_mean",
+    "TS2_s10_mean",
+    "TS2_s11_mean",
+    "TS3_s0_mean",
+    "TS3_s1_mean",
+    "TS3_s2_mean",
+    "TS3_s3_mean",
+    "TS3_s4_mean",
+    "TS3_s5_mean",
+    "TS3_s6_mean",
+    "TS3_s7_mean",
+    "TS3_s8_mean",
+    "TS3_s9_mean",
+    "TS3_s10_mean",
+    "TS3_s11_mean",
+    "TS4_s0_mean",
+    "TS4_s1_mean",
+    "TS4_s2_mean",
+    "TS4_s3_mean",
+    "TS4_s4_mean",
+    "TS4_s5_mean",
+    "TS4_s6_mean",
+    "TS4_s7_mean",
+    "TS4_s8_mean",
+    "TS4_s9_mean",
+    "TS4_s10_mean",
+    "TS4_s11_mean",
+    "VS1_s0_mean",
+    "VS1_s1_mean",
+    "VS1_s2_mean",
+    "VS1_s3_mean",
+    "VS1_s4_mean",
+    "VS1_s5_mean",
+    "VS1_s6_mean",
+    "VS1_s7_mean",
+    "VS1_s8_mean",
+    "VS1_s9_mean",
+    "VS1_s10_mean",
+    "VS1_s11_mean",
+    "CE_s0_mean",
+    "CE_s1_mean",
+    "CE_s2_mean",
+    "CE_s3_mean",
+    "CE_s4_mean",
+    "CE_s5_mean",
+    "CE_s6_mean",
+    "CE_s7_mean",
+    "CE_s8_mean",
+    "CE_s9_mean",
+    "CE_s10_mean",
+    "CE_s11_mean",
+    "CP_s0_mean",
+    "CP_s1_mean",
+    "CP_s2_mean",
+    "CP_s3_mean",
+    "CP_s4_mean",
+    "CP_s5_mean",
+    "CP_s6_mean",
+    "CP_s7_mean",
+    "CP_s8_mean",
+    "CP_s9_mean",
+    "CP_s10_mean",
+    "CP_s11_mean",
+    "SE_s0_mean",
+    "SE_s1_mean",
+    "SE_s2_mean",
+    "SE_s3_mean",
+    "SE_s4_mean",
+    "SE_s5_mean",
+    "SE_s6_mean",
+    "SE_s7_mean",
+    "SE_s8_mean",
+    "SE_s9_mean",
+    "SE_s10_mean",
+    "SE_s11_mean"
+  ],
+  "components": {
+    "cooler": {
+      "classifier": {
+        "file": "cooler_classifier.joblib",
+        "model": "StandardScaler + LDA",
+        "output": "UCI 원래 라벨값",
+        "labels": {
+          "100": "normal",
+          "20": "caution",
+          "3": "risk"
+        }
+      },
+      "health": {
+        "file": "cooler_health.joblib",
+        "model": "StandardScaler + Ridge(alpha=1.0)",
+        "output": "건강 지수 (1 = 정상, 0 = 고장 직전). 화면은 0~1로 자름"
+      }
+    },
+    "valve": {
+      "classifier": {
+        "file": "valve_classifier.joblib",
+        "model": "StandardScaler + LDA",
+        "output": "UCI 원래 라벨값",
+        "labels": {
+          "100": "normal",
+          "90": "observe",
+          "80": "caution",
+          "73": "risk"
+        }
+      },
+      "health": {
+        "file": "valve_health.joblib",
+        "model": "RandomForestRegressor(n_estimators=300, random_state=0)",
+        "output": "건강 지수 (1 = 정상, 0 = 고장 직전). 화면은 0~1로 자름"
+      }
+    },
+    "pump": {
+      "classifier": {
+        "file": "pump_classifier.joblib",
+        "model": "StandardScaler + LDA",
+        "output": "UCI 원래 라벨값",
+        "labels": {
+          "0": "normal",
+          "1": "caution",
+          "2": "risk"
+        }
+      },
+      "health": {
+        "file": "pump_health.joblib",
+        "model": "RandomForestRegressor(n_estimators=300, random_state=0)",
+        "output": "건강 지수 (1 = 정상, 0 = 고장 직전). 화면은 0~1로 자름"
+      }
+    },
+    "accumulator": {
+      "classifier": {
+        "file": "accumulator_classifier.joblib",
+        "model": "StandardScaler + LDA",
+        "output": "UCI 원래 라벨값",
+        "labels": {
+          "130": "normal",
+          "115": "observe",
+          "100": "caution",
+          "90": "risk"
+        }
+      },
+      "health": {
+        "file": "accumulator_health.joblib",
+        "model": "StandardScaler + Ridge(alpha=1.0)",
+        "output": "건강 지수 (1 = 정상, 0 = 고장 직전). 화면은 0~1로 자름"
+      },
+      "lowConfidence": true,
+      "note": "목표 F1 0.85 미달. 냉각기 위험(3%) 예측 시 판정 보류 (D12)"
+    }
+  },
+  "evaluation": {
+    "official": "시간 순서 블록 5-fold, 학습에서 뺀 블록 예측 (화면 결과 파일과 같은 값)",
+    "modelVersion": "lda-hi-v2-block5-rul-v2",
+    "blockCvF1": {
+      "cooler": 0.9813,
+      "valve": 1.0,
+      "pump": 0.9954,
+      "accumulator": 0.7422
+    },
+    "trainingFit": {
+      "cooler": {
+        "trainMacroF1": 1.0,
+        "trainHealthMae": 0.0065
+      },
+      "valve": {
+        "trainMacroF1": 1.0,
+        "trainHealthMae": 0.0
+      },
+      "pump": {
+        "trainMacroF1": 1.0,
+        "trainHealthMae": 0.0014
+      },
+      "accumulator": {
+        "trainMacroF1": 1.0,
+        "trainHealthMae": 0.0297
+      }
+    },
+    "trainingFitNote": "학습에 쓴 데이터로 잰 값이라 성능 근거로 쓰지 않음 (불러오기 확인용)"
+  },
+  "libraries": {
+    "python": "3.10.22",
+    "scikit-learn": "1.7.2",
+    "numpy": "2.2.6",
+    "pandas": "2.3.3",
+    "joblib": "1.6.0"
+  },
+  "files": {
+    "accumulator_classifier.joblib": {
+      "sha256": "9560ab55df1e07fac29f7b920c7a7a78afbffb8634fb659bebff5897c261a748",
+      "bytes": 49205
+    },
+    "accumulator_health.joblib": {
+      "sha256": "54354acf8a24ac9125c4f543c4bd66489194476fa46cf63d4bdbf12b5c8a019d",
+      "bytes": 15309
+    },
+    "cooler_classifier.joblib": {
+      "sha256": "5124fd73fd99054684d01637149f1b7a574f7963662ae3d1b070fc5d01957155",
+      "bytes": 39362
+    },
+    "cooler_health.joblib": {
+      "sha256": "53930803d72bfb01c5c01db1401398fb924e975bdfbf91af940418c1d6d37163",
+      "bytes": 15313
+    },
+    "pump_classifier.joblib": {
+      "sha256": "95d83068c0fd64ace0f53b67d519d39a932608ff16958993483dd48c5dc5aae1",
+      "bytes": 39661
+    },
+    "pump_health.joblib": {
+      "sha256": "d0b8eeadd4291c64a8aadd837ef6170871af9f2cc083e3e83504ea588a40eaba",
+      "bytes": 79253
+    },
+    "valve_classifier.joblib": {
+      "sha256": "886e2feb76e80ec3550347ad76c8ec63bf3d87402997982ddb09f00a883d584a",
+      "bytes": 49259
+    },
+    "valve_health.joblib": {
+      "sha256": "31377207cedfd8ff1b158d13f254e32ef8a723b4071f761a448f5604851ad464",
+      "bytes": 316553
+    }
+  },
+  "referencePredictions": [
+    {
+      "sourceCycle": 1,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.08629
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 130,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.98369
+      }
+    },
+    {
+      "sourceCycle": 100,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.00059
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 130,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.005244
+      }
+    },
+    {
+      "sourceCycle": 221,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.009621
+      },
+      "valve": {
+        "label": 73,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.0
+      },
+      "pump": {
+        "label": 2,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.0
+      },
+      "accumulator": {
+        "label": 130,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.975375
+      }
+    },
+    {
+      "sourceCycle": 441,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.005602
+      },
+      "valve": {
+        "label": 80,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.259259
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 115,
+        "grade": "observe",
+        "maxProbability": 1.0,
+        "health": 0.72532
+      }
+    },
+    {
+      "sourceCycle": 442,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.013791
+      },
+      "valve": {
+        "label": 80,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.259259
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 115,
+        "grade": "observe",
+        "maxProbability": 1.0,
+        "health": 0.70579
+      }
+    },
+    {
+      "sourceCycle": 600,
+      "cooler": {
+        "label": 3,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.020949
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 90,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.051926
+      }
+    },
+    {
+      "sourceCycle": 882,
+      "cooler": {
+        "label": 20,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.182
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 90,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.034738
+      }
+    },
+    {
+      "sourceCycle": 883,
+      "cooler": {
+        "label": 20,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.17596
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 90,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.000228
+      }
+    },
+    {
+      "sourceCycle": 1100,
+      "cooler": {
+        "label": 20,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.169139
+      },
+      "valve": {
+        "label": 90,
+        "grade": "observe",
+        "maxProbability": 1.0,
+        "health": 0.62963
+      },
+      "pump": {
+        "label": 2,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.0
+      },
+      "accumulator": {
+        "label": 115,
+        "grade": "observe",
+        "maxProbability": 1.0,
+        "health": 0.644057
+      }
+    },
+    {
+      "sourceCycle": 1323,
+      "cooler": {
+        "label": 20,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.161961
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 100,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.284663
+      }
+    },
+    {
+      "sourceCycle": 1324,
+      "cooler": {
+        "label": 20,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.17069
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 100,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.286755
+      }
+    },
+    {
+      "sourceCycle": 1500,
+      "cooler": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.002412
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 90,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": -0.033639
+      }
+    },
+    {
+      "sourceCycle": 1764,
+      "cooler": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.994804
+      },
+      "valve": {
+        "label": 73,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 130,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.956624
+      }
+    },
+    {
+      "sourceCycle": 1765,
+      "cooler": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.016792
+      },
+      "valve": {
+        "label": 73,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 130,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.89746
+      }
+    },
+    {
+      "sourceCycle": 2000,
+      "cooler": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 0.992437
+      },
+      "valve": {
+        "label": 80,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.259259
+      },
+      "pump": {
+        "label": 1,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.5
+      },
+      "accumulator": {
+        "label": 100,
+        "grade": "caution",
+        "maxProbability": 1.0,
+        "health": 0.313277
+      }
+    },
+    {
+      "sourceCycle": 2205,
+      "cooler": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.002785
+      },
+      "valve": {
+        "label": 100,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "pump": {
+        "label": 0,
+        "grade": "normal",
+        "maxProbability": 1.0,
+        "health": 1.0
+      },
+      "accumulator": {
+        "label": 90,
+        "grade": "risk",
+        "maxProbability": 1.0,
+        "health": 0.083364
+      }
+    }
+  ],
+  "timeAssumption": "1 Cycle = 가상 1일 (D13)"
+}

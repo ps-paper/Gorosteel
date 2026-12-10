@@ -1,0 +1,7 @@
+# backend/Dockerfile 전용. 저장소 루트 컨텍스트에서 백엔드 코드만 보냅니다.
+**
+!backend/requirements.txt
+!backend/app/
+!backend/app/**
+**/__pycache__/
+**/*.pyc

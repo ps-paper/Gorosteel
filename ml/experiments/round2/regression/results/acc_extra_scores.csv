@@ -1,0 +1,14 @@
+features,model,R2,MAE,n_features
+all,Ridge_1,0.68573,0.1527,413
+all,Ridge_10,0.69927,0.14992,413
+all,PLS_4,0.41843,0.25124,413
+all,PLS_12,0.55924,0.18984,413
+all,PCR_20,0.1881,0.31076,413
+hydraulic_electrical,Ridge_1,0.49889,0.18277,267
+hydraulic_electrical,Ridge_10,0.47123,0.1915,267
+pressure_only,Ridge_1,0.55773,0.18585,143
+pressure_only,Ridge_10,0.50772,0.19448,143
+pressure_flow,Ridge_1,0.40718,0.19397,215
+pressure_flow,Ridge_10,0.42826,0.19765,215
+dynamic_all,Ridge_1,0.59608,0.16867,176
+dynamic_all,Ridge_10,0.61525,0.165,176

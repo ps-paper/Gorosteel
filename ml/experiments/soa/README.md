@@ -56,3 +56,18 @@
 - 이 코드는 실험용이라 결과를 화면 출력과 CSV·JSON으로만 남깁니다. 팀 산출물은 노트북으로 옮겨 정리합니다 (`ml/notebooks/02_features.ipynb`, `03_model_baseline.ipynb` 예정).
 - 특징 v2는 아직 `data/processed/hyd_cycles.csv`(v1)에 반영되지 않았습니다. WBS 4.1.1에서 반영합니다.
 - 성능 수치는 블록 5겹 값을 씁니다 (결정 D3). 01번의 무작위 5겹 결과는 부풀려진 정도를 보여 주는 참고용입니다.
+
+## 축압기 공통 특징과 판정 재현 (D8 415개)
+
+루트 README의 UCI 원본을 `data/raw/`에 준비하고 `ml/requirements.txt`를 설치한 뒤 저장소 루트에서 실행합니다.
+
+```bash
+python ml/experiments/soa/accumulator_study.py --mode features
+python ml/experiments/soa/accumulator_study.py --mode threshold
+python ml/experiments/soa/accumulator_trajectory_baseline.py
+```
+
+- 분류와 회귀는 `accumulator_features.candidate_frames(X2)`를 공통 사용합니다. `X2`는 `features.load()`의 415열 DataFrame이고 인덱스는 원본 사이클 번호입니다. 반환 키는 `v2`, `rates`, `relative`, `rates_relative`입니다. 기존 온도 특징은 모두 포함합니다.
+- 판정선은 외부 5개 순서 블록별 학습 부분의 내부 4개 블록에서 선택합니다. 결과는 `outputs/accumulator_threshold/`에 저장됩니다. `summary.json`의 목표는 4등급 macro F1 0.85입니다. `threshold_sensitivity.csv`의 고정 판정선별 외부 결과는 민감도 분석 값입니다. 비용은 오경보 1에 대한 상대 비용입니다.
+- 실제 정비 기록이 있으면 `--service-windows`에 `cycle,maintenance_id` CSV를 주어 확인된 안정·정상 구간과의 차이를 후보로 추가할 수 있습니다.
+- 궤적 기준선 확인 스크립트는 RUL이 사용한 세 궤적에서 시작 50사이클을 관측한 뒤 이후 행만 점수화합니다. 동일한 행과 분할로 원본 특징과 중심화 특징을 비교하고, 스케일러는 학습 궤적에서만 적합합니다. 궤적 경계가 회고적으로 정해져 있으므로 이 결과는 공식 5겹 분류 판정과 별도로 봅니다. 현재 데이터에서 정비 이벤트 자체는 확인되지 않았습니다.

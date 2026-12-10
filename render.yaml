@@ -1,0 +1,16 @@
+# Render 배포 설정: 외부(교수님) 확인용 고정 주소. 화면 + API를 컨테이너 하나로 (deploy/Dockerfile).
+# 처음 한 번: Render 대시보드 → New → Blueprint → GitHub 저장소 ps-paper/Gorosteel 선택 → Apply.
+# 이후 develop에 병합할 때마다 자동으로 다시 배포된다.
+# 무료 플랜: 15분 동안 접속이 없으면 잠들고, 다음 첫 접속은 깨어나는 데 1분 안팎 걸린다.
+#            디스크가 없어 정비 기록(SQLite)은 재시작·재배포 때 초기화된다.
+services:
+  - type: web
+    name: gorosteel
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: develop
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeploy: true
