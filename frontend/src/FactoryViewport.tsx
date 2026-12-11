@@ -1951,16 +1951,12 @@ export function FactoryViewport({
     // 사용자가 직접 할 때와 같은 순서로 간다(카메라 이동 약 1.3초씩):
     // ① 구성품 외부 줌인 → ② 투명 내부 보기(상세 모델을 현장 설비 안에 배치) → ③ 열화 부위 선택.
     // 중간 단계를 건너뛰면 상세 모델이 배치되기 전 좌표로 카메라를 옮겨 엉뚱한 곳(탱크 덮개)을 확대한다.
+    // 사용자 요청: 외부 줌인·부품 선택 단계 없이 투명 내부 구조 보기로 바로 줌인한다(열화 부위는 목록에서 강조).
+    void target;
     onPartSelect(id);
     setInternalPart(0);
     setSubpartFocused(false);
-    setStep("component");
-    const inside = window.setTimeout(() => setStep("subpart"), 1400);
-    const part = window.setTimeout(() => {
-      setInternalPart(target);
-      setSubpartFocused(true);
-    }, 2800);
-    return () => { window.clearTimeout(inside); window.clearTimeout(part); };
+    setStep("subpart");
     // 요청(nonce)이 바뀔 때만 실행한다. 다른 값은 요청 시점의 최신값을 쓰면 충분하다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusRequest?.nonce]);
@@ -2067,12 +2063,7 @@ export function FactoryViewport({
           </div>
           <dl className="factory-evidence-list">
             <div>
-              <dt>
-                <TermHelp term="실험 라벨">
-                  UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은
-                  아닙니다.
-                </TermHelp>
-              </dt>
+              <dt title="UCI 시험 중 기록된 구성품 상태입니다. 물리적 마모 위치를 측정한 값은 아닙니다.">실험 라벨</dt>
               <dd>{focusedPart.description}</dd>
             </div>
             <div>
@@ -2115,17 +2106,9 @@ export function FactoryViewport({
               ? "상단 파란 링과 측면 포트는 형상을 표현한 것으로, 포트별 유로 역할은 가정하지 않았습니다."
               : activeDetail.desc}</span>
             {activeDetailPrice && <span>가상 조사 단가 {formatKrw(activeDetailPrice.amount)} · {activeDetailPrice.basis}</span>}
-            <span
-              className={
-                degradedTargets?.partIndices.includes(internalPart)
-                  ? `part-condition ${focusedPart.severity}`
-                  : "part-condition neutral"
-              }
-            >
-              {degradedTargets?.partIndices.includes(internalPart)
-                ? "교육용 열화 표현"
-                : "구조 설명"}
-            </span>
+            {/* 열화 부위일 때만 배지를 단다. 일반 부품의 "구조 설명" 배지는 지움(사용자 요청). */}
+            {degradedTargets?.partIndices.includes(internalPart) &&
+              <span className={`part-condition ${focusedPart.severity}`}>교육용 열화 표현</span>}
           </div>}
           <p className="factory-list-label">내부 부품 선택</p>
           <ul className="factory-part-list">
@@ -2167,14 +2150,6 @@ export function FactoryViewport({
               <dd>{focusedPart.action}</dd>
             </div>
           </dl>
-          <details className="factory-education-note">
-            <summary>상태 해석 안내</summary>
-            <p>
-              {focusedPart.description} {focusedPart.id === "valve"
-                ? "3D 동작은 가상 현장점검에서 확인한 근거를 표현합니다."
-                : "이 설명은 실험 라벨을 바탕으로 한 교육용 안내입니다."}
-            </p>
-          </details>
           {!embedded && <button className="factory-secondary-action" onClick={() => { setSubpartFocused(false); setStep("component"); }}>
             외형 보기
           </button>}
@@ -2395,12 +2370,6 @@ export function FactoryViewport({
         {showInspector && (
           <div className="embedded-component-details">
             {inspector}
-            {pumpAnalysis && (
-              <details className="factory-education-note">
-                <summary>내부 누설 열화 분석</summary>
-                {pumpAnalysis}
-              </details>
-            )}
           </div>
         )}
       </section>
