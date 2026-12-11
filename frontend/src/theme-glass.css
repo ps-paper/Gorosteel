@@ -192,6 +192,8 @@ thead th { color: var(--muted); background: rgb(255 255 255 / 4%); }
 
 /* ── 대시보드: 3D 전체 배경 + 오버레이 ─────────────────── */
 .dashboard:has(.dashboard-immersive) { background: transparent; }
+/* 12/11 회귀: rig.css의 밝은 배경(#f5f7fb)이 남아 /rig(HYD-01 전체 3D) 제목·안내 글자가 흰 바탕에 묻히던 문제 → 다크 테마 배경으로 통일 */
+.dashboard-rig { background: transparent; }
 .dashboard:has(.dashboard-immersive) .workspace {
   position: relative;
   z-index: 1;
