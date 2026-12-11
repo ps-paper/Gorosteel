@@ -14,7 +14,8 @@ COPY backend/app ./app
 RUN mkdir -p /workspace/backend/data /workspace/data/processed /workspace/ml/models
 
 EXPOSE 8000
-HEALTHCHECK --interval=10s --timeout=3s --start-period=20s --retries=5 \
+# 12/10 안정화: 시작 직후 결과 파일(수십 MB)을 읽는 동안 상태 점검이 늦을 수 있어 start-period 20s → 60s (배포판 deploy/Dockerfile과 같게)
+HEALTHCHECK --interval=10s --timeout=3s --start-period=60s --retries=5 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=2).status == 200 else 1)"
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
