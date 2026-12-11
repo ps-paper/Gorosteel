@@ -202,7 +202,7 @@ export function DashboardOverview({
     window.clearTimeout(panelTimer.current);
     setInteracting(true);
     // 줌인(외부 1.4초 → 투명 내부 1.4초 → 부위 확대 약 1.3초)이 끝난 뒤 별도 조작이 없으면 2초 후 다시 보인다.
-    panelTimer.current = window.setTimeout(() => setInteracting(false), 1400 + 1400 + 1300 + 2000);
+    panelTimer.current = window.setTimeout(() => setInteracting(false), 1400 + 2000);
   }
   useEffect(() => {
     const node = backdrop.current;
@@ -250,7 +250,13 @@ export function DashboardOverview({
       const sensors = node.querySelector<HTMLElement>(".dashboard-sensor-overlay");
       const bottom = sensors ? sensors.getBoundingClientRect().top + window.scrollY : top + node.offsetHeight;
       document.documentElement.style.setProperty("--hero-top", `${Math.round(top)}px`);
-      document.documentElement.style.setProperty("--hero-bottom", `${Math.round(bottom)}px`);    };
+      document.documentElement.style.setProperty("--hero-bottom", `${Math.round(bottom)}px`);
+      // 3D 상세(내부 부품) 패널은 재생 버튼 묶음 바로 아래에서 시작한다(사용자 요청).
+      const controls = node.parentElement?.querySelector<HTMLElement>(".dashboard-playback .v3-controls") ??
+        node.parentElement?.querySelector<HTMLElement>(".dashboard-playback");
+      const controlsBottom = controls ? controls.getBoundingClientRect().bottom + window.scrollY : top;
+      document.documentElement.style.setProperty("--details-top", `${Math.round(Math.min(top, controlsBottom + 10))}px`);
+    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -329,7 +335,8 @@ export function DashboardOverview({
                       </span>
                       <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
                     </button>
-                    {!showingHistory && !normalFeed && (
+                    {/* "상세"는 3D 열화 부위 줌인만 하므로 운전이 없거나 이력을 볼 때도 항상 보인다(사용자 요청). */}
+                    {(
                       <button
                         type="button"
                         className="ops-component-detail-trigger"
