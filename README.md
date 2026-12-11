@@ -63,6 +63,8 @@ Gorosteel/
 
 처음 한 번은 각 폴더의 패키지를 설치합니다. 가상환경(`python -m venv .venv`)을 쓰는 것을 권장합니다.
 
+화면 이미지 일부(3D 바닥 질감·아바타)는 Git LFS로 저장되어 있어, 저장소를 받기 전에 `git lfs install`을 한 번 실행합니다(이미 받았다면 `git lfs pull`). Docker로 한 번에 띄우는 방법과 운영 절차는 `문서/04_설계/고로쇠_시스템운영가이드_v1.1.pdf`를 봅니다.
+
 ```bash
 # 1) 백엔드 (터미널 1)
 cd backend
@@ -133,7 +135,7 @@ python -m ml.pipeline --blocks 5
 
 ## 운영: 로그·응답 시간 (WBS 6.2·5.2, 12/8)
 
-자세한 내용은 `문서/04_설계/고로쇠_시스템운영가이드_v1.0.pdf`.
+자세한 내용은 `문서/04_설계/고로쇠_시스템운영가이드_v1.1.pdf`.
 
 - 백엔드는 모든 `/api` 요청을 한 줄씩 남깁니다(NFR-10): `시각 수준 app.request GET /api/... -> 상태 (처리 ms)`. 4xx는 WARNING, 5xx·예외는 ERROR.
 - 보기: `docker compose logs -f backend` · 오류만: `docker compose logs backend | grep -E "WARNING|ERROR"`
