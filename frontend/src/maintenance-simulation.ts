@@ -60,6 +60,8 @@ export type MaintenanceRun = {
   abnormalSince?: Partial<Record<ComponentId, number>>;
   // Spare parts used and ordered by regular inspections (manual ones live in inspectionReports), and waits for parts.
   regularPartUses?: PartUse[]; regularOrders?: PartOrder[]; partWaits?: PartWait[];
+  // 정비 대기 묶음을 마지막 입고 사이클까지 빠른 진행 중(maintenance-batch.ts). stoppedAt: 새 즉시점검 알림으로 멈춘 사이클.
+  batchRepair?: { target: number; capped: boolean; at: number; stoppedAt?: number; from: number };
 };
 export type ModelLookup = (source: number) => ModelFrame | undefined;
 const noModel: ModelLookup = () => undefined;
@@ -294,6 +296,19 @@ export function requiredParts(part: ComponentId, level: AlertLevel): PartRequire
     .find(rule => rule.component === part && rule.severity === level)?.candidates ?? [];
 }
 
+/** 현장 점검에서 '이상'으로 확인된 부품만(사용자 결정): 대체 부품이 이상이면 대체 부품, 아니면 이상인 기본 부품.
+ * '정상'·'확인 불가' 항목의 부품은 쓰지도 발주하지도 않는다. 리포트가 없으면 규칙 부품 전체. */
+export function abnormalParts(run: MaintenanceRun, alert: Pick<MaintenanceAlert, "id" | "part" | "level">): PartRequirement[] {
+  const rule = (spareParts.rules as { component: string; severity: string; candidates?: PartRequirement[]; alternatives?: PartRequirement[] }[])
+    .find(entry => entry.component === alert.part && entry.severity === alert.level);
+  const candidates = (rule?.candidates ?? []).map(({ partId, qty }) => ({ partId, qty }));
+  const report = run.inspectionReports?.find(item => item.alertId === alert.id);
+  if (!report) return candidates;
+  const abnormal = (id: string) => report.draft.checks?.[id]?.result === "abnormal";
+  const alternatives = (rule?.alternatives ?? []).filter(item => abnormal(item.partId)).map(({ partId, qty }) => ({ partId, qty }));
+  return alternatives.length ? alternatives : candidates.filter(item => abnormal(item.partId));
+}
+
 /** One spare part's stock in a run: scenario stock - parts used (manual reports and regular inspections)
  * + arrived orders. Pending orders are returned as inbound. */
 export function partStock(run: MaintenanceRun, partId: string, scenario: StockScenario = run.inspectionStockScenario ?? defaultStockScenario,
@@ -367,7 +382,11 @@ function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: 
       else if (physical !== "normal" || flagged || (diagnosis !== undefined && diagnosis !== "normal")) restored.push(item.id);
       continue;
     }
-    const needs = requiredParts(item.id, physical).map(need => ({ need, stock: partStock(run, need.partId, undefined, cycle) }));
+    // 알림이 있는 설비는 리포트 현장 점검의 이상 부품만 쓴다(알림 없는 설비는 실제 상태 규칙).
+    const open = run.alerts.find(alert => alert.part === item.id && alert.resolvedAt === undefined);
+    const rule = open ? abnormalParts(run, { ...open, level: severityRank[physical] > severityRank[open.level] ? physical : open.level })
+      : requiredParts(item.id, physical);
+    const needs = rule.map(need => ({ need, stock: partStock(run, need.partId, undefined, cycle) }));
     const short = needs.filter(({ need, stock }) => stock && stock.usable - (reserved.get(need.partId) ?? 0) < need.qty);
     if (!short.length) {
       restored.push(item.id);

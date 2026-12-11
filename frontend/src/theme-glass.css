@@ -415,3 +415,67 @@ html { background: #0a0f13; }
 .key-sensors-title-row .embedded-stage-legend { border: 0; background: transparent; backdrop-filter: none; padding-inline: 0; }
 /* 3D 도구 막대 테두리를 더 또렷하게 */
 .embedded-stage-actions, .factory-component-view-actions { border-color: rgb(255 255 255 / 34%); }
+
+/* 운전 기록 팝오버: index.css의 흰 배경 패널을 대시보드 글래스 표면에 맞춘다. */
+.execution-history-picker[data-selected="true"],
+.execution-history-picker[aria-expanded="true"] { color: var(--blue-text); background: var(--blue-soft); }
+.execution-history-panel {
+  border-color: var(--glass-border);
+  background: var(--glass-strong);
+  color: var(--ink);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 45%);
+}
+.execution-history-panel > header strong { color: var(--ink); }
+.execution-history-panel > header span,
+.execution-history-record span,
+.execution-history-confirm > span,
+.execution-history-empty { color: var(--muted); }
+.execution-history-current { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.execution-history-current[aria-current="true"],
+.execution-history-list li[data-selected="true"] { background: var(--blue-soft); color: var(--blue-text); }
+.execution-history-record { color: var(--ink); }
+.execution-history-record time { color: var(--secondary); font-variant-numeric: tabular-nums; }
+.execution-history-list li:hover { background: rgb(255 255 255 / 6%); }
+.execution-history-delete { border-color: transparent; background: transparent; color: var(--subtle); }
+.execution-history-delete:hover { background: var(--red-soft); color: var(--red); }
+.execution-history-list { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 22%) transparent; }
+.execution-history-list::-webkit-scrollbar { width: 6px; }
+.execution-history-list::-webkit-scrollbar-track { background: transparent; }
+.execution-history-list::-webkit-scrollbar-thumb { border-radius: 3px; background: rgb(255 255 255 / 22%); }
+.execution-history-confirm { border: 1px solid rgb(255 107 107 / 30%); background: var(--red-soft); color: var(--ink); }
+.execution-history-confirm-actions button { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.execution-history-confirm-actions button:last-child { border-color: var(--red); background: #c2414a; color: #fff; }
+.execution-history-error { color: var(--red); }
+.sim-discard-button:not(:disabled):hover { border-color: rgb(255 107 107 / 45%); background: var(--red-soft); color: var(--red); }
+
+/* 3D 조작 바(내부 보기·배치도·안전 동선·회로·품질): 상태 패널이 보이는 평소에는 완전히 숨기고,
+   3D 화면을 조작해 패널이 사라진 동안(data-interacting, DashboardOverview)에만 보인다.
+   숨김 상태에서도 그 자리에 마우스를 올리거나 키보드로 이동하면 나타나 바로 누를 수 있다. */
+.embedded-stage-actions {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.dashboard-immersive[data-interacting="true"] .embedded-stage-actions,
+.embedded-stage-actions:hover,
+.embedded-stage-actions:has(:focus-visible),
+.embedded-stage-actions:has(select:focus) { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .embedded-stage-actions { transition: none; } }
+
+/* 점검 리포트 표: simulation.css의 밝은 테마 선택 행(#f6f9ff)·기본 배지(#fff7e8)를 글래스 테마 색으로 덮는다. */
+.inspection-table tr[data-selected] :is(th, td) { background: var(--blue-soft); color: var(--ink); }
+.inspection-table tr[data-selected] th { box-shadow: inset 3px 0 0 var(--blue-text); }
+.inspection-flag { background: var(--amber-soft); color: var(--amber); }
+.inspection-flag[data-tone="risk"] { background: var(--red-soft); color: var(--red); }
+.inspection-flag[data-tone="info"] { background: var(--blue-soft); color: var(--blue-text); }
+
+/* 점검 리포트 측정값·현장 확인 표(.field-inspection-*): simulation.css의 밝은 머리 줄·구분선·배지를 글래스 테마 색으로. */
+.field-inspection-table :is(th, td) { border-bottom-color: var(--line-light); }
+.field-inspection-table .field-inspection-group :is(th, td) {
+  border-top-color: var(--line);
+  background: rgb(255 255 255 / 6%);
+  color: var(--secondary);
+}
+.field-inspection-badge { background: rgb(255 255 255 / 8%); color: var(--muted); }
+.field-inspection-badge.normal { background: var(--green-soft); color: var(--green); }
+.field-inspection-badge.abnormal { background: var(--amber-soft); color: var(--amber); }

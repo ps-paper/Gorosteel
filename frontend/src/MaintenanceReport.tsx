@@ -1,5 +1,6 @@
 ﻿﻿import { useEffect, useRef } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
+import { batchTarget, isPendingRepair, openImmediateAlerts, pendingReports, reportArrivalCycle } from "./maintenance-batch";
 import { componentIndicators, formatIndicator, indicators } from "./component-sensors";
 import { detailSpecs, monitoringEvidence } from "./component-detail";
 import { ModelEvidenceCharts } from "./ModelReference";
@@ -17,7 +18,6 @@ import type { StockScenario } from "./spare-parts";
 import type { MaintenanceController } from "./use-maintenance";
 import { rigId } from "./uci-mapping";
 
-const stepLabels = (modelOrigin: boolean) => [modelOrigin ? "AI 진단 근거" : "진단 근거", "현장점검", "정비 조치·비용", "완료·복구 확인"];
 const checkLabels: Record<CheckResult, string> = { normal: "정상", abnormal: "이상", unknown: "미확인" };
 const resultLabels: Record<Repair["result"], string> = {
   confirmed: "정상 복구 확인", abnormal: "복구 표본에서 이상 진단",
@@ -297,14 +297,12 @@ export function InspectionHistory({ run, finishedOnly = false }: { run: Maintena
 export function MaintenanceReport({ run, alert, report, controller, historical = false }: {
   run: MaintenanceRun; alert: MaintenanceAlert; report: InspectionReport; controller: MaintenanceController; historical?: boolean;
 }) {
-  const step = report.draft.step;
   const topic = useRef<HTMLHeadingElement>(null);
   const locked = historical || alert.resolvedAt !== undefined || run.status === "STOPPED" || run.status === "COMPLETED";
   const draft = locked ? report.draft : { ...report.draft, ...automaticInspection(run, alert) };
   const status = inspectionStatus(run, { ...report, draft });
   const verifying = run.verifying === alert.id;
   const evidence = reportEvidence(run, alert, report.evidence.rank);
-  const steps = stepLabels(isModelAlert(run, alert));
   const options = inspectionOptions(run, alert);
   const selected = options.actions.find(item => item.id === draft.actionId);
   const scheduled = selected?.id === "scheduled";
@@ -323,91 +321,190 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
   const waitingNames = alert.waitingParts?.partIds.map(id => sparePart(id)?.name ?? id).join(", ");
   const stockNote = scenario === defaultStockScenario ? "초기 재고 · 모든 품목 1개 또는 1세트씩 보유"
     : scenario === emptyStockScenario ? "초기 재고 · 모든 품목 0개" : "저장된 실행의 기존 재고와 발주 내역 기준";
-  const orderLabel = orderNow.length === 1 ? `${orderNow[0].part.name} ${orderNow[0].orderQty}${orderNow[0].part.unit} 발주` : `부족 부품 ${orderNow.length}종 발주`;
   const cannotComplete = verifying || !!block || controller.modelUnavailable;
   const patch = (value: Partial<InspectionDraft>) => controller.updateInspection(run.id, report.id, value);
   const submit = (retry = false) => controller.confirmInspection(run.id, report.id, retry);
-  const order = () => controller.orderInspection(run.id, report.id);
-  function nextStep() {
-    patch(step === 0 ? { step: 1, reviewedCycle: evidence.cycle, reviewedLevel: evidence.level } : { step: step + 1 });
-  }
-  useEffect(() => { topic.current?.focus({ preventScroll: true }); }, [step]);
-  return <div className="page-content sim-console">
-    <section className="panel sim-panel inspection-report">
-      <Link className="text-link" to={historical ? "/" : `/alerts#${alert.id}`}>
-        {historical ? "← 실행 이력으로 돌아가기" : "← 알림센터로 돌아가기"}
-      </Link>
-      <header className="inspection-head">
-        <h2 className="inspection-title">{componentName(alert.part)}
-          <span className={`ops-status ${alert.level}`}>{statusText[alert.level]}</span></h2>
-        <p>{rigId}{currentRank || evidence.rank ? ` · 점검 ${currentRank || evidence.rank}순위` : ""} · {status}</p>
-      </header>
-      {options.lowConfidence && <p className="inspection-callout">{spareParts.messages.lowConfidence}</p>}
-      {options.held && <p className="inspection-callout" role="status">{spareParts.messages.heldByCoolerRisk}</p>}
-      {!locked && <ol className="inspection-steps" aria-label="점검 리포트 단계">{steps.map((label, index) =>
-        <li key={label}><button type="button" className="sim-button" aria-current={index === step ? "step" : undefined}
-          data-done={index < step || undefined}
-          disabled={verifying || index > step} onClick={() => patch({ step: index })}>{index + 1}. {label}</button></li>)}</ol>}
-      <div className="inspection-layout">
-        <div className="inspection-main">
-          <h2 className="inspection-step-title" ref={topic} tabIndex={-1}>{locked ? "저장된 점검 결과" : steps[step]}</h2>
-          {(step === 0 || locked) && <DiagnosticEvidence report={report} evidence={locked ? report.submissions.at(-1)?.evidence ?? report.evidence : evidence}
-            run={run} alert={alert} controller={controller} />}
-          {!locked && evidence.level !== report.evidence.level && <p className="inspection-callout" role="status">경보가 위험으로 승격됐습니다. 기존 입력은 보존됩니다. 위험 근거와 조치 조건을 다시 확인하세요.</p>}
-          {!locked && step === 1 && <section className="inspection-brief" aria-label="현장점검 결과">
-            <section className="inspection-verdict">
-              <span className="inspection-kicker">권장 조치</span>
-              {recommended && <h3>{recommended.name}</h3>}
-              <p>{draft.recommendation}</p>
-              {recommendedQuote && recommendedQuote.parts.length > 0 && <p className="sim-muted">
-                {recommendedQuote.available ? "필요 부품은 재고로 확보 가능" : "필요 부품 일부는 발주가 필요합니다 · 비용과 납기는 오른쪽 요약과 3단계에서 확인"}</p>}
-            </section>
-            <section>
-              <h3>경보 당시 측정·진단</h3>
-              <p>{draft.symptoms}</p>
-            </section>
-            <section>
-              <h3>현장 점검 결과 <small>시연용</small></h3>
-              <p>{draft.fieldFinding ?? "현장 점검 결과를 불러올 수 없습니다."}</p>
-            </section>
-            <section aria-labelledby="field-inspection-evidence-heading">
-              <h3 id="field-inspection-evidence-heading">항목별 점검 근거</h3>
-              <FieldInspectionEvidence part={alert.part} sourceId={evidence.source} checklist={options.checklist} checks={draft.checks} />
-            </section>
-          </section>}
-          {!locked && step === 2 && <fieldset disabled={verifying}>
-            {selected && <section className="inspection-verdict">
-              <span className="inspection-kicker">확정 조치</span>
-              <h3>{selected.name}</h3>
-              <p>{draft.reason}</p>
-              {selected.id === "scheduled" && <p>다음 정기점검 · {inspectionWhen(run)}</p>}
-              {selected.id !== "review" && selected.id !== "scheduled" && <p><b>작업 내용</b> {selected.work}</p>}
-            </section>}
-            {selected && selected.parts.length > 0 && <section>
-              <h3 className="inspection-subhead">예비품 확보 판단</h3>
-              <p className="sim-muted inspection-note">다음 정기점검 {estimate?.days.fallback ? `${number(estimate.days.days)}일 후 (기본 설정값)` : inspectionWhen(run)} · {stockNote}</p>
-              <PartsTable parts={estimate?.parts ?? []} complete={estimate?.complete} />
-              {orderNow.length > 0 && <div className="inspection-action-bar">
-                <p>부족한 부품을 지금 발주하면 <strong>{estimate?.readyInDays === undefined ? "납기 미확보" : `${number(estimate.readyInDays)}일 후`}</strong> 모두 확보됩니다.
-                  <small>발주 수량에는 사용 후 보충할 예비품이 포함됩니다.</small></p>
-                <button type="button" className="sim-button sim-primary" disabled={verifying} onClick={order}>{orderLabel}</button>
-              </div>}
-              {estimate?.parts.some(item => item.part.prestockRecommended) && <p className="sim-muted inspection-note">{spareParts.messages.prestock}</p>}
-            </section>}
-            {options.actions.some(action => action.parts.length > 0) && <details className="maintenance-details">
-              <summary>조치별 비용과 납기 비교</summary>
-              <div className="ops-table-wrap"><table className="ops-table inspection-table">
-                <thead><tr><th>비교 조치</th><th>이번 정비 부품비</th><th>신규 발주액 (예비 포함)</th><th>전체 부품 확보</th><th>적용 기준</th></tr></thead>
-                <tbody>{options.actions.filter(action => action.id !== "review").map(action => {
-                  const quote = estimateAction(run, action, scenario);
-                  return <tr key={action.id} data-selected={selected?.id === action.id || undefined}><th scope="row">{action.name}</th><td>{formatKrw(quote.estimatedCostKrw)}</td>
-                    <td>{formatKrw(quote.estimatedOrderKrw)}</td><td>{quote.readyInDays === undefined ? "미확보" : quote.readyInDays === 0 ? "즉시" : `${number(quote.readyInDays)}일 후`}</td>
-                    <td>{selected?.id === action.id ? <span className="inspection-flag" data-tone="info">확정</span> : action.condition}</td></tr>;
-                })}</tbody>
-              </table></div>
-            </details>}
-            {selected && selected.parts.length > 0 && <details className="maintenance-details"><summary>재고 정책별 비교 (참고)</summary>
-              <p className="sim-muted inspection-note">시드 {run.seed} · 동일 조치·수량·점검 시점 · 부품 대기 설비 정지시간 미모델링</p>
+  // 한 화면 점검(사용자 요청): 진단·현장·조치·복구를 한 번에 보이므로, 화면을 연 것이 곧 현재 경보 근거 확인이다.
+  // 발주·정비 완료 조건(reviewedCycle/Level)과 상태 문구(step)를 열 때 맞춘다.
+  useEffect(() => {
+    if (locked) return;
+    if (report.draft.reviewedCycle !== evidence.cycle || report.draft.reviewedLevel !== evidence.level || report.draft.step !== 3)
+      patch({ step: 3, reviewedCycle: evidence.cycle, reviewedLevel: evidence.level });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locked, evidence.cycle, evidence.level, report.draft.step]);
+  const modelOrigin = isModelAlert(run, alert);
+  const fieldChecks = options.checklist.filter(check => !componentIndicators[alert.part].primary.some(id => check.id === `sensor-${id}`));
+  const abnormalChecks = fieldChecks.filter(check => draft.checks[check.id]?.result === "abnormal").length;
+  // 정기점검이 정비한 알림도 정비·복구 확인을 마친 것으로 본다(사용자 요청).
+  const autoDone = report.autoResult?.kind === "completed" && alert.resolvedAt !== undefined ? report.autoResult : undefined;
+  const repaired = status === "정상 복구" || Boolean(autoDone);
+  // 판정을 저장하기 전에 처리된 기록은 정비 다음 사이클 관측값으로 대신 보여 준다(그 사이클부터 정비된 상태로 운전).
+  const nextFrame = autoDone && !autoDone.recovery ? run.observations[autoDone.cycle] : undefined;
+  const nextReading = nextFrame?.models[alert.part];
+  const autoRecovery = autoDone?.recovery ?? (nextFrame && { repairCycle: autoDone!.cycle, source: nextFrame.source,
+    fallbackCycle: nextFrame.cycle, predicted: nextReading?.reference?.predicted ?? nextReading?.predicted,
+    health: nextReading?.reference?.health ?? nextReading?.health });
+  const partsReady = !selected || !selected.parts.length || Boolean(estimate?.available);
+  const perDay = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
+  const sinceAlert = Math.max(0, (run.observations.length - evidence.initialCycle) / perDay);
+  const timeline = [
+    { label: "경보 발생", note: `${evidence.initialCycle.toLocaleString("ko-KR")} Cycle · ${number(sinceAlert)}일 전`, state: "done" },
+    { label: "현장 점검", note: fieldChecks.length ? `이상 ${abnormalChecks} / ${fieldChecks.length}항목` : "점검 항목 없음", state: "done" },
+    { label: "부품 확보", note: scheduled ? "정기점검 연계" : partsReady ? "확보 완료" : estimate?.readyInDays === undefined ? "납기 미확보" : `${number(estimate.readyInDays)}일 후 입고`,
+      state: partsReady ? "done" : "now" },
+    { label: "정비·복구 확인", note: repaired ? "정상 복구" : scheduled ? "정기점검에서 처리" : status,
+      state: repaired ? "done" : partsReady ? "now" : "todo" },
+  ];
+  // 결론 줄 운전 유지 링: 안전 여유(일)를 다음 정기점검까지 남은 일수에 견줘 채운다. 여유가 없으면 '정비 필요'.
+  const safetyDays = evidence.safetyMarginMinutes === undefined ? undefined : evidence.safetyMarginMinutes / 1440;
+  const inspectionDays = evidence.nextInspection === undefined ? undefined : Math.max(1, (evidence.nextInspection - run.observations.length) / perDay);
+  const keepFill = safetyDays === undefined ? (inspectionDays === undefined ? 0 : 100) : Math.round(Math.min(1, Math.max(0, safetyDays / (inspectionDays ?? Math.max(safetyDays, 1)))) * 100);
+  const keepLabel = repaired ? "정상 복구" : safetyDays !== undefined && safetyDays <= 0 ? "정비 필요" : "운전 가능";
+  // 정비 대기 묶음(사용자 요청): 발주로 입고가 잡힌 알림은 완료를 누를 수 있고, 다른 즉시점검 알림이 남아 있으면 '정비 대기'로 묶는다.
+  const navigate = useNavigate();
+  const batch = run.batchRepair;
+  const batching = Boolean(batch && batch.stoppedAt === undefined);
+  const pending = isPendingRepair(run, alert.id);
+  const othersOpen = openImmediateAlerts(run, alert.id).length;
+  const otherPending = pendingReports(run).filter(item => item.id !== report.id).length;
+  const waitOnly = block === "현재 재고로 부품을 확보할 수 없습니다. 입고 후 정비를 진행하세요.";
+  const arrival = !locked && !scheduled && selected && selected.id !== "review" && (waitOnly || (!block && otherPending > 0))
+    ? reportArrivalCycle(run, report) : undefined;
+  const batchMode = arrival !== undefined && (waitOnly || otherPending > 0);
+  const plan = batchMode && !othersOpen ? batchTarget(run, report) : undefined;
+  const arrivalDays = arrival === undefined ? undefined : Math.max(0, arrival - run.observations.length) / perDay;
+  // 경고 기준은 결론 줄에 보이는 '위험 진입 RUL 하한'과 같은 값을 쓴다(안전 여유는 정비 소요를 뺀 값이라 더 짧다).
+  const rulDays = evidence.decisionRulLowerMinutes === undefined ? undefined : evidence.decisionRulLowerMinutes / 1440;
+  const lateWarning = arrivalDays !== undefined && rulDays !== undefined && arrivalDays > rulDays
+    ? `입고(${number(arrivalDays)}일 후)가 위험 진입 예상(RUL 하한 ${number(Math.max(0, rulDays))}일)보다 늦습니다. 대기 중 위험 단계에 들어갈 수 있습니다.`
+    : arrivalDays !== undefined && safetyDays !== undefined && arrivalDays > safetyDays
+      ? `입고(${number(arrivalDays)}일 후)가 안전 여유(${number(Math.max(0, safetyDays))}일)보다 늦습니다. 정비 여유가 부족할 수 있습니다.` : undefined;
+  const hold = () => { controller.holdRepair(run.id, report.id); navigate(`/alerts#${alert.id}`); };
+  const runBatch = () => controller.startBatchRepair(run.id, report.id);
+  const dockState = locked ? status : verifying ? "복구 확인 중" : batching ? "정비 대기 빠른 진행 중" : pending ? "정비 대기"
+    : scheduled ? scheduledInspectionLabel
+    : latestWork ? status : selected?.id === "review" ? "추가 점검 필요" : batchMode ? (othersOpen ? "다른 알림 처리 후 정비" : "입고 후 일괄 정비")
+    : estimate && !estimate.available ? "부품 확보 대기"
+    : block ? "정비 조건 확인 필요" : "정비 실행 대기";
+  const dockNote = locked ? undefined : batching ? `${batch!.target.toLocaleString("ko-KR")} Cycle 입고까지 진행 중`
+    : scheduled ? `다음 정기점검 · ${inspectionWhen(run)}`
+    : batchMode ? othersOpen ? `즉시점검 알림 ${othersOpen}건이 남아 있습니다. 정비 대기 후 다른 알림을 처리하세요.`
+      : `${plan ? `${plan.target.toLocaleString("ko-KR")} Cycle` : "입고 사이클"}까지 빠른 진행 후 ${plan?.count ?? 1}건을 함께 정비합니다${plan?.capped ? " (실행 끝에 맞춤)" : ""}.`
+    : block ?? (controller.modelUnavailable ? "기록과 일치하는 모델 피드를 불러온 뒤 복구를 확인할 수 있습니다." : "정비를 마쳤다면 복구를 확인하세요.");
+  return <div className="page-content sim-console inspection-onepage">
+    <header className="inspection-onepage-head">
+      <Link className="text-link" to={historical ? "/" : `/alerts#${alert.id}`}>{historical ? "← 실행 이력" : "← 알림센터"}</Link>
+      <h2 className="inspection-title" ref={topic} tabIndex={-1}>{componentName(alert.part)}
+        <span className={`ops-status ${alert.level}`}>{statusText[alert.level]}</span></h2>
+      <p>{rigId}{currentRank || evidence.rank ? ` · 점검 ${currentRank || evidence.rank}순위` : ""} · {evidence.cycle.toLocaleString("ko-KR")} Cycle 경보</p>
+      <ol className="inspection-timeline" aria-label="점검 진행 상황">{timeline.map((item, index) =>
+        <li key={item.label} data-state={item.state} aria-current={item.state === "now" ? "step" : undefined}>
+          <span className="inspection-timeline-dot">{item.state === "done" ? "✓" : index + 1}</span>
+          <span><b>{item.label}</b><small>{item.note}</small></span>
+        </li>)}</ol>
+    </header>
+    {options.lowConfidence && <p className="inspection-callout">{spareParts.messages.lowConfidence}</p>}
+    {options.held && <p className="inspection-callout" role="status">{spareParts.messages.heldByCoolerRisk}</p>}
+    {!locked && evidence.level !== report.evidence.level && <p className="inspection-callout" role="status">경보가 위험으로 승격됐습니다. 기존 입력은 보존됩니다. 위험 근거와 조치 조건을 다시 확인하세요.</p>}
+
+    <section className="inspection-verdict-row" aria-label="점검 결론">
+      <div className="panel ops-panel inspection-decision" data-level={alert.level}>
+        <span className="inspection-kicker">{locked ? "저장된 조치" : selected ? "권장 조치 · 확정" : "권장 조치"}</span>
+        <h3>{(selected ?? recommended)?.name ?? "조치 미정"}</h3>
+        <p title={selected && selected.id !== "review" && selected.id !== "scheduled" ? `작업 · ${selected.work}` : undefined}>{draft.reason || draft.recommendation}</p>
+      </div>
+      <dl className="panel ops-panel inspection-kpis">
+        <div><dt>현장 이상</dt><dd>{abnormalChecks}건<small> / {fieldChecks.length}건</small></dd>
+          <small>{fieldChecks.find(check => draft.checks[check.id]?.result === "abnormal")?.label.replace(/\s*(여부\s*)?확인$/, "") ?? "이상 항목 없음"}</small></div>
+        <div><dt>운전 가능</dt><dd data-level={alert.level}>{safetyDays !== undefined ? `${number(safetyDays)}일` : inspectionDays !== undefined ? `${number(inspectionDays)}일` : "미확보"}</dd>
+          <small>{safetyDays !== undefined ? "안전 여유 기준" : "다음 정기점검까지"}</small></div>
+        <div><dt>부품 확보</dt><dd>{scheduled || !selected?.parts.length ? "필요 없음" : estimate?.available ? "즉시" : estimate?.readyInDays === undefined ? "미확보" : `${number(estimate.readyInDays)}일 후`}</dd>
+          <small>{selected?.parts.length ? estimate?.available ? "재고로 확보" : "발주 필요" : "부품 없이 진행"}</small></div>
+        <div><dt>이번 정비 부품비</dt><dd>{locked && report.submissions.length ? formatKrw(report.submissions.at(-1)?.estimatedCostKrw)
+          : estimate && !scheduled && selected?.id !== "review" ? formatKrw(estimate.estimatedCostKrw) : "0원"}</dd>
+          <small>{estimate?.estimatedOrderKrw ? `신규 발주 ${formatKrw(estimate.estimatedOrderKrw)}` : "신규 발주 없음"}</small></div>
+      </dl>
+      <section className="panel ops-panel inspection-keep" aria-label="운전 유지 판단" title={evidence.decision || undefined}>
+        <span className="inspection-ring" data-level={alert.level} style={{ "--fill": `${keepFill}%` } as React.CSSProperties}>
+          <span>{keepLabel}</span></span>
+        <dl className="inspection-summary-values">
+          {evidence.safetyMarginMinutes !== undefined && <div><dt>안전 여유</dt><dd>{number(evidence.safetyMarginMinutes / 1440)}일</dd></div>}
+          {evidence.decisionRulLowerMinutes !== undefined && <div><dt>위험 진입 RUL 하한</dt><dd>{number(evidence.decisionRulLowerMinutes / 1440)}일</dd></div>}
+          {evidence.nextInspection !== undefined && <div><dt>다음 정기점검</dt><dd>{locked ? `${evidence.nextInspection.toLocaleString("ko-KR")} Cycle` : inspectionWhen(run, evidence.nextInspection).split(" · ")[0]}</dd></div>}
+          {waitingNames && !locked && <div><dt>입고 대기</dt><dd>{waitingNames}</dd></div>}
+        </dl>
+      </section>
+    </section>
+
+    <div className="inspection-onepage-grid">
+      <section className="panel ops-panel" aria-labelledby="inspection-diagnosis">
+        <div className="ops-panel-heading"><h2 id="inspection-diagnosis">{modelOrigin ? "AI 진단 근거" : "진단 근거"}</h2></div>
+        <SensorOverview run={run} report={report} evidence={locked ? report.submissions.at(-1)?.evidence ?? report.evidence : evidence} controller={controller} />
+        <details className="maintenance-details"><summary>센서 표 · 기여도 · P-F 곡선과 RUL 자세히</summary>
+          <DiagnosticEvidence report={report} evidence={locked ? report.submissions.at(-1)?.evidence ?? report.evidence : evidence}
+            run={run} alert={alert} controller={controller} />
+        </details>
+      </section>
+
+      <section className="panel ops-panel" aria-labelledby="inspection-field">
+        <div className="ops-panel-heading"><h2 id="inspection-field">현장 점검 결과 <small>시연용</small></h2></div>
+        <ul className="inspection-checks">{fieldChecks.map(check => {
+          const entry = draft.checks[check.id];
+          const result = entry?.result ?? "unknown";
+          return <li key={check.id} data-result={result}>
+            <span><b>{check.label}</b><span className={`field-inspection-badge ${result}`}>{checkLabels[result]}</span></span>
+            <small>{entry ? inspectionNote(entry.note) : "점검 근거 미확보"}</small>
+          </li>;
+        })}</ul>
+        <details className="maintenance-details"><summary>측정값 포함 항목별 점검 근거</summary>
+          <FieldInspectionEvidence part={alert.part} sourceId={evidence.source} checklist={options.checklist} checks={draft.checks} />
+        </details>
+      </section>
+
+      <section className="panel ops-panel" aria-labelledby="inspection-action">
+        <div className="ops-panel-heading"><h2 id="inspection-action">정비 조치 · 부품 · 비용</h2></div>
+        <fieldset disabled={verifying || locked}>
+          {scheduled ? <p className="inspection-compact-note">부품 사용·발주 없음 · 다음 정기점검 {inspectionWhen(run).split(" · ")[0]}에 처리</p>
+            : selected && estimate && selected.id !== "review" ? <>
+              {selected.parts.length > 0 && estimate.complete ? <ul className="inspection-part-list" aria-label="부품 준비 현황">{estimate.parts.map(item => {
+                const ready = item.onHand >= item.qty;
+                const lead = Math.max(item.part.leadTimeDays, 1);
+                const progress = ready ? 100 : Math.round(Math.min(1, Math.max(0, 1 - item.readyInDays / lead)) * 100);
+                return <li key={item.part.partId} data-ready={ready} data-short={!ready && item.shortage > 0 || undefined}>
+                  <span className="inspection-part-name">{item.part.name}<small>{item.qty}{item.part.unit}</small></span>
+                  <span className="inspection-part-chip">{ready ? "재고 확보" : item.shortage > 0 ? `부족 ${item.shortage}${item.part.unit} · 납기 ${item.part.leadTimeDays}일`
+                    : `입고 ${number(item.readyInDays)}일 후`}</span>
+                  <span className="inspection-part-bar" role="img" aria-label={`확보 진행 ${progress}%`}><i style={{ width: `${progress}%` }} /></span>
+                </li>;
+              })}</ul> : selected.parts.length > 0 && <p className="inspection-compact-note">필요 부품의 재고·납기 미확보</p>}
+              <div className="inspection-cost-grid">
+                <p><span>이번 정비 부품비</span><strong>{formatKrw(estimate.estimatedCostKrw)}</strong></p>
+                <p><span>신규 발주</span><b>{formatKrw(estimate.estimatedOrderKrw)}</b></p>
+                <p><span>전체 확보</span><b>{!selected.parts.length || estimate.available ? "즉시" : estimate.readyInDays === undefined ? "미확보" : `${number(estimate.readyInDays)}일 후`}</b></p>
+              </div>
+              {orderNow.length > 0 && !locked && <p className="inspection-compact-note" data-tone="wait">이상 부품 중 미발주분 있음 · 다음 사이클에 자동 발주</p>}
+            </> : <p className="inspection-compact-note">추가 점검이 필요해 비용을 산정하지 않았습니다.</p>}
+          {(options.actions.some(action => action.parts.length > 0) || Boolean(estimate && selected?.parts.length)) && <details className="maintenance-details">
+            <summary>재고 기준 · 조치별 비용 비교</summary>
+            {estimate && selected && selected.parts.length > 0 && <>
+              <dl className="inspection-summary-values">
+                <div><dt>기존 재고 사용 가치</dt><dd>{formatKrw(estimate.stockValueKrw)}</dd></div>
+                <div><dt>입고 예정분 활용 가치</dt><dd>{formatKrw(estimate.inboundValueKrw)}</dd></div>
+              </dl>
+              <p className="sim-muted inspection-note">다음 정기점검 {estimate.days.fallback ? `${number(estimate.days.days)}일 후 (기본 설정값)` : inspectionWhen(run)} · {stockNote} · 공임·소모품비 별도</p>
+              {estimate.parts.some(item => item.part.prestockRecommended) && <p className="sim-muted inspection-note">{spareParts.messages.prestock}</p>}
+            </>}
+            {options.actions.some(action => action.parts.length > 0) && <div className="ops-table-wrap"><table className="ops-table inspection-table">
+              <thead><tr><th>비교 조치</th><th>이번 정비 부품비</th><th>신규 발주액 (예비 포함)</th><th>전체 부품 확보</th><th>적용 기준</th></tr></thead>
+              <tbody>{options.actions.filter(action => action.id !== "review").map(action => {
+                const quote = estimateAction(run, action, scenario);
+                return <tr key={action.id} data-selected={selected?.id === action.id || undefined}><th scope="row">{action.name}</th><td>{formatKrw(quote.estimatedCostKrw)}</td>
+                  <td>{formatKrw(quote.estimatedOrderKrw)}</td><td>{quote.readyInDays === undefined ? "미확보" : quote.readyInDays === 0 ? "즉시" : `${number(quote.readyInDays)}일 후`}</td>
+                  <td>{selected?.id === action.id ? <span className="inspection-flag" data-tone="info">확정</span> : action.condition}</td></tr>;
+              })}</tbody>
+            </table></div>}
+            {selected && selected.parts.length > 0 && <>
+              <p className="sim-muted inspection-note">재고 정책별 비교(참고) · 시드 {run.seed} · 부품 대기 설비 정지시간 미모델링</p>
               <div className="ops-table-wrap"><table className="ops-table inspection-table">
                 <thead><tr><th>재고 정책</th><th>부족 수량</th><th>전체 부품 확보</th><th>신규 발주액</th><th>이번 정비 부품비</th></tr></thead>
                 <tbody>{spareParts.scenarios.map(item => {
@@ -416,90 +513,113 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
                     <td>{comparison.readyInDays === undefined ? "미확보" : comparison.readyInDays === 0 ? "즉시" : `${number(comparison.readyInDays)}일 후`}</td><td>{formatKrw(comparison.estimatedOrderKrw)}</td><td>{formatKrw(comparison.estimatedCostKrw)}</td></tr>;
                 })}</tbody>
               </table></div>
-            </details>}
-          </fieldset>}
-          {!locked && step === 3 && scheduled && <section className="inspection-verdict">
-            <span className="inspection-kicker">운전 유지</span>
-            <h3>{scheduledInspectionLabel}</h3>
-            <p>{draft.reason}</p>
-            <p>다음 정기점검 · {inspectionWhen(run)} · 그때까지 재생 중 RUL과 위험 경보를 계속 확인합니다.</p>
-          </section>}
-          {!locked && step === 3 && !scheduled && <fieldset disabled={verifying}>
-            <section className="inspection-verdict" aria-label="작업 기록">
-              <div className="inspection-verdict-head">
-                <div><span className="inspection-kicker">정비 수행 확인</span><h3>{selected?.name ?? "조치 미선택"}</h3></div>
-                <span className="inspection-state" data-tone={latestWork ? undefined : block ? "wait" : undefined}>{latestWork ? status : selected?.id === "review" ? "추가 점검 필요" :
-                  estimate && !estimate.available ? "부품 확보 대기" : block ? "정비 조건 확인 필요" : "정비 실행 대기"}</span>
-              </div>
-              {draft.cause && <p><b>원인</b> {inspectionNote(draft.cause)}</p>}
-              <p><b>작업</b> {latestWork?.draft.performed ?? execution?.performed ?? "작업 기록이 없습니다."}</p>
-              {selected?.id !== "review" && <p className="sim-muted">복구 확인 지표 · {verifyMetrics} · 구성품 판정</p>}
-            </section>
-            <PartsReadiness parts={estimate?.parts ?? []} complete={estimate?.complete} />
-            {replenish.length > 0 && <p className="sim-muted inspection-note">정비를 확정하면 재고를 사용하고 {replenish.map(item =>
-              `${item.part.name} ${item.orderQty}${item.part.unit}`).join(", ")}을(를) 보충 발주합니다.</p>}
-            {run.issue && <p className="sim-cycle-error" role="alert">{run.issue}</p>}
-            {verifying && <p role="status">복구 표본 확인 중…</p>}
-          </fieldset>}
-          {(locked || step === 3) && report.submissions.length > 0 && <RecoveryHistory report={report} run={run} />}
-          {report.orders && report.orders.length > 0 && <section aria-label="부품 발주 내역">
-            <h3 className="inspection-subhead">발주 내역</h3>
-            <ul className="inspection-readiness">{report.orders.map(item => <li key={item.id} data-ready={run.observations.length >= item.arrivalCycle}>
-              <span>{item.name} {item.qty}{item.unit} · {formatKrw(item.costKrw)}</span>
-              <strong>{run.observations.length >= item.arrivalCycle ? "입고 완료" : `입고 예정 · ${inspectionWhen(run, item.arrivalCycle)}`}</strong>
-            </li>)}</ul>
-          </section>}
-          {locked && !report.submissions.length && <div className="inspection-callout" role="note">
-            <b>{report.evidence.scheduled || alert.scheduled ? scheduledInspectionLabel : "수동 정비 확정 기록 없음"}</b>
-            <p>{report.evidence.scheduled || alert.scheduled
-              ? `정기점검 ${(report.evidence.nextInspection ?? run.nextInspection).toLocaleString("ko-KR")} Cycle에서 처리`
-              : alert.resolvedAt !== undefined ? "수동 정비를 확정하기 전에 정기점검 등으로 알림이 해소됐습니다." : inspectionNote(draft.symptoms || "확인 증상 미입력")}</p>
-          </div>}
-          {!locked && step === 3 && !scheduled && (block || controller.modelUnavailable) && <p className="inspection-callout" data-tone="wait" role="status">
-            <b>정비 완료를 아직 확인할 수 없습니다</b>
-            {block ?? "기록과 일치하는 모델 피드를 불러온 뒤 복구를 확인할 수 있습니다."}
-            {orderNow.length > 0 && " 부족한 부품을 먼저 발주하세요."}</p>}
-          {!locked && <footer className="sim-actions inspection-footer">
-            {step > 0 && <button className="sim-button" disabled={verifying} onClick={() => patch({ step: step - 1 })}>이전 단계</button>}
-            <Link className="sim-button maintenance-link" to={`/alerts#${alert.id}`}>임시 저장하고 나가기</Link>
-            {step < 3 ? <button className="sim-button sim-primary" disabled={verifying}
-              onClick={nextStep}>다음 단계</button> : !scheduled && <>
-              {orderNow.length > 0 && <button className={`sim-button${cannotComplete ? " sim-primary" : ""}`} disabled={verifying}
-                onClick={order}>{orderLabel}</button>}
-              {status === "복구 실패" && <button className="sim-button" disabled={verifying || controller.modelUnavailable}
-                onClick={() => submit(true)}>기존 조치 복구 확인 재시도</button>}
-              <button className={`sim-button${cannotComplete && orderNow.length > 0 ? "" : " sim-primary"}`} disabled={cannotComplete}
-                onClick={() => submit()}>{verifying ? "복구 확인 중" : "정비 완료 및 복구 확인"}</button>
             </>}
-          </footer>}
-        </div>
-        <aside className="inspection-aside">
-          <section className="model-evidence-panel inspection-side"><h3>운전 유지 판단</h3>
-            <p className="inspection-side-lead" data-level={alert.level}>{evidence.decision || "운전 판단 미확보"}</p>
-            <dl className="inspection-summary-values">
-              {waitingNames && !locked && <div><dt>입고 대기 부품</dt><dd>{waitingNames}</dd></div>}
-              {evidence.decisionRulLowerMinutes !== undefined && <div><dt>위험 진입 RUL 하한</dt><dd>{number(evidence.decisionRulLowerMinutes / 1440)}일</dd></div>}
-              {evidence.safetyMarginMinutes !== undefined && <div><dt>안전 여유</dt><dd>{number(evidence.safetyMarginMinutes / 1440)}일</dd></div>}
-              {evidence.margin !== undefined && <div><dt>정비 여유</dt><dd>{number(evidence.margin / 1440)}일</dd></div>}
-              {evidence.nextInspection !== undefined && <div><dt>다음 정기점검</dt><dd>{locked ? `${evidence.nextInspection.toLocaleString("ko-KR")} Cycle` : inspectionWhen(run, evidence.nextInspection)}</dd></div>}
-            </dl>
-            {evidence.safetyMarginReason && <p className="ops-panel-footnote">{evidence.safetyMarginReason}</p>}
-          </section>
-          <section className="model-evidence-panel inspection-side"><h3>조치 비용 요약</h3>
-            {scheduled ? <p>지금 사용하는 부품이나 발주할 부품이 없습니다.</p> : locked ? report.submissions.length ? <p className="inspection-cost-total"><span>확정 사용 부품비</span><strong>{formatKrw(report.submissions.at(-1)?.estimatedCostKrw)}</strong></p>
-              : <p>확정된 수동 정비가 없어 사용한 부품비가 없습니다.</p> : selected && estimate && selected.id !== "review" ?
-              <><p className="inspection-side-lead">{selected.name}<small>{selected.parts.length ? `필요 부품 ${estimate.parts.length}종` : "부품 없이 진행하는 조치"}</small></p>
-                {selected.parts.length ? <CostSummary estimate={estimate} />
-                  : <><p className="inspection-cost-total"><span>이번 정비 부품비</span><strong>0원</strong></p>
-                    <p className="ops-panel-footnote">사용·발주할 부품 없음 · 공임·소모품비 별도 산정</p></>}</> : <p>추가 점검이 필요해 정비 비용을 산정하지 않았습니다.</p>}
-          </section>
-        </aside>
-      </div>
-      {locked && <footer className="sim-actions inspection-footer">
-        <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>
-          운전 제어
-        </Link>
-      </footer>}
-    </section>
+          </details>}
+        </fieldset>
+
+        {!scheduled && selected?.id !== "review" && <section className="inspection-recovery" aria-label="정비 수행·복구 확인">
+          <h3 className="inspection-subhead">정비 수행 · 복구 확인</h3>
+          <ol className="inspection-flow">
+            <li data-state={partsReady ? "done" : "now"}><span>{partsReady ? "✓" : "1"}</span>부품 확보</li>
+            <li data-state={latestWork || repaired ? "done" : partsReady ? "now" : "todo"}><span>{latestWork || repaired ? "✓" : "2"}</span>정비 수행</li>
+            <li data-state={repaired ? "done" : latestWork ? "now" : "todo"}><span>{repaired ? "✓" : "3"}</span>복구 확인</li>
+          </ol>
+          <p className="inspection-compact-note" title={latestWork?.draft.performed ?? execution?.performed}>
+            {latestWork ? `수행 · ${clock(latestWork.at)}` : `작업 · ${selected?.work ?? "작업 기록 없음"}`}</p>
+          <div className="inspection-metric-chips" aria-label="복구 확인 지표">
+            {componentIndicators[alert.part].primary.map(metric => <span key={metric}>{indicators[metric].name}</span>)}
+            <span>구성품 판정</span>
+          </div>
+          {replenish.length > 0 && !locked && <p className="sim-muted inspection-note">완료 시 {replenish.map(item =>
+            `${item.part.name} ${item.orderQty}${item.part.unit}`).join(", ")} 보충 발주</p>}
+          {run.issue && !locked && <p className="sim-cycle-error" role="alert">{run.issue}</p>}
+        </section>}
+        {report.submissions.length > 0 && <RecoveryHistory report={report} run={run} />}
+        {report.orders && report.orders.length > 0 && <section aria-label="부품 발주 내역">
+          <h3 className="inspection-subhead">발주 내역</h3>
+          <ul className="inspection-readiness">{report.orders.map(item => <li key={item.id} data-ready={run.observations.length >= item.arrivalCycle}>
+            <span>{item.name} {item.qty}{item.unit} · {formatKrw(item.costKrw)}</span>
+            <strong>{run.observations.length >= item.arrivalCycle ? "입고 완료" : `입고 예정 · ${inspectionWhen(run, item.arrivalCycle)}`}</strong>
+          </li>)}</ul>
+        </section>}
+        {autoDone && <div className="inspection-callout inspection-auto-done" role="note">
+          <b>정기점검 정비 · 복구 확인 완료</b>
+          <p>{autoDone.cycle.toLocaleString("ko-KR")} Cycle 정기점검에서 처리{autoDone.recovery && autoDone.recovery.repairCycle !== autoDone.cycle
+            ? ` · ${autoDone.recovery.repairCycle.toLocaleString("ko-KR")} Cycle 부품 입고 후 정비` : ""}</p>
+          {autoRecovery ? <p>복구 확인{"fallbackCycle" in autoRecovery ? ` (${autoRecovery.fallbackCycle.toLocaleString("ko-KR")} Cycle 운전 기준)` : ""} · 모델 판정 <b>{autoRecovery.predicted ? statusText[autoRecovery.predicted as keyof typeof statusText] ?? autoRecovery.predicted : "미확보"}</b>
+            {autoRecovery.health !== undefined && ` · 건강지수 ${autoRecovery.health.toFixed(2)}`}</p>
+            : <p>정비 이후 운전 기록이 아직 없어 복구 판정을 표시할 수 없습니다.</p>}
+          {autoDone.note && <p>{autoDone.note}</p>}
+        </div>}
+        {locked && !autoDone && !report.submissions.length && <div className="inspection-callout" role="note">
+          <b>{report.evidence.scheduled || alert.scheduled ? scheduledInspectionLabel : "수동 정비 확정 기록 없음"}</b>
+          <p>{report.evidence.scheduled || alert.scheduled
+            ? `정기점검 ${(report.evidence.nextInspection ?? run.nextInspection).toLocaleString("ko-KR")} Cycle에서 처리`
+            : alert.resolvedAt !== undefined ? "수동 정비를 확정하기 전에 정기점검 등으로 알림이 해소됐습니다." : inspectionNote(draft.symptoms || "확인 증상 미입력")}</p>
+        </div>}
+      </section>
+    </div>
+
+    <footer className="inspection-dock" aria-label="점검 실행">
+      <p className="inspection-dock-state"><span className="inspection-state" data-tone={!locked && !latestWork && (block || (estimate && !estimate.available)) ? "wait" : undefined}>{dockState}</span>
+        {dockNote && <span>{dockNote}</span>}{!locked && lateWarning && <span className="inspection-dock-warn" role="alert">{lateWarning}</span>}</p>
+      {locked ? <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>운전 제어</Link> : <>
+        <Link className="sim-button maintenance-link" to={`/alerts#${alert.id}`}>임시 저장하고 나가기</Link>
+        {!scheduled && <>
+          {status === "복구 실패" && <button type="button" className="sim-button" disabled={verifying || controller.modelUnavailable}
+            onClick={() => submit(true)}>기존 조치 복구 확인 재시도</button>}
+          {pending && !batching && <button type="button" className="sim-button" onClick={() => controller.releaseHold(run.id, report.id)}>정비 대기 해제</button>}
+          {batchMode ? othersOpen
+            ? <button type="button" className="sim-button sim-primary" disabled={verifying || batching || pending} onClick={hold}>{pending ? "정비 대기 중" : "정비 대기"}</button>
+            : <button type="button" className="sim-button sim-primary" disabled={verifying || batching || controller.modelUnavailable || !plan}
+              onClick={runBatch}>{batching ? "빠른 진행 중" : "정비 완료 및 복구 확인"}</button>
+          : <button type="button" className={`sim-button${cannotComplete ? "" : " sim-primary"}`} disabled={cannotComplete || batching}
+            onClick={() => submit()}>{verifying ? "복구 확인 중" : "정비 완료 및 복구 확인"}</button>}
+        </>}
+      </>}
+    </footer>
   </div>;
+}
+
+/** 한 화면 점검의 진단 요약: LDA 판정·건강지수와 주요 센서를 정상 참고 범위 막대로 보인다(상세 표는 접힘 영역). */
+function SensorOverview({ run, report, evidence, controller }: {
+  run: MaintenanceRun; report: InspectionReport; evidence: InspectionEvidence; controller: MaintenanceController;
+}) {
+  const reading = evidence.frame?.models[report.part];
+  const reference = controller.referenceFor(run, evidence.source, report.part, reading?.reference);
+  const row = sourceRow(evidence.source);
+  const primary = componentIndicators[report.part].primary;
+  const rows = primary.map(metric => {
+    const value = row?.features[metric];
+    const stats = partSensorBaselines[report.part][metric];
+    const valid = value !== undefined && Number.isFinite(value);
+    const outside = stats && valid ? value < stats.min || value > stats.max : undefined;
+    return { metric, value: valid ? value : undefined, stats, outside };
+  });
+  const outsideCount = rows.filter(item => item.outside).length;
+  return <>
+    <dl className="inspection-facts">
+      <div><dt>LDA 판정</dt><dd data-level={reference?.predicted}>{reference ? statusText[reference.predicted] : "미확보"}</dd></div>
+      <div><dt>건강지수</dt><dd>{reference ? `${reference.health.toFixed(2)} / 1.00` : "미확보"}</dd></div>
+      <div><dt>주요 센서</dt><dd>{outsideCount ? `${rows.length}개 중 ${outsideCount}개 범위 밖` : `${rows.length}개 범위 안`}</dd></div>
+    </dl>
+    <ul className="inspection-sensors">{rows.map(({ metric, value, stats, outside }) => {
+      const span = stats ? Math.max(stats.max - stats.min, 1e-9) : 1;
+      const lo = stats ? stats.min - span * .45 : 0;
+      const hi = stats ? stats.max + span * .45 : 1;
+      const at = (x: number) => `${Math.min(100, Math.max(0, (x - lo) / (hi - lo) * 100))}%`;
+      const delta = stats && value !== undefined ? value - stats.mean : undefined;
+      return <li key={metric} data-outside={outside || undefined}>
+        <span><b>{indicators[metric].name}</b><small>{metric}</small></span>
+        <span className="inspection-sensor-value">{formatIndicator(metric, value)}
+          <small>{delta === undefined ? "정상 평균 미확보" : `정상 평균 ${delta > 0 ? "+" : "−"}${formatIndicator(metric, Math.abs(delta))}`}</small></span>
+        {stats && value !== undefined ? <span className="inspection-range" role="img"
+          aria-label={`정상 참고 범위 ${number(stats.min)}~${number(stats.max)}, 현재 ${number(value)}${outside ? ", 범위 밖" : ""}`}>
+          <i className="inspection-range-ok" style={{ left: at(stats.min), right: `calc(100% - ${at(stats.max)})` }} />
+          <i className="inspection-range-pin" style={{ left: at(value) }} />
+          <small style={{ left: at(stats.min) }}>{number(stats.min)}</small><small style={{ left: at(stats.max) }}>{number(stats.max)}</small>
+        </span> : <span className="sim-muted">참고 범위 미확보</span>}
+      </li>;
+    })}</ul>
+  </>;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useOutletContext, useParams, useSearchParams } from "react-router";
 import { alertSnapshot } from "./alert-rig-path";
 import { ModelEvidenceCharts, ModelReference } from "./ModelReference";
@@ -7,18 +7,16 @@ import type { MaintenanceController } from "./use-maintenance";
 import type { MaintenanceAlert } from "./maintenance-simulation";
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { detailSpecs, monitoringEvidence } from "./component-detail";
 import { addFactoryLighting, createFactoryEnvironment, useFactoryTone } from "./factory-scene-lighting";
 import { equipment, loadRigData, statusText } from "./monitoring";
 import type { ComponentState, Severity } from "./monitoring";
 import { PumpExplorer } from "./PumpExplorer";
 import { createRig } from "./rig-model";
-import { coolerAlertNotes, createCoolerInternals } from "./cooler-model";
+import { createCoolerInternals } from "./cooler-model";
 import { cleanValve, valveComparisonEmphasis, valveComparisonPlaybackRate } from "./valve-degradation";
 import type { ValveInspectionVisual } from "./valve-degradation";
 import { valveAlertVisual } from "./valve-inspection";
 import { getRigCycle, rigId } from "./uci-mapping";
-import type { ReplayCycle } from "./uci-mapping";
 import H01 from "../../가설검증/results/H01.json";
 import H03 from "../../가설검증/results/H03.json";
 import H04 from "../../가설검증/results/H04.json";
@@ -60,9 +58,8 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [unavailable, setUnavailable] = useState(false);
-  const [playing, setPlaying] = useState(true);
-  const playback = useRef(playing);
-  playback.current = playing;
+  // 일시정지·배속 버튼은 제거(사용자 요청) — 애니메이션은 항상 재생한다.
+  const playback = useRef(true);
   const { strength, scenario } = valveVisual;
   useEffect(() => {
     const node = host.current;
@@ -191,46 +188,22 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
     <div className="pump-canvas" ref={host} tabIndex={0} role="region" aria-label="정상 및 알림 상태 3D 비교">
       {unavailable && <p role="status">3D 비교를 표시하려면 WebGL이 필요합니다.</p>}
     </div>
-    <figcaption className="alert-rig-captions"><strong>정상</strong><strong>알림 상태 · {statusText[level]}</strong></figcaption>
-    {part === "cooler" && !unavailable && <div className="alert-valve-playback">
-      <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
-        {playing ? "애니메이션 일시정지" : "애니메이션 재생"}
-      </button>
-      <p>현장 근거 · {coolerAlertNotes[level]}</p>
-    </div>}
-    {part === "valve" && !unavailable && <div className="alert-valve-playback">
-      <button type="button" className="secondary-button" onClick={() => setPlaying(value => !value)}>
-        {playing ? "애니메이션 일시정지" : "애니메이션 재생"} · 2배속
-      </button>
-      <p>{valveVisual.note ? `현장점검 근거 · ${valveVisual.note}` : "해당 알림에서 확인된 밸브 열화 근거 없음"}</p>
-    </div>}
+    <figcaption className="alert-rig-captions"><strong>정상</strong><strong>{statusText[level]}</strong></figcaption>
   </figure>;
 }
 
-function ComponentEvidence({ part, row, reference, retrospective }: {
-  part: ComparedPart; row: ReplayCycle; reference?: ReferenceReading; retrospective?: boolean;
+function ComponentEvidence({ part, reference, retrospective }: {
+  part: ComparedPart; reference?: ReferenceReading; retrospective?: boolean;
 }) {
-  const evidence = useMemo(() => monitoringEvidence(part, row), [part, row]);
   const hypothesis = analysis[part];
   return <div className="pump-evidence">
     <h3>열화 판단 근거</h3>
-    <ModelReference reference={reference} retrospective={retrospective} />
+    <ModelReference reference={reference} retrospective={retrospective} showSource={false} />
     <ModelEvidenceCharts reference={reference} />
-    <p>{detailSpecs[part].evidenceNote} 정상 참조는 모든 구성품이 정상인 UCI 안정 표본입니다.</p>
-    <div className="ops-table-wrap"><table className="ops-table">
-      <thead><tr><th scope="col">센서</th><th scope="col">알림 시점</th><th scope="col">정상 평균</th><th scope="col">정상 표본 수</th></tr></thead>
-      <tbody>{evidence.map(({ id, name, unit, decimals, current, baseline, count, unavailable }) => {
-        const format = (value: number | undefined, missing: string) =>
-          value === undefined || !Number.isFinite(value) ? missing : `${value.toFixed(decimals)} ${unit}`;
-        return <tr key={id}><th scope="row">{name}<small>{id}</small></th>
-          <td>{format(current, unavailable)}</td><td>{format(baseline, "참조 미확보")}</td><td>{count}</td>
-        </tr>;
-      })}</tbody>
-    </table></div>
     <div className="pump-hypothesis">
-      <h4>가설검증 {hypothesis.id} · {hypothesis.question}</h4>
-      <p>{hypothesis.note}</p>
       <details><summary>검정 통계 및 보조 가설</summary>
+        <h4>가설검증 {hypothesis.id} · {hypothesis.question}</h4>
+        <p>{hypothesis.note}</p>
         {testStats(hypothesis.id, hypothesis.primary)}
         {hypothesis.support.map(({ id, result, explanation }) => <div key={id}>
           {testStats(id, result)}
@@ -267,7 +240,7 @@ export default function AlertRigAnalysis() {
   return <div className="page-content">
     <div className="ops-panel-heading">
       <div><h2>{alertItem.name} · {alertItem.id === "pump" ? "알림 비교" : analysis[alertItem.id].title}</h2>
-        <p>알림 상태 {statusText[level]} · 가상 Cycle {cycle} · UCI 원본 Cycle {source}</p></div>
+        <p>알림 상태 {statusText[level]} · 가상 Cycle {cycle}</p></div>
       <Link className="secondary-button" to="/alerts">알림 센터로 돌아가기</Link>
     </div>
     {alertItem.id === "pump"
@@ -275,10 +248,8 @@ export default function AlertRigAnalysis() {
         reference={reference} retrospective={retrospective} />
       : <section className="panel ops-panel pump-analysis">
         <ComponentComparison part={alertItem.id} level={level} valveVisual={valveVisual} />
-        <p className="ops-panel-footnote">{part === "valve"
-          ? "같은 전환 명령을 기준으로 스풀 응답과 유로 전환을 비교합니다. 동작 시간은 가상 시각화 값입니다."
-          : "강조 부위는 점검할 내부 구조를 나타냅니다. 실제 손상 위치는 측정되지 않았습니다."}</p>
-        <ComponentEvidence part={alertItem.id} row={row} reference={reference} retrospective={retrospective} />
+        {part !== "valve" && <p className="ops-panel-footnote">강조 부위는 점검할 내부 구조를 나타냅니다. 실제 손상 위치는 측정되지 않았습니다.</p>}
+        <ComponentEvidence part={alertItem.id} reference={reference} retrospective={retrospective} />
       </section>}
   </div>;
 }

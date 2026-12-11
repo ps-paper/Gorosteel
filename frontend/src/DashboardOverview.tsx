@@ -176,6 +176,7 @@ export function DashboardOverview({
     run.datasetVersion === maintenanceConfig.datasetVersion && run.status !== "COMPLETED"
     ? () => maintenance.activateRecord(run) : undefined;
   const rankedAlerts = run && run.id === maintenance.current?.id ? rankMaintenance(run) : [];
+  const doneAlerts = run && run.id === maintenance.current?.id ? run.alerts.filter(alert => alert.resolvedAt !== undefined).length : 0;
   const observation = run && currentObservation(run);
   const idleRig = useMemo(() => createIdleRig(), []);
   const viewportRig = selectedRig ?? idleRig;
@@ -190,13 +191,25 @@ export function DashboardOverview({
   // 3D 화면을 조작(드래그·휠)하는 동안 오버레이 패널을 숨기고, 조작이 멈춘 뒤 1.5초 지나면 다시 보인다(상단 제목 줄은 유지).
   const backdrop = useRef<HTMLDivElement>(null);
   const [interacting, setInteracting] = useState(false);
+  // 구성품 카드 "상세" → 배경 3D를 해당 구성품의 열화 부위 내부 보기로 줌인.
+  const [focusRequest, setFocusRequest] = useState<{ id: ComponentId; nonce: number }>();
+  // 패널 숨김 타이머는 3D 조작과 "상세" 줌인이 함께 쓴다. 나중 동작이 앞의 예약을 덮어쓰므로,
+  // 줌인 중·후에 사용자가 3D를 만지면 그 조작 기준(멈춘 뒤 1.5초)으로 다시 보인다.
+  const panelTimer = useRef<number | undefined>(undefined);
+  function focusComponent(id: ComponentId) {
+    onPartSelect(id);
+    setFocusRequest({ id, nonce: Date.now() });
+    window.clearTimeout(panelTimer.current);
+    setInteracting(true);
+    // 줌인(외부 1.4초 → 투명 내부 1.4초 → 부위 확대 약 1.3초)이 끝난 뒤 별도 조작이 없으면 2초 후 다시 보인다.
+    panelTimer.current = window.setTimeout(() => setInteracting(false), 1400 + 1400 + 1300 + 2000);
+  }
   useEffect(() => {
     const node = backdrop.current;
     if (!node) return;
-    let timer: number | undefined;
     let dragging = false;
-    const hide = () => { window.clearTimeout(timer); setInteracting(true); };
-    const showLater = (delay = 1500) => { window.clearTimeout(timer); timer = window.setTimeout(() => setInteracting(false), delay); };
+    const hide = () => { window.clearTimeout(panelTimer.current); setInteracting(true); };
+    const showLater = (delay = 1500) => { window.clearTimeout(panelTimer.current); panelTimer.current = window.setTimeout(() => setInteracting(false), delay); };
     const onDown = (event: PointerEvent) => {
       if (!(event.target instanceof HTMLCanvasElement)) return;
       dragging = true; hide();
@@ -220,7 +233,7 @@ export function DashboardOverview({
     window.addEventListener("pointercancel", onUp);
     node.addEventListener("wheel", onWheel, { passive: true });
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(panelTimer.current);
       node.removeEventListener("click", onToolClick);
       node.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
@@ -237,8 +250,7 @@ export function DashboardOverview({
       const sensors = node.querySelector<HTMLElement>(".dashboard-sensor-overlay");
       const bottom = sensors ? sensors.getBoundingClientRect().top + window.scrollY : top + node.offsetHeight;
       document.documentElement.style.setProperty("--hero-top", `${Math.round(top)}px`);
-      document.documentElement.style.setProperty("--hero-bottom", `${Math.round(bottom)}px`);
-    };
+      document.documentElement.style.setProperty("--hero-bottom", `${Math.round(bottom)}px`);    };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -279,6 +291,7 @@ export function DashboardOverview({
               activePart={trendComponent}
               onPartSelect={onPartSelect}
               onPartDetail={onDetail}
+              focusRequest={focusRequest}
             />
           </FactorySuspense> : <div className="panel rig-loading rig-loading-compact" role="status">HYD-01 3D 설비 불러오는 중…</div>}
       </div>
@@ -320,9 +333,9 @@ export function DashboardOverview({
                       <button
                         type="button"
                         className="ops-component-detail-trigger"
-                        onClick={() => onDetail(item.id)}
-                        aria-label={`${item.name} 진단 상세 열기`}
-                        title={`${item.name} 진단 상세`}
+                        onClick={() => focusComponent(item.id)}
+                        aria-label={`${item.name} 열화 부위 3D 내부 보기`}
+                        title={`${item.name} 열화 부위 3D 내부 보기`}
                       >
                         상세 <Icon name="right" size={12} />
                       </button>
@@ -360,6 +373,8 @@ export function DashboardOverview({
                   활성 {rankedAlerts.length}건
                 </span>
               )}
+              {doneAlerts > 0 && <Link className="ops-status normal dashboard-done-count" to="/alerts#done-alerts"
+                title="알림센터 점검 완료 목록 보기">점검 완료 {doneAlerts}건</Link>}
             </div>
             <div className="dashboard-alert-list" aria-live="polite">
               {rankedAlerts.length ? <ol aria-label="점검 우선순위별 알림">

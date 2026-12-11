@@ -13,6 +13,7 @@ import type { Indicator } from "./component-sensors";
 import { maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
 import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, partsWaitSummary, partsWaitingNow, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import { sparePart } from "./spare-parts";
+import { batchTarget, isPendingRepair, openImmediateAlerts, pendingReports } from "./maintenance-batch";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
 import type { MaintenanceController } from "./use-maintenance";
 
@@ -45,6 +46,55 @@ function sensorComparison(part: ComponentId, metric: Indicator, value: number | 
   return { metric, value, stats,
     change: stats && delta !== undefined && Math.abs(stats.mean) > 1e-9 ? 100 * delta / stats.mean : undefined,
     outside: stats && value !== undefined && Number.isFinite(value) && (value < stats.min || value > stats.max) };
+}
+
+/** 정비 대기 묶음 상태(사용자 요청): 빠른 진행률·중단, 또는 대기만 남았을 때 '대기 정비 실행'. */
+function BatchRepairBar({ run, controller }: { run: MaintenanceRun; controller: MaintenanceController }) {
+  const waiting = pendingReports(run);
+  const batch = run.batchRepair;
+  if (!waiting.length) return null;
+  const now = run.observations.length;
+  if (batch && batch.stoppedAt === undefined) {
+    const span = Math.max(1, batch.target - batch.from);
+    return <div className="maintenance-progress batch-repair-bar" role="status">
+      <span>정비 대기 {waiting.length}건 · {batch.target.toLocaleString("ko-KR")} Cycle 입고까지 빠른 진행 ({now.toLocaleString("ko-KR")} Cycle)</span>
+      <progress aria-label="입고까지 빠른 진행" max={span} value={Math.min(span, now - batch.from)} />
+      <button type="button" className="sim-button" onClick={() => controller.stopBatchRepair(run.id)}>중단</button>
+    </div>;
+  }
+  const others = openImmediateAlerts(run).length;
+  const plan = batchTarget(run);
+  return <div className="maintenance-progress batch-repair-bar">
+    <span>{batch?.stoppedAt !== undefined ? `새 즉시점검 알림으로 ${batch.stoppedAt.toLocaleString("ko-KR")} Cycle에서 멈춤 · ` : ""}
+      정비 대기 {waiting.length}건{others ? ` · 즉시점검 ${others}건을 처리하면 함께 정비합니다` :
+        plan ? ` · ${plan.target.toLocaleString("ko-KR")} Cycle 입고 후 함께 정비${plan.capped ? " (실행 끝에 맞춤)" : ""}` : " · 입고 사이클 미확보"}</span>
+    {!others && plan && <button type="button" className="sim-button sim-primary" disabled={controller.modelUnavailable}
+      onClick={() => controller.startBatchRepair(run.id)}>대기 정비 실행</button>}
+  </div>;
+}
+
+/** 처리한 알림도 지우지 않고 남긴다(사용자 요청): 버튼 자리에 '점검 완료' 또는 '정기점검 완료'를 보이고 리포트를 연다. */
+function CompletedAlerts({ run }: { run: MaintenanceRun }) {
+  const done = run.alerts.filter(alert => alert.resolvedAt !== undefined).sort((a, b) => b.cycle - a.cycle);
+  if (!done.length) return null;
+  return <div className="v3-queue maintenance-done-list" aria-label="처리한 알림">{done.map(alert => {
+    const report = run.inspectionReports?.find(item => item.alertId === alert.id);
+    const automatic = report?.autoResult?.kind === "completed" || (!report?.submissions.length);
+    const label = automatic ? "정기점검 완료" : "점검 완료";
+    return <article key={alert.id} className="maintenance-card maintenance-card-done" aria-label={`${component(alert.part).name} ${label}`}>
+      <header className="maintenance-card-head">
+        <h3>{component(alert.part).name}<span className={`ops-status ${alert.level}`}>{statusText[alert.level]}</span></h3>
+      </header>
+      <div className="maintenance-card-meta"><strong className="maintenance-action-label" data-level="done">{label}</strong>
+        <span>{alert.cycle.toLocaleString("ko-KR")} Cycle 발생</span>
+        {report?.autoResult && <span>{report.autoResult.cycle.toLocaleString("ko-KR")} Cycle 정기점검</span>}</div>
+      {report?.autoResult?.note && <p className="sim-muted">{report.autoResult.note}</p>}
+      <div className="sim-actions maintenance-actions">
+        {report ? <Link className="sim-button maintenance-link maintenance-done-button" to={`/alerts?inspection=${encodeURIComponent(report.id)}`}>✓ {label}</Link>
+          : <span className="sim-button maintenance-done-button" aria-disabled="true">✓ {label}</span>}
+      </div>
+    </article>;
+  })}</div>;
 }
 
 function MaintenanceQueue({ controller, heading, intro, run = controller.current, limit, part, showAlertLink, showRigLink, scheduled, readOnly = false }: {
@@ -81,7 +131,8 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
     const risk = event.level === "risk";
     const waiting = event.waitingParts;
     const waitDays = waiting ? Math.max(0, waiting.arrivalCycle - run.observations.length) : 0;
-    const action = waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
+    const pendingRepair = run.inspectionReports?.find(item => item.alertId === event.id)?.pendingRepair && isPendingRepair(run, event.id);
+    const action = pendingRepair ? "정비 대기 · 입고 후 함께 정비" : waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
     const reason = waiting ? `정기점검에서 ${waiting.partIds.map(id => sparePart(id)?.name ?? id).join(", ")} 재고가 없어 발주했습니다. ${waitDays}일 후 입고되면 정비할 수 있습니다.${risk ? " 입고 전까지 위험 상태로 대기합니다." : ""}`
@@ -218,14 +269,23 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
     if (target) target.focus();
     else firstTask.current?.focus();
   }, [hash, current?.id]);
+  // 알림 센터는 지금 처리할 일만 보인다(사용자 요청): 항목이 없는 구역은 통째로 숨긴다.
+  // 즉시점검 구역은 정기점검 진행·실패, 복구 검증, 운전 오류처럼 진행 중인 일이 있으면 목록이 비어도 남긴다.
+  const queued = current ? rankMaintenance(current) : [];
+  const routineActive = Boolean(current?.automaticInspection && !current.automaticInspection.after);
+  const hasDone = Boolean(current?.alerts.some(alert => alert.resolvedAt !== undefined));
+  const showImmediate = queued.some(({ event }) => requiresMaintenance(event)) || routineActive ||
+    Boolean(current?.issue) || current?.status === "MAINTENANCE_VERIFYING";
+  const showScheduled = queued.some(({ event }) => !requiresMaintenance(event));
   if (reportRun && report && reportAlert) return <MaintenanceReport key={report.id}
     run={reportRun} alert={reportAlert} report={report} controller={controller}
     historical={reportRun.id !== current?.id} />;
   return <div className="page-content alerts-page sim-console">
-    <section className="panel sim-panel" ref={firstTask} tabIndex={-1}>
+    {showImmediate && <section className="panel sim-panel" ref={firstTask} tabIndex={-1}>
       <MaintenanceQueue controller={controller} heading="즉시점검" scheduled={false} showRigLink
         intro={<>
           {current && <PartsWaitStatus run={current} />}
+          {current && <BatchRepairBar run={current} controller={controller} />}
           {current?.issue && <p className="sim-cycle-error" role="alert">{current.issue}</p>}
           {current?.status === "MAINTENANCE_VERIFYING" && <p role="status">가상 복구 검증 중</p>}
         </>} />
@@ -233,22 +293,17 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
         <div className="maintenance-progress"><span>예방점검 {worked} / {worked + required.length} 완료</span>
           <progress aria-label="예방점검 진행률" max={worked + required.length} value={worked} /></div>}
       {!current?.automaticInspection?.after && <RoutineInspection run={current} retry={current ? () => controller.retryInspection(current.id) : undefined} />}
-    </section>
-    <section className="panel sim-panel">
+    </section>}
+    {showScheduled && <section className="panel sim-panel">
       <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink />
-    </section>
-    <section className="panel sim-panel"><div className="sim-head"><h2>완료 이력</h2></div>
-      {!current?.automaticInspection?.after && !current?.repairs.length &&
-        !current?.alerts.some(alert => alert.resolvedAt !== undefined && current.inspectionReports?.some(report => report.alertId === alert.id)) &&
-        !current?.inspectionResults.length && <p className="sim-muted">완료된 점검 없음</p>}
-      {current?.automaticInspection?.after && <RoutineInspection run={current} />}<RepairHistory run={current} showRigLink finishedOnly />
-      <ul>{current?.inspectionResults.map(result => <li key={`${result.cycle}:${result.part}`}>{component(result.part).name} · {result.cycle} Cycle · {result.result}</li>)}</ul>
-    </section>
-    {current && <details className="panel sim-panel">
-      <summary>운전 이벤트</summary>
-      <ol className="operation-events">{current.events.map((event, index) =>
-        <li key={`${current.id}:${index}`}>{event.cycle > 0 && `가상 Cycle ${event.cycle} · `}{event.message}</li>)}</ol>
-    </details>}
+    </section>}
+    {!showImmediate && !showScheduled && <p className="sim-muted alerts-empty">
+      지금 처리할 점검이 없습니다.</p>}
+    {hasDone && current && <section className="panel sim-panel" aria-label="점검 완료 목록" id="done-alerts" tabIndex={-1}>
+      <div className="sim-head"><div className="maintenance-section-title"><h2>점검 완료 목록</h2>
+        <span className="maintenance-section-count">{current.alerts.filter(alert => alert.resolvedAt !== undefined).length}건</span></div></div>
+      <CompletedAlerts run={current} />
+    </section>}
   </div>;
 }
 
@@ -572,6 +627,7 @@ export function MaintenancePlayback({ controller, run, readOnly = false, onResum
   const routineInProgress = current?.status === "AUTO_INSPECTING" || current?.status === "INSPECTION_FAILED";
   const showPlayback = routineInProgress || current?.status === "RUNNING" || current?.status === "PAUSED" ||
     (current?.status === "MAINTENANCE_REQUIRED" && !current.issue);
+  const batchLocked = Boolean(current?.batchRepair && current.batchRepair.stoppedAt === undefined);
   const pausePlayback = current?.status === "RUNNING" || (routineInProgress && !current?.manualPause);
   const playbackLabel = routineInProgress
     ? pausePlayback ? "정기점검 후 일시정지" : "정기점검 후 자동 재개"
@@ -599,24 +655,37 @@ export function MaintenancePlayback({ controller, run, readOnly = false, onResum
       {run?.status === "MAINTENANCE_REQUIRED" && <strong>필수 예방점검 대기</strong>}
     </div>
     <div className="sim-actions v3-controls">
-      {!readOnly && !current && <button className="sim-button sim-primary" disabled={controller.loading} onClick={controller.start}>시작</button>}
+      {!readOnly && !current && <button type="button" className="sim-button sim-primary sim-transport-button"
+        aria-label="운전 시작" title="운전 시작" disabled={controller.loading} onClick={controller.start}>
+        <Icon name="play" size={18} />
+      </button>}
       {readOnly ? <button type="button" className="sim-button sim-primary sim-transport-button"
         aria-label="선택한 운전 기록 이어서 실행"
         title={onResumeRecord ? "선택한 운전 기록 이어서 실행" : "이어서 실행할 수 없는 기록"}
         disabled={!onResumeRecord || controller.remote.removing} onClick={onResumeRecord}>
         <Icon name="play" size={18} />
       </button> : showPlayback && <button type="button" className="sim-button sim-primary sim-transport-button"
-        aria-label={playbackLabel} title={playbackLabel} disabled={!pausePlayback && controller.modelUnavailable}
+        aria-label={playbackLabel} title={playbackLabel} disabled={(!pausePlayback && controller.modelUnavailable) || batchLocked}
         onClick={() => controller.pause(pausePlayback)}>
         <Icon name={pausePlayback ? "pause" : "play"} size={18} />
       </button>}
       <button type="button" className="sim-button sim-transport-button" aria-label="현재 운전을 0 Cycle로 되돌리기" title="현재 운전을 0 Cycle로 되돌리기"
-        disabled={readOnly || !current} onClick={controller.reset}>
+        disabled={readOnly ? !run || run.policyVersion !== maintenanceConfig.policyVersion : !current}
+        onClick={() => {
+          if (!readOnly) { controller.reset(); return; }
+          if (run && window.confirm("이 기록을 0 Cycle로 되돌려 다시 실행할까요? 기존 진행 내용은 지워집니다.")) controller.restartRecord(run);
+        }}>
         <Icon name="restart" size={16} />
       </button>
       <button type="button" className="sim-button sim-transport-button" aria-label="운전을 종료하고 실행 기록 저장" title="운전을 종료하고 실행 기록 저장"
         disabled={readOnly || !current} onClick={controller.stop}>
         <Icon name="save" size={16} />
+      </button>
+      <button type="button" className="sim-button sim-transport-button sim-discard-button" aria-label="기록을 저장하지 않고 운전 삭제" title="기록을 저장하지 않고 운전 삭제"
+        disabled={readOnly || !current} onClick={() => {
+          if (window.confirm("현재 운전을 저장하지 않고 삭제할까요? 삭제한 운전은 되돌릴 수 없습니다.")) controller.discard();
+        }}>
+        <Icon name="trash" size={16} />
       </button>
       <button type="button" className="sim-button sim-speed-button"
         aria-label={`재생 배속 ${currentSpeed.label}, ${nextSpeed.label}로 변경`}

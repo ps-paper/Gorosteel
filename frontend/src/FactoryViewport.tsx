@@ -489,6 +489,7 @@ export function FactoryViewport({
   onPartDetail,
   embedded = false,
   idle = false,
+  focusRequest,
 }: {
   rig: RigData;
   inspectionRun?: MaintenanceRun;
@@ -505,6 +506,8 @@ export function FactoryViewport({
   onPartDetail: (id: ComponentId) => void;
   embedded?: boolean;
   idle?: boolean;
+  /** 바깥(대시보드 "상세")에서 특정 구성품의 열화 부위 내부 보기로 줌인을 요청한다. nonce가 바뀔 때마다 한 번 실행. */
+  focusRequest?: { id: ComponentId; nonce: number };
 }) {
   const host = useRef<HTMLDivElement>(null);
   const label = useRef<HTMLButtonElement>(null);
@@ -712,16 +715,22 @@ export function FactoryViewport({
     if (stage && !stage.hydraulic && stage.hydraulicStatus === "loading") {
       stage.listeners.add(syncStageModel);
     }
+    // 성능: 한 번의 포인터 이벤트 안에서는 같은 루트를 여러 번 raycast하므로 결과를 캐시한다(이벤트 끝에서 비움).
+    let meshCache: Map<T.Object3D, T.Mesh[]> | undefined;
     function collectVisibleMeshes(roots: T.Object3D[]) {
       const meshes: T.Mesh[] = [];
       for (const root of roots) {
-        root.traverse((object) => {
-          if (!(object instanceof T.Mesh)) return;
-          for (let parent: T.Object3D | null = object; parent; parent = parent.parent) {
-            if (!parent.visible) return;
-          }
-          meshes.push(object);
-        });
+        const cached = meshCache?.get(root);
+        if (cached) { meshes.push(...cached); continue; }
+        const found: T.Mesh[] = [];
+        let shown = true;
+        for (let parent: T.Object3D | null = root; parent; parent = parent.parent) {
+          if (!parent.visible) { shown = false; break; }
+        }
+        // traverseVisible은 숨겨진 하위 트리를 건너뛰므로 메시마다 조상을 다시 거슬러 올라갈 필요가 없다.
+        if (shown) root.traverseVisible((object) => { if (object instanceof T.Mesh) found.push(object); });
+        meshCache?.set(root, found);
+        meshes.push(...found);
       }
       return meshes;
     }
@@ -1104,8 +1113,23 @@ export function FactoryViewport({
     }
     node.addEventListener("pointerdown", onPointerDown);
     node.addEventListener("pointerup", onPointerUp);
+    // 성능: hover 판정은 프레임당 한 번으로 묶고, 화면을 드래그(회전·이동)하는 동안에는 건너뛴다.
+    let pendingPointer: PointerEvent | undefined;
+    let pointerFrame = 0;
     function onPointerMove(event: PointerEvent) {
-      if (!focusedId) return;
+      if (!focusedId || event.buttons !== 0) return;
+      pendingPointer = event;
+      if (pointerFrame) return;
+      pointerFrame = requestAnimationFrame(() => {
+        pointerFrame = 0;
+        const latest = pendingPointer;
+        pendingPointer = undefined;
+        if (!latest || disposed) return;
+        meshCache = new Map();
+        try { updateHover(latest); } finally { meshCache = undefined; }
+      });
+    }
+    function updateHover(event: PointerEvent) {
       const bounds = hostNode.getBoundingClientRect();
       pointer.set(
         ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
@@ -1191,10 +1215,40 @@ export function FactoryViewport({
     let displayedHydraulicPump = false;
     let lastPumpView: HydraulicPumpView | undefined;
     let lastTelemetry = 0;
+    const pinSizes = new WeakMap<HTMLElement, { w: number; h: number; at: number }>();
     const stopCameraMove = () => { cameraMove = undefined; };
     controls.addEventListener("start", stopCameraMove);
     const visibility = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; });
     visibility.observe(node);
+
+    // 성능: 투명 내부 보기는 처음 들어갈 때 설비 겉의 투명 재질 복제본과 펌프·밸브 상세 모델 재질을 처음 그리느라
+    // 셰이더를 한꺼번에 컴파일해 약 0.2초 멈춘다(줌인 중 끊김). 설비 전체 화면에서 잠시 멈춰 있을 때 한 번 미리 컴파일해 둔다.
+    // 같은 동기 작업 안에서 재질·표시 상태를 바꿨다가 되돌리므로 화면에는 나타나지 않는다.
+    let internalsWarmed = false;
+    let warmTimer: number | undefined;
+    function warmInternalViews() {
+      warmTimer = undefined;
+      if (internalsWarmed || disposed || !(renderer instanceof T.WebGLRenderer)) return;
+      const inspection = fieldInspection();
+      const active = focusedId ? current.current.rig : undefined;
+      if (!inspection || !hydraulic || !active || current.current.step !== "rig" || cameraMove) return;
+      internalsWarmed = true;
+      const states = Object.fromEntries(active.components.map(({ id, severity }) => [id, severity])) as Record<ComponentId, Severity>;
+      const rootVisible = detailedRig.root.visible;
+      try {
+        for (const id of ["valve", "pump", "cooler", "accumulator"] as ComponentId[]) {
+          inspection.apply(id, "transparent", camera.position, 0);
+          detailedRig.update("inside", id, 0, states, false, true);
+          detailedRig.root.visible = true;
+          // compileAsync는 프로그램 생성까지 동기로 하고(병렬 컴파일 확장이 있으면 완료 대기만 비동기) 결과를 캐시한다.
+          void renderer.compileAsync(scene, camera).catch(() => undefined);
+        }
+      } finally {
+        inspection.apply(undefined, "exterior", camera.position, 0);
+        detailedRig.update("overall", current.current.activePart, 0, states, false, false);
+        detailedRig.root.visible = rootVisible;
+      }
+    }
 
     function renderFrame(now: number) {
       if (renderingFailed) return;
@@ -1228,6 +1282,8 @@ export function FactoryViewport({
         attachHydraulicToStage(stage, hydraulic);
       }
       const assembledModelReady = !!hydraulic && hydraulic.unit.parent === scene;
+      if (assembledModelReady && !internalsWarmed && warmTimer === undefined && current.current.step === "rig")
+        warmTimer = window.setTimeout(warmInternalViews, 1500);
       if (assembledModelReady && hydraulic && !plantValidation &&
           (import.meta.env.DEV || current.current.foundryView === "walk" || current.current.foundryView === "safety")) {
         plantValidation = createPlantValidation(hydraulic.unit, floor.equipmentObstacles, floor.shellObstacles, floor.utilityRuns);
@@ -1718,8 +1774,15 @@ export function FactoryViewport({
           // 상시 이름표 대신 호버한 설비의 이름표만 보이고, 투명도 전환으로 부드럽게 나타나고 사라진다.
           pin.style.visibility = visible ? "visible" : "hidden";
           pin.dataset.hover = String(id === hoverComponent);
-          if (visible) visiblePins.push({ pin, x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2,
-            w: pin.offsetWidth, h: pin.offsetHeight });
+          if (visible) {
+            // 성능: offsetWidth를 매 프레임 읽으면 스타일 쓰기 직후 강제 레이아웃이 생기므로 크기를 0.5초마다만 잰다.
+            let size = pinSizes.get(pin);
+            if (!size || now - size.at > 500) {
+              size = { w: pin.offsetWidth, h: pin.offsetHeight, at: now };
+              pinSizes.set(pin, size);
+            }
+            visiblePins.push({ pin, x: (projected.x + 1) * width / 2, y: (1 - projected.y) * height / 2, w: size.w, h: size.h });
+          }
         }
         const placed: { x: number; y: number; w: number; h: number }[] = [];
         for (const { pin, x, y, w, h } of visiblePins.sort((a, b) => b.y - a.y)) {
@@ -1762,6 +1825,8 @@ export function FactoryViewport({
       stage?.listeners.delete(syncStageModel);
       stage?.canvas.removeEventListener("webglcontextlost", reportRenderFailure);
       cancelAnimationFrame(frame);
+      if (pointerFrame) cancelAnimationFrame(pointerFrame);
+      window.clearTimeout(warmTimer);
       resize.disconnect();
       visibility.disconnect();
       controls.removeEventListener("start", stopCameraMove);
@@ -1869,6 +1934,36 @@ export function FactoryViewport({
     setSubpartFocused(true);
     setStep("subpart");
   }
+
+  // 대시보드 "상세": 해당 구성품의 열화 표현 부위(없으면 첫 내부 부품)를 투명 내부 보기로 줌인한다.
+  // 열화 부위는 아래 패널의 "열화 예시" 표시와 같은 규칙(밸브는 점검 시나리오, 그 외는 심각도별 대상)으로 고른다.
+  useEffect(() => {
+    if (!focusRequest) return;
+    const { id } = focusRequest;
+    const severity = rig.components.find(item => item.id === id)?.severity ?? "normal";
+    const target = id === "valve" && valveInspection.note
+      ? (valveInspection.scenario === "inspection-spring" ? 1 : 0)
+      : degradationTargets[id][severity].partIndices[0] ?? 0;
+    setCutaway(false);
+    setFoundryView("station");
+    setComponentView("transparent");
+    setPumpDriving(false);
+    // 사용자가 직접 할 때와 같은 순서로 간다(카메라 이동 약 1.3초씩):
+    // ① 구성품 외부 줌인 → ② 투명 내부 보기(상세 모델을 현장 설비 안에 배치) → ③ 열화 부위 선택.
+    // 중간 단계를 건너뛰면 상세 모델이 배치되기 전 좌표로 카메라를 옮겨 엉뚱한 곳(탱크 덮개)을 확대한다.
+    onPartSelect(id);
+    setInternalPart(0);
+    setSubpartFocused(false);
+    setStep("component");
+    const inside = window.setTimeout(() => setStep("subpart"), 1400);
+    const part = window.setTimeout(() => {
+      setInternalPart(target);
+      setSubpartFocused(true);
+    }, 2800);
+    return () => { window.clearTimeout(inside); window.clearTimeout(part); };
+    // 요청(nonce)이 바뀔 때만 실행한다. 다른 값은 요청 시점의 최신값을 쓰면 충분하다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRequest?.nonce]);
 
   function showExteriorView() {
     setCutaway(false);
