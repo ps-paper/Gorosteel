@@ -13,6 +13,7 @@ import type { ComponentState, Severity } from "./monitoring";
 import { PumpExplorer } from "./PumpExplorer";
 import { createRig } from "./rig-model";
 import { createCoolerInternals } from "./cooler-model";
+import { createAccumulatorInternals } from "./accumulator-model";
 import { cleanValve, valveComparisonEmphasis, valveComparisonPlaybackRate } from "./valve-degradation";
 import type { ValveInspectionVisual } from "./valve-degradation";
 import { valveAlertVisual } from "./valve-inspection";
@@ -84,7 +85,16 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
         cooler.animate(0, severity);
         cooler.root.updateWorldMatrix(true, true);
         bounds.expandByObject(cooler.root);
-        return { scene, cooler, severity, valve: undefined };
+        return { scene, cooler, severity, valve: undefined, accumulator: undefined };
+      }
+      if (part === "accumulator") {
+        // 축압기는 대시보드 3D와 같은 블래더식 구조·수식으로 움직이는 비교 모델을 쓴다(사용자 요청).
+        const accumulator = createAccumulatorInternals();
+        scene.add(accumulator.root);
+        accumulator.animate(0, severity);
+        accumulator.root.updateWorldMatrix(true, true);
+        bounds.expandByObject(accumulator.root);
+        return { scene, accumulator, severity, valve: undefined, cooler: undefined };
       }
       const rig = createRig(scene);
       const states: Record<keyof typeof rig.components, Severity> = {
@@ -96,7 +106,7 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
       rig.components[part].root.traverseVisible(object => {
         if (object instanceof T.Mesh) bounds.expandByObject(object);
       });
-      return { scene, valve: rig.components.valve, severity, cooler: undefined };
+      return { scene, valve: rig.components.valve, severity, cooler: undefined, accumulator: undefined };
     });
     const center = bounds.getCenter(new T.Vector3());
     const radius = bounds.getBoundingSphere(new T.Sphere()).radius;
@@ -156,16 +166,16 @@ function ComponentComparison({ part, level, valveVisual = cleanValve }: {
           previousDraw = now;
           scenes[0].valve?.animate(elapsed, cleanValve.strength, cleanValve.scenario);
           scenes[1].valve?.animate(elapsed, strength, scenario, false, valveComparisonEmphasis);
-          scenes.forEach(({ cooler, severity }) => cooler?.animate(elapsed, severity));
+          scenes.forEach(({ cooler, accumulator, severity }) => { cooler?.animate(elapsed, severity); accumulator?.animate(elapsed, severity); });
           render();
         }
       }
       animationFrame = requestAnimationFrame(animate);
     }
-    if (part === "valve" || part === "cooler") animationFrame = requestAnimationFrame(animate);
+    if (part === "valve" || part === "cooler" || part === "accumulator") animationFrame = requestAnimationFrame(animate);
     return () => {
       cancelAnimationFrame(animationFrame);
-      scenes.forEach(({ cooler }) => cooler?.dispose());
+      scenes.forEach(({ cooler, accumulator }) => { cooler?.dispose(); accumulator?.dispose(); });
       resize.disconnect();
       controls.dispose();
       const geometries = new Set<T.BufferGeometry>();

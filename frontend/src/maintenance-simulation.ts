@@ -169,7 +169,7 @@ export function deferMaintenance(run: MaintenanceRun, id: string, at: number): M
     deferrals: [...(run.deferrals ?? []), { runId: run.id, alertId: id, part: alert.part, episode: alert.episode,
       detectedCycle: alert.cycle, before, at, status: "caution", decision: alert.decision, cautionCycles: 0 }],
     events: [...run.events, { kind: "deferred", part: alert.part, cycle: before.cycle, at,
-      message: `${equipment.find(item => item.id === alert.part)!.name} 작업자 점검 보류` }],
+      message: `${equipment.find(item => item.id === alert.part)!.name} 작업자 정비 보류` }],
   };
   return resumeAfterInspection(next, at);
 }
@@ -179,7 +179,7 @@ export function maintenanceStatus(run: MaintenanceRun, index: number) {
   return incident?.level ?? observedStatus(run, currentObservation(run), index);
 }
 
-export const scheduledInspectionLabel = "점검 보류 · 정기점검 연계";
+export const scheduledInspectionLabel = "정비 보류 · 정기점검 연계";
 
 export function maintenanceDecision(reading: ModelReading | undefined, remaining: number, level: AlertLevel, part?: ComponentId) {
   const blocked = { scheduled: false, deadline: undefined, margin: undefined, safetyMarginMinutes: undefined, safetyMarginReason: undefined,
@@ -248,7 +248,7 @@ export function rankMaintenance(run: MaintenanceRun) {
         : `${name(peer.part)}와 비교 기준이 같아 공동 순위입니다.`
         : otherGroup ? `${name(otherGroup.part)}와의 순위에는 정비 대응 상태가 반영되었습니다.` : undefined;
       result.push({ event, rank, comparison, reasons: [
-        event.waitingParts ? (event.level === "risk" ? "긴급점검 · 부품 대기" : "부품 대기") : event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
+        event.waitingParts ? (event.level === "risk" ? "긴급점검 · 부품 대기" : "부품 대기") : event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 정비 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
         scored ? `위험 점수 ${units(riskScore(event)!)}점 (부품 중요도 ${importance(event)} 반영)` : "",
         comparable ? `보수적 조치 시한 ${units(event.deadline! / 1_440)}일` : "그룹 내 조치 시한 비교 근거 부족",
         scored ? "" : `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,

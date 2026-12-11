@@ -9,10 +9,10 @@ import { maintenanceConfig, partSensorBaselines, sourceRow } from "./maintenance
 import { isExperimentalLabelFeed } from "./model-feed-service";
 import { equipment, statusText } from "./monitoring";
 import { observationHealth } from "./simulation-model-feed";
-import { automaticInspection, estimateAction, inspectionBlock, inspectionOptions, inspectionStatus, inspectionStockScenario, inspectionWorkSummary, reportEvidence } from "./inspection-report";
+import { automaticInspection, autoResultLabel, estimateAction, inspectionBlock, inspectionOptions, inspectionStatus, inspectionStockScenario, inspectionWorkSummary, reportEvidence } from "./inspection-report";
 import type { CheckResult, InspectionDraft, InspectionEvidence, InspectionReport } from "./inspection-report";
 import type { MaintenanceAlert, MaintenanceRun, Observation, Repair } from "./maintenance-simulation";
-import { rankMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { canDeferMaintenance, rankMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import { defaultStockScenario, emptyStockScenario, formatKrw, sparePart, spareParts } from "./spare-parts";
 import type { StockScenario } from "./spare-parts";
 import type { MaintenanceController } from "./use-maintenance";
@@ -379,6 +379,10 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
     ? `입고(${number(arrivalDays)}일 후)가 위험 진입 예상(RUL 하한 ${number(Math.max(0, rulDays))}일)보다 늦습니다. 대기 중 위험 단계에 들어갈 수 있습니다.`
     : arrivalDays !== undefined && safetyDays !== undefined && arrivalDays > safetyDays
       ? `입고(${number(arrivalDays)}일 후)가 안전 여유(${number(Math.max(0, safetyDays))}일)보다 늦습니다. 정비 여유가 부족할 수 있습니다.` : undefined;
+  // 정비 보류(사용자 요청: 알림 카드에서 리포트 안으로 옮김). 정기점검 연계 주의 알림에서만 가능.
+  const deferDialog = useRef<HTMLDialogElement>(null);
+  const canDefer = !historical && alert.scheduled && canDeferMaintenance(run, alert);
+  const defer = () => { controller.defer(run.id, alert.id); navigate(`/alerts#${alert.id}`); };
   const hold = () => { controller.holdRepair(run.id, report.id); navigate(`/alerts#${alert.id}`); };
   const runBatch = () => controller.startBatchRepair(run.id, report.id);
   const dockState = locked ? status : verifying ? "복구 확인 중" : batching ? "정비 대기 빠른 진행 중" : pending ? "정비 대기"
@@ -543,8 +547,8 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
           </li>)}</ul>
         </section>}
         {autoDone && <div className="inspection-callout inspection-auto-done" role="note">
-          <b>정기점검 정비 · 복구 확인 완료</b>
-          <p>{autoDone.cycle.toLocaleString("ko-KR")} Cycle 정기점검에서 처리{autoDone.recovery && autoDone.recovery.repairCycle !== autoDone.cycle
+          <b>{autoResultLabel(autoDone.trigger)} · 복구 확인 완료</b>
+          <p>{autoDone.cycle.toLocaleString("ko-KR")} Cycle {autoResultLabel(autoDone.trigger)} 처리{autoDone.recovery && autoDone.recovery.repairCycle !== autoDone.cycle
             ? ` · ${autoDone.recovery.repairCycle.toLocaleString("ko-KR")} Cycle 부품 입고 후 정비` : ""}</p>
           {autoRecovery ? <p>복구 확인{"fallbackCycle" in autoRecovery ? ` (${autoRecovery.fallbackCycle.toLocaleString("ko-KR")} Cycle 운전 기준)` : ""} · 모델 판정 <b>{autoRecovery.predicted ? statusText[autoRecovery.predicted as keyof typeof statusText] ?? autoRecovery.predicted : "미확보"}</b>
             {autoRecovery.health !== undefined && ` · 건강지수 ${autoRecovery.health.toFixed(2)}`}</p>
@@ -565,6 +569,8 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
         {dockNote && <span>{dockNote}</span>}{!locked && lateWarning && <span className="inspection-dock-warn" role="alert">{lateWarning}</span>}</p>
       {locked ? <Link className="sim-button sim-primary maintenance-link" to="/" onClick={() => controller.select("")}>운전 제어</Link> : <>
         <Link className="sim-button maintenance-link" to={`/alerts#${alert.id}`}>임시 저장하고 나가기</Link>
+        {canDefer && <button type="button" className="sim-button" disabled={verifying || batching}
+          onClick={() => deferDialog.current?.showModal()}>정비 보류</button>}
         {!scheduled && <>
           {status === "복구 실패" && <button type="button" className="sim-button" disabled={verifying || controller.modelUnavailable}
             onClick={() => submit(true)}>기존 조치 복구 확인 재시도</button>}
@@ -578,6 +584,15 @@ export function MaintenanceReport({ run, alert, report, controller, historical =
         </>}
       </>}
     </footer>
+    {canDefer && <dialog ref={deferDialog} className="maintenance-defer-dialog" aria-label="정비 보류 확인">
+      <h3>정비를 보류하시겠습니까?</h3>
+      <p>현재 이상 상태를 해소하지 않고 선택한 배속으로 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생합니다.</p>
+      <p>본 기능은 시뮬레이션 전용이며 실제 설비의 운전 안전성을 보장하지 않습니다.</p>
+      <form method="dialog" className="sim-actions">
+        <button className="sim-button" value="cancel" autoFocus>취소</button>
+        <button className="sim-button sim-primary" value="defer" onClick={defer}>보류 후 가상 운전</button>
+      </form>
+    </dialog>}
   </div>;
 }
 

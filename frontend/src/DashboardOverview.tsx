@@ -381,7 +381,7 @@ export function DashboardOverview({
                 </span>
               )}
               {doneAlerts > 0 && <Link className="ops-status normal dashboard-done-count" to="/alerts#done-alerts"
-                title="알림센터 점검 완료 목록 보기">점검 완료 {doneAlerts}건</Link>}
+                title="알림센터 정비 완료 목록 보기">점검 완료 {doneAlerts}건</Link>}
             </div>
             <div className="dashboard-alert-list" aria-live="polite">
               {rankedAlerts.length ? <ol aria-label="점검 우선순위별 알림">

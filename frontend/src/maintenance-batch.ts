@@ -240,6 +240,7 @@ export function repairArrivedParts(run: MaintenanceRun, at: number, lookup: Mode
         recovery: recoveryOf(verified.repairs.at(-1)?.after, alert.part) } : undefined });
     verified = { ...verified, events: [...verified.events, { kind: "recovery", part: alert.part, cycle, at,
       message: report.autoResult.trigger === "deadline" ? `${name(alert)} 정비 기한 도달 · 자동 정비 완료`
+        : report.autoResult.trigger === "early" ? `${name(alert)} RUL 근거 없음 · 조기점검 자동 정비 완료`
         : `${name(alert)} 정기점검 발주 부품 입고 · 자동 정비 완료` }] };
     // 정기점검 자동 정비는 운전을 멈추지 않는다(사용자 요청). 원래 일시정지였다면 그대로 둔다.
     run = !paused && verified.status === "PAUSED" && !verified.riskPaused ? setMaintenancePaused(verified, false, at) : verified;
@@ -259,7 +260,8 @@ function recoveryOf(frame: Observation | undefined, part: ComponentId) {
  * - 알림이 뜨거나 단계가 오르면 리포트를 자동 작성하고, 현장 점검에서 '이상'으로 나온 부품 중 부족분만 그 사이클에 발주한다.
  * - 정비 기한(위험 진입 RUL 하한 - 안전 여유)이 0 이하가 되거나 위험 알림이 되면 자동 정비한다. 알림이 뜬 사이클에는
  *   하지 않고 최소 1사이클 뒤에 한다(알림센터에서 한 번은 보이도록). 부품이 입고 전이면 입고 사이클에 정비한다.
- *   RUL 값이 없는 주의 알림은 정기점검에서 처리한다.
+ * - 검증된 위험 진입 RUL 하한이 없는 주의 알림(판정 '조기점검')도 정기점검을 기다리지 않고 같은 방식으로 자동 정비한다
+ *   (trigger "early"). 사용자가 보류한 알림도 포함한다(사용자 결정). 정비 대기로 묶어 둔 건은 묶음 정비에 맡긴다.
  */
 export function afterCycle(run: MaintenanceRun, at: number, lookup: ModelLookup): MaintenanceRun {
   return repairArrivedParts(scheduleDeadlineRepairs(autoOrderParts(run, at), at), at, lookup);
@@ -305,13 +307,16 @@ function scheduleDeadlineRepairs(run: MaintenanceRun, at: number): MaintenanceRu
     if (alert.resolvedAt !== undefined || alert.waitingParts || cycle <= alert.cycle) continue;
     const report = run.inspectionReports?.find(item => item.alertId === alert.id);
     if (!report || report.autoResult) continue;
-    const due = alert.level === "risk" || (alert.deadline !== undefined && alert.deadline <= 0);
-    if (!due) continue;
+    const deadline = alert.level === "risk" || (alert.deadline !== undefined && alert.deadline <= 0);
+    const early = !deadline && alert.level === "caution" && !alert.scheduled && alert.decisionRulLowerMinutes === undefined;
+    if (!deadline && !early) continue;
+    if (early && report.pendingRepair) continue;
     const parts = abnormalParts(run, alert);
     const missing = parts.some(need => (partStock(run, need.partId)?.usable ?? 0) < need.qty);
     run = storeInspectionReport(run, { ...report, updatedAt: at, pendingRepair: undefined,
-      autoResult: { kind: "waiting", cycle, at, parts, trigger: "deadline",
-        note: missing ? "정비 기한 도달 · 부품 입고 대기 중 위험 진입 가능" : undefined } });
+      autoResult: { kind: "waiting", cycle, at, parts, trigger: deadline ? "deadline" : "early",
+        note: !missing ? undefined : deadline ? "정비 기한 도달 · 부품 입고 대기 중 위험 진입 가능"
+          : "RUL 근거 없음 · 조기점검 부품 입고 대기 중 위험 진입 가능" } });
   }
   return run;
 }
