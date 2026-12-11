@@ -56,6 +56,16 @@ export type InspectionReport = {
   id: string; runId: string; alertId: string; part: ComponentId; createdAt: number; updatedAt: number;
   evidence: InspectionEvidence; draft: InspectionDraft; submissions: InspectionSubmission[];
   orders?: InspectionOrder[];
+  // 정비 대기(사용자 요청): 부품 입고를 기다리며 다른 알림과 묶어 마지막 입고 사이클에 함께 정비한다.
+  pendingRepair?: { at: number; cycle: number; level: MaintenanceAlert["level"] };
+  // 정기점검 자동 처리(사용자 요청): 정기점검이 리포트를 채우고 발주·정비 완료까지 대신한 결과.
+  // waiting: 발주 후 입고 대기(입고 사이클에 자동 정비), completed: 정기점검 완료.
+  // 알림 발생·단계 상승 때 이상 부품을 자동 발주한 단계(같은 단계에서는 한 번만).
+  autoOrder?: { level: MaintenanceAlert["level"]; cycle: number };
+  autoResult?: { kind: "waiting" | "completed"; cycle: number; at: number; parts?: PartRequirement[]; note?: string;
+    trigger?: "regular" | "deadline";
+    // 정비 직후 표본에서 본 복구 확인(모델 판정). repairCycle: 실제 정비한 사이클(입고 대기였다면 입고 사이클).
+    recovery?: { repairCycle: number; source: number; predicted?: string; health?: number } };
 };
 
 export function reportEvidence(run: MaintenanceRun, alert: MaintenanceAlert, rank?: number): InspectionEvidence {
@@ -274,7 +284,7 @@ export function storeInspectionReport(run: MaintenanceRun, report: InspectionRep
   return { ...run, inspectionReports: [...reports.filter(item => item.id !== report.id), saved] };
 }
 
-export function submitInspection(run: MaintenanceRun, reportId: string, at: number, retry: boolean) {
+export function submitInspection(run: MaintenanceRun, reportId: string, at: number, retry: boolean, batch = false) {
   const saved = run.inspectionReports?.find(item => item.id === reportId);
   const alert = run.alerts.find(item => item.id === saved?.alertId);
   if (!saved || !alert || !canRequestRepair(run, alert)) return run;
@@ -283,9 +293,12 @@ export function submitInspection(run: MaintenanceRun, reportId: string, at: numb
   const repairIndex = run.repairs.length;
   const previousAttempt = prior && run.repairs[prior.verificationIndices.at(-1) ?? prior.repairIndex];
   if (retry && (!prior || !previousAttempt || previousAttempt.result === "confirmed")) return run;
-  if (!retry && inspectionBlock(run, alert, report)) return run;
+  if (!retry && !batch && inspectionBlock(run, alert, report)) return run;
   const action = inspectionOptions(run, alert).actions.find(item => item.id === report.draft.actionId);
   if (!retry && !action) return run;
+  // 일괄 정비: 정비 대기 때 확정한 조치를 그대로 쓴다. 입고가 끝나 재고가 있어야 한다.
+  if (batch && (!action || action.id === "review" || action.id === "scheduled" ||
+    !estimateAction(run, action, inspectionStockScenario(run)).available)) return run;
   const next = requestRepair(run, alert.id, at);
   if (next === run) return run;
   const scenario = inspectionStockScenario(run);
@@ -303,7 +316,7 @@ export function submitInspection(run: MaintenanceRun, reportId: string, at: numb
       checklist: inspectionOptions(run, alert).checklist });
   }
   return storeInspectionReport({ ...next, inspectionStockScenario: scenario },
-    { ...report, submissions: updated, orders, updatedAt: at,
+    { ...report, submissions: updated, orders, updatedAt: at, pendingRepair: undefined,
       draft: retry ? report.draft : { ...report.draft, outcome: undefined, performed: "" } });
 }
 
@@ -311,6 +324,9 @@ export function inspectionStatus(run: MaintenanceRun, report: InspectionReport) 
   const submission = report.submissions.at(-1);
   const repair = submission && run.repairs[submission.verificationIndices.at(-1) ?? submission.repairIndex];
   if (run.verifying === report.alertId) return "복구 검증 중";
+  const resolved = run.alerts.find(item => item.id === report.alertId)?.resolvedAt !== undefined;
+  if (report.autoResult?.kind === "completed" && resolved) return "정기점검 완료";
+  if (report.autoResult?.kind === "waiting" && !resolved) return "정기점검 · 입고 대기";
   if (repair?.result === "confirmed") return "정상 복구";
   const alert = run.alerts.find(item => item.id === report.alertId);
   if (alert?.scheduled && alert.level === "caution")

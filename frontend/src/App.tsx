@@ -66,7 +66,7 @@ const navigation = [
     name: "알림 센터",
     path: "/alerts",
     icon: "alerts",
-    description: "현재 운전의 점검 요청과 완료 이력을 확인합니다.",
+    description: "현재 운전에서 처리할 점검 요청을 확인합니다.",
   },
 ] as const;
 
@@ -151,11 +151,11 @@ function FloatingNav({
       <button
         type="button"
         className="nav-orb-button"
+        title="메뉴 열기"
         aria-label={`메뉴 열기${alerts > 0 ? `, 활성 경보 ${alerts}건` : ""}`}
         aria-expanded={open}
         aria-controls={drawerId}
         aria-haspopup="true"
-        title="메뉴 열기"
         onMouseEnter={openMenu}
         onMouseLeave={scheduleClose}
         onFocus={openMenu}
@@ -424,7 +424,7 @@ function Workspace() {
   };
   const reportPageMeta = {
     name: "예방정비 점검 리포트",
-    description: "진단 근거 → 현장점검 → 정비 조치·비용 → 완료·복구 확인 순서로 점검을 기록합니다.",
+    description: "경보 근거부터 현장점검, 정비 조치·비용, 복구 확인까지 한 화면에서 진행합니다.",
   };
   const reportOpen = section === "alerts" && new URLSearchParams(location.search).has("inspection");
   const page = reportOpen ? reportPageMeta : navigation.find(({ id }) => id === section) ??

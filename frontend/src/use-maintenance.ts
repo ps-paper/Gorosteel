@@ -1,3 +1,4 @@
+import { advanceBatch, afterCycle, completeRegularInspection, holdRepair, releaseHold, startBatchRepair, stopBatchRepair } from "./maintenance-batch";
 import { useEffect, useRef, useState } from "react";
 import { advanceMaintenance, advanceMaintenanceBatch, completeAutomaticInspection, currentObservation, retryAutomaticInspection, createMaintenanceRun, deferMaintenance, finishMaintenanceRun, reopenMaintenanceRun, rewindMaintenanceRun, setMaintenancePaused, verifyRepair } from "./maintenance-simulation";
 import type { MaintenanceRun, ModelLookup } from "./maintenance-simulation";
@@ -29,6 +30,8 @@ export function useMaintenance(dashboardOpen: boolean) {
   const [storageError, setStorageError] = useState(false);
   const [restoring, setRestoring] = useState(true);
   const [startError, setStartError] = useState<string>();
+  // 저장(종료)·삭제 직후에는 지난 기록 대신 0 Cycle(시작 전) 상태를 보인다. 새로 시작하거나 기록을 고르면 해제.
+  const [cleared, setCleared] = useState(false);
   const { feed, status: feedStatus, retry } = useModelFeed();
   const loading = feedStatus === "loading";
   const feedError = feedStatus === "error";
@@ -143,8 +146,9 @@ export function useMaintenance(dashboardOpen: boolean) {
 
   const id = current?.id;
   const status = current?.status;
+  const batching = Boolean(current?.batchRepair && current.batchRepair.stoppedAt === undefined);
   useEffect(() => {
-    if (!id || status !== "RUNNING" || modelUnavailable || restoring) return;
+    if (!id || status !== "RUNNING" || modelUnavailable || restoring || batching) return;
     const msPerCycle = cycleIntervalMs(rate);
     let accounted = performance.now();
     let lastTick = accounted;
@@ -160,10 +164,20 @@ export function useMaintenance(dashboardOpen: boolean) {
       if (!count) return;
       accounted += count * msPerCycle;
       const at = Date.now();
-      change(id, run => advanceMaintenanceBatch(run, count, at, model, rate > baseRate));
+      change(id, run => afterCycle(advanceMaintenanceBatch(run, count, at, model, rate > baseRate), at, model));
     }, 125);
     return () => window.clearInterval(timer);
-  }, [id, status, rate, baseRate, feed, modelUnavailable, restoring]);
+  }, [id, status, rate, baseRate, feed, modelUnavailable, restoring, batching]);
+
+  // 정비 대기 묶음 빠른 진행: 중간 사이클도 모두 계산하되 화면이 멈추지 않게 조금씩 나눠 진행한다.
+  useEffect(() => {
+    if (!id || !batching || modelUnavailable || restoring) return;
+    const timer = window.setInterval(() => {
+      const at = Date.now();
+      change(id, run => advanceBatch(run, 12, at, model));
+    }, 40);
+    return () => window.clearInterval(timer);
+  }, [id, batching, feed, modelUnavailable, restoring]);
 
   useEffect(() => {
     if (!id || status !== "MAINTENANCE_VERIFYING" || modelUnavailable || (loading && current?.modelVersion)) return;
@@ -178,7 +192,7 @@ export function useMaintenance(dashboardOpen: boolean) {
     if (!id || status !== "AUTO_INSPECTING" || restoring || modelUnavailable || (loading && current?.modelVersion)) return;
     const timer = window.setTimeout(() => {
       const at = Date.now();
-      change(id, run => completeAutomaticInspection(run, at, model));
+      change(id, run => completeRegularInspection(run, at, model));
     }, 125);
     return () => window.clearTimeout(timer);
   }, [id, status, restoring, feed, loading, modelUnavailable, current?.modelVersion]);
@@ -227,6 +241,7 @@ export function useMaintenance(dashboardOpen: boolean) {
 
   function start() {
     if (restoring || snapshot.current.current) return;
+    setCleared(false);
     unlockAudio();
     try {
       const at = Date.now();
@@ -255,6 +270,7 @@ export function useMaintenance(dashboardOpen: boolean) {
 
   function activateRecord(record: MaintenanceRun) {
     if (restoring || record.status === "COMPLETED") return;
+    setCleared(false);
     const before = snapshot.current;
     const at = Date.now();
     const restored = restoredSession({ records: [], current: reopenMaintenanceRun(record, at) }).current;
@@ -280,6 +296,27 @@ export function useMaintenance(dashboardOpen: boolean) {
     setStartError(undefined);
   }
 
+  // 저장된 기록(운전 완료 포함)을 0 Cycle로 되돌려 현재 운전으로 다시 연다. 진행 중이던 다른 운전은 일시정지해 기록으로 보낸다.
+  function restartRecord(record: MaintenanceRun) {
+    if (restoring) return;
+    setCleared(false);
+    const before = snapshot.current;
+    const at = Date.now();
+    const next = rewindMaintenanceRun(record, at);
+    silence();
+    lastSound.current = "";
+    const other = before.current?.id !== record.id ? before.current : undefined;
+    const parked = other && setMaintenancePaused(other, true, at);
+    const records = before.records.filter(run => run.id !== next.id && run.id !== parked?.id);
+    if (parked) { records.unshift(parked); remote.save(parked); }
+    snapshot.current = { ...before, current: next, records };
+    setSession(snapshot.current);
+    setRate(maintenanceConfig.defaultPlaybackRate);
+    remote.save(next);
+    select("");
+    setStartError(undefined);
+  }
+
   function reset() {
     const before = snapshot.current;
     if (!before.current) return;
@@ -297,6 +334,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   function stop() {
     const before = snapshot.current;
     if (!before.current) return;
+    setCleared(true);
     const ended = finishMaintenanceRun(before.current, Date.now(), true);
     silence();
     snapshot.current = { ...before, current: undefined, records: [ended, ...before.records.filter(run => run.id !== ended.id)] };
@@ -307,10 +345,26 @@ export function useMaintenance(dashboardOpen: boolean) {
     setStartError(undefined);
   }
 
+  // 현재 운전을 기록으로 남기지 않고 버린다(로컬 세션에서 빼고, 서버에 이미 올라간 사본도 삭제).
+  function discard() {
+    const before = snapshot.current;
+    const run = before.current;
+    if (!run) return;
+    setCleared(true);
+    silence();
+    lastSound.current = "";
+    snapshot.current = { ...before, current: undefined, records: before.records.filter(record => record.id !== run.id) };
+    setSession(snapshot.current);
+    setRate(maintenanceConfig.defaultPlaybackRate);
+    select("");
+    setStartError(undefined);
+    void remote.remove(run.id).catch(() => undefined);
+  }
+
   return {
     remote, removeRecord, activateRecord, referenceFor, feedVersion: feed?.version,
     dashboardRun: selected ? records.find(record => record.id === selected) ??
-      (current?.id === selected ? current : remote.detail) : current ?? localHistory ?? remote.latestRun,
+      (current?.id === selected ? current : remote.detail) : current ?? (cleared ? undefined : localHistory ?? remote.latestRun),
     historyLoading: remote.historyLoading || (Boolean(selected) && remote.loading),
     current, records, selected, select, rate, setRate, muted, loading, restoring, feedError, modelUnavailable, storageError, startError,
     setMuted: () => { if (!muted) silence(); else unlockAudio(); setMuted(!muted); },
@@ -319,9 +373,9 @@ export function useMaintenance(dashboardOpen: boolean) {
       const at = Date.now();
       change(id, run => retryAutomaticInspection(run, at));
     },
-    reset, stop,
+    reset, restartRecord, stop, discard,
     pause: (paused: boolean) => { if (!paused) unlockAudio(); if (id && (paused || !modelUnavailable)) { const at = Date.now(); change(id, run => setMaintenancePaused(run, paused, at)); } },
-    step: () => { if (id && !modelUnavailable) { const at = Date.now(); change(id, run => advanceMaintenance(run, at, model, true)); } },
+    step: () => { if (id && !modelUnavailable) { const at = Date.now(); change(id, run => afterCycle(advanceMaintenance(run, at, model, true), at, model)); } },
     defer: (id: string, alertId: string) => {
       const at = Date.now();
       change(id, run => deferMaintenance(run, alertId, at));
@@ -352,6 +406,14 @@ export function useMaintenance(dashboardOpen: boolean) {
       const at = Date.now();
       change(id, run => orderInspectionParts(run, reportId, at));
     },
+    holdRepair: (id: string, reportId: string) => { const at = Date.now(); change(id, run => holdRepair(run, reportId, at)); },
+    releaseHold: (id: string, reportId: string) => { const at = Date.now(); change(id, run => releaseHold(run, reportId, at)); },
+    startBatchRepair: (id: string, reportId?: string) => {
+      if (modelUnavailable) return;
+      const at = Date.now();
+      change(id, run => startBatchRepair(run, reportId, at, model));
+    },
+    stopBatchRepair: (id: string) => { const at = Date.now(); change(id, run => stopBatchRepair(run, at)); },
     confirmInspection: (id: string, reportId: string, retry = false) => {
       if (modelUnavailable) return;
       const at = Date.now();
