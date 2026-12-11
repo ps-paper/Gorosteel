@@ -6,12 +6,13 @@ import { observationHealth } from "./simulation-model-feed";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { InspectionHistory, MaintenanceReport, inspectionWhen } from "./MaintenanceReport";
 import { Icon } from "./Icons";
+import { autoResultLabel } from "./inspection-report";
 import { classify, equipment, statusText } from "./monitoring";
 import type { ComponentId } from "./monitoring";
 import { componentIndicators, formatIndicator, indicators, linePath } from "./component-sensors";
 import type { Indicator } from "./component-sensors";
 import { maintenanceConfig, partSensorBaselines, operatingMinutes, sourceRow, stableConditionCounts } from "./maintenance-dataset";
-import { activeMaintenanceAlerts, canDeferMaintenance, currentObservation, partsWaitSummary, partsWaitingNow, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, currentObservation, partsWaitSummary, partsWaitingNow, rankMaintenance, requiresMaintenance, scheduledInspectionLabel } from "./maintenance-simulation";
 import { sparePart } from "./spare-parts";
 import { batchTarget, isPendingRepair, openImmediateAlerts, pendingReports } from "./maintenance-batch";
 import type { MaintenanceRun, RunStatus } from "./maintenance-simulation";
@@ -80,14 +81,14 @@ function CompletedAlerts({ run }: { run: MaintenanceRun }) {
   return <div className="v3-queue maintenance-done-list" aria-label="처리한 알림">{done.map(alert => {
     const report = run.inspectionReports?.find(item => item.alertId === alert.id);
     const automatic = report?.autoResult?.kind === "completed" || (!report?.submissions.length);
-    const label = automatic ? "정기점검 완료" : "점검 완료";
+    const label = automatic ? `${autoResultLabel(report?.autoResult?.trigger)} 완료` : "점검 완료";
     return <article key={alert.id} className="maintenance-card maintenance-card-done" aria-label={`${component(alert.part).name} ${label}`}>
       <header className="maintenance-card-head">
         <h3>{component(alert.part).name}<span className={`ops-status ${alert.level}`}>{statusText[alert.level]}</span></h3>
       </header>
       <div className="maintenance-card-meta"><strong className="maintenance-action-label" data-level="done">{label}</strong>
         <span>{alert.cycle.toLocaleString("ko-KR")} Cycle 발생</span>
-        {report?.autoResult && <span>{report.autoResult.cycle.toLocaleString("ko-KR")} Cycle 정기점검</span>}</div>
+        {report?.autoResult && <span>{report.autoResult.cycle.toLocaleString("ko-KR")} Cycle {autoResultLabel(report.autoResult.trigger)}</span>}</div>
       {report?.autoResult?.note && <p className="sim-muted">{report.autoResult.note}</p>}
       <div className="sim-actions maintenance-actions">
         {report ? <Link className="sim-button maintenance-link maintenance-done-button" to={`/alerts?inspection=${encodeURIComponent(report.id)}`}>✓ {label}</Link>
@@ -104,9 +105,6 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
 }) {
   const ranked = run ? rankMaintenance(run).filter(({ event }) =>
     (!part || part === event.part) && (scheduled === undefined || requiresMaintenance(event) !== scheduled)).slice(0, limit) : [];
-  const dialog = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-  const [target, setTarget] = useState<string>();
   const first = ranked[0];
   const header = <>
     <div className="sim-head">
@@ -132,7 +130,7 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
     const waiting = event.waitingParts;
     const waitDays = waiting ? Math.max(0, waiting.arrivalCycle - run.observations.length) : 0;
     const pendingRepair = run.inspectionReports?.find(item => item.alertId === event.id)?.pendingRepair && isPendingRepair(run, event.id);
-    const action = pendingRepair ? "정비 대기 · 입고 후 함께 정비" : waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
+    const action = pendingRepair ? "정비 대기 · 입고 후 함께 정비" : waiting ? (risk ? "긴급점검 · 부품 대기" : "부품 대기") : risk ? "긴급점검" : event.deferred ? "작업자 정비 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검";
     const source = event.origin === "model" || (!event.origin && run.modelVersion) ? modelSource(run.modelVersion) : "UCI 실험 상태";
     const held = event.deferred && run.deferrals?.find(entry => entry.alertId === event.id);
     const reason = waiting ? `정기점검에서 ${waiting.partIds.map(id => sparePart(id)?.name ?? id).join(", ")} 재고가 없어 발주했습니다. ${waitDays}일 후 입고되면 정비할 수 있습니다.${risk ? " 입고 전까지 위험 상태로 대기합니다." : ""}`
@@ -166,24 +164,14 @@ function MaintenanceQueue({ controller, heading, intro, run = controller.current
       {(showAlertLink || limit) && <Link className="sim-button maintenance-link" to={alertTarget(event.id)}>알림 열기</Link>}
       {!readOnly && !limit && <div className="sim-actions maintenance-actions">
         {showRigLink && <Link className="sim-button maintenance-link" to={alertRigPath(run, event)}>3D 모니터링</Link>}
-        {event.scheduled && canDeferMaintenance(run, event) && <button className="sim-button"
-          onClick={() => { setTarget(event.id); dialog.current?.showModal(); }}>점검 보류</button>}
         <Link className="sim-button sim-primary maintenance-link" to={`/alerts?inspection=${encodeURIComponent(event.id)}`}
           onClick={() => controller.openInspection(run.id, event.id, rank)}>
-          {verifying ? "복구 검증 보기" : failed ? "재점검 실행" : inspection ? "점검 계속하기" : "점검 실행"}
+          {verifying ? "복구 검증 보기" : failed ? "재점검 실행" : inspection ? "의사결정" : "점검 실행"}
         </Link>
+        {pendingRepair && <span className="maintenance-pending-badge" role="status">정비 대기중</span>}
       </div>}
     </article>;
   })}
-    <dialog ref={dialog} className="maintenance-defer-dialog" aria-labelledby={titleId}>
-      <h3 id={titleId}>점검을 보류하시겠습니까?</h3>
-      <p>현재 이상 상태를 해소하지 않고 선택한 배속으로 가상 운전을 계속합니다. 구성품 상태가 악화되면 긴급경보가 발생합니다.</p>
-      <p>본 기능은 시뮬레이션 전용이며 실제 설비의 운전 안전성을 보장하지 않습니다.</p>
-      <form method="dialog" className="sim-actions">
-        <button className="sim-button" value="cancel" autoFocus>취소</button>
-        <button className="sim-button sim-primary" value="defer" onClick={() => { if (target) controller.defer(run.id, target); }}>보류 후 가상 운전</button>
-      </form>
-    </dialog>
   </div></>;
 }
 
@@ -295,12 +283,12 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
       {!current?.automaticInspection?.after && <RoutineInspection run={current} retry={current ? () => controller.retryInspection(current.id) : undefined} />}
     </section>}
     {showScheduled && <section className="panel sim-panel">
-      <MaintenanceQueue controller={controller} heading="예정 점검 및 보류" scheduled showRigLink />
+      <MaintenanceQueue controller={controller} heading="정비 보류" scheduled showRigLink />
     </section>}
     {!showImmediate && !showScheduled && <p className="sim-muted alerts-empty">
       지금 처리할 점검이 없습니다.</p>}
-    {hasDone && current && <section className="panel sim-panel" aria-label="점검 완료 목록" id="done-alerts" tabIndex={-1}>
-      <div className="sim-head"><div className="maintenance-section-title"><h2>점검 완료 목록</h2>
+    {hasDone && current && <section className="panel sim-panel" aria-label="정비 완료 목록" id="done-alerts" tabIndex={-1}>
+      <div className="sim-head"><div className="maintenance-section-title"><h2>정비 완료 목록</h2>
         <span className="maintenance-section-count">{current.alerts.filter(alert => alert.resolvedAt !== undefined).length}건</span></div></div>
       <CompletedAlerts run={current} />
     </section>}
@@ -327,7 +315,7 @@ function DeferralReport({ run }: { run: MaintenanceRun }) {
   const entries = run.deferrals ?? [];
   const unrepaired = entries.filter(entry => !entry.recovery);
   return <section className="maintenance-detail-body">
-    <h3>점검 보류 결과</h3>
+    <h3>정비 보류 결과</h3>
     <p>전체 {entries.length}건 · 위험 진입 {entries.filter(entry => entry.riskAt).length}건 · 수동 복구 {entries.filter(entry => entry.recovery?.kind === "manual").length}건 · 자동 정기점검 복구 {entries.filter(entry => entry.recovery?.kind === "automatic").length}건</p>
     {unrepaired.length > 0 && <p>종료 시 미정비 또는 복구 미확인 · {unrepaired.map(entry => component(entry.part).name).join(", ")}</p>}
     {entries.map(entry => {

@@ -63,7 +63,7 @@ export type InspectionReport = {
   // 알림 발생·단계 상승 때 이상 부품을 자동 발주한 단계(같은 단계에서는 한 번만).
   autoOrder?: { level: MaintenanceAlert["level"]; cycle: number };
   autoResult?: { kind: "waiting" | "completed"; cycle: number; at: number; parts?: PartRequirement[]; note?: string;
-    trigger?: "regular" | "deadline";
+    trigger?: "regular" | "deadline" | "early";
     // 정비 직후 표본에서 본 복구 확인(모델 판정). repairCycle: 실제 정비한 사이클(입고 대기였다면 입고 사이클).
     recovery?: { repairCycle: number; source: number; predicted?: string; health?: number } };
 };
@@ -320,13 +320,17 @@ export function submitInspection(run: MaintenanceRun, reportId: string, at: numb
       draft: retry ? report.draft : { ...report.draft, outcome: undefined, performed: "" } });
 }
 
+/** 자동 처리 주체 이름: 정기점검 / 정비 기한 자동 정비 / RUL 근거 없는 조기점검 자동 정비. */
+export const autoResultLabel = (trigger?: "regular" | "deadline" | "early") =>
+  trigger === "deadline" ? "기한 자동 정비" : trigger === "early" ? "조기 자동 정비" : "정기점검";
+
 export function inspectionStatus(run: MaintenanceRun, report: InspectionReport) {
   const submission = report.submissions.at(-1);
   const repair = submission && run.repairs[submission.verificationIndices.at(-1) ?? submission.repairIndex];
   if (run.verifying === report.alertId) return "복구 검증 중";
   const resolved = run.alerts.find(item => item.id === report.alertId)?.resolvedAt !== undefined;
-  if (report.autoResult?.kind === "completed" && resolved) return "정기점검 완료";
-  if (report.autoResult?.kind === "waiting" && !resolved) return "정기점검 · 입고 대기";
+  if (report.autoResult?.kind === "completed" && resolved) return `${autoResultLabel(report.autoResult.trigger)} 완료`;
+  if (report.autoResult?.kind === "waiting" && !resolved) return `${autoResultLabel(report.autoResult.trigger)} · 입고 대기`;
   if (repair?.result === "confirmed") return "정상 복구";
   const alert = run.alerts.find(item => item.id === report.alertId);
   if (alert?.scheduled && alert.level === "caution")

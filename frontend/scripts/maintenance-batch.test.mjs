@@ -113,8 +113,37 @@ test("위험 알림은 1사이클 뒤 자동 정비, 부품이 없으면 입고 
   const report = run.inspectionReports.find(item => item.alertId === alert.id);
   if (run.status !== "AUTO_INSPECTING") {
     assert.notEqual(alert.resolvedAt, undefined, "자동 정비 완료");
-    assert.equal(report.autoResult.trigger, "deadline");
+    // RUL 하한이 없는 주의 단계에서 먼저 조기 자동 정비될 수 있다.
+    assert.ok(["deadline", "early"].includes(report.autoResult.trigger));
     const arrival = Math.max(run.observations.length, ...(report.orders ?? []).map(order => order.arrivalCycle));
     assert.ok(run.observations.length >= Math.min(arrival, run.observations.length));
+  }
+});
+
+test("RUL 근거 없는 주의 알림은 정기점검을 기다리지 않고 조기 자동 정비, 정비 대기로 묶은 건은 제외", () => {
+  const { afterCycle, holdRepair } = jiti("../src/maintenance-batch.ts");
+  const { inspectionStatus } = jiti("../src/inspection-report.ts");
+  const drive = start => {
+    let run = start;
+    for (let i = 0; i < 200 && !run.alerts.some(a => a.resolvedAt !== undefined) && !["COMPLETED", "STOPPED", "AUTO_INSPECTING"].includes(run.status); i++)
+      run = afterCycle(advanceMaintenanceBatch({ ...run, status: run.status === "PAUSED" ? "RUNNING" : run.status, manualPause: false }, 1, 2200), 2200, undefined);
+    return run;
+  };
+  const first = afterCycle(begin([episode("pump", 5)]), 2100, undefined);
+  const alert = first.alerts.find(a => a.part === "pump");
+  assert.equal(alert.decisionRulLowerMinutes, undefined);
+  const run = drive(first);
+  const done = run.alerts.find(a => a.id === alert.id);
+  if (run.status !== "AUTO_INSPECTING") {
+    assert.notEqual(done.resolvedAt, undefined, "정기점검 전 자동 정비");
+    const report = run.inspectionReports.find(item => item.alertId === alert.id);
+    assert.equal(report.autoResult.trigger, "early");
+    assert.equal(inspectionStatus(run, report), "조기 자동 정비 완료");
+  }
+  const report = first.inspectionReports.find(item => item.alertId === alert.id);
+  const held = holdRepair(first, report.id, 2150);
+  if (held !== first) {
+    const next = afterCycle(advanceMaintenanceBatch({ ...held, status: held.status === "PAUSED" ? "RUNNING" : held.status }, 1, 2200), 2200, undefined);
+    assert.equal(next.inspectionReports.find(item => item.alertId === alert.id).autoResult, undefined, "정비 대기 건은 묶음 정비에 맡김");
   }
 });
