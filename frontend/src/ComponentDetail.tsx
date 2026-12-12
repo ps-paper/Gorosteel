@@ -28,7 +28,7 @@ function EvidencePanel({ item, rig, reading }: { item: ComponentState; rig: RigD
       <h2>판단 근거</h2>
       <p>{detailSpecs[item.id].evidenceNote}</p>
       {top.length ? <p className="detail-lda-top"><strong>모델 기여도 (LDA 상위 {top.length})</strong>
-        {top.map(({ sensor, share, toward }) => <span key={sensor}>{sensor} {share}%{toward ? "" : " (반대 방향)"}</span>)}</p>
+        {top.map(({ sensor, label, share, toward }) => <span key={sensor}>{label} {share}%{toward ? "" : " (반대 방향)"}</span>)}</p>
         : <p className="ops-panel-footnote">모델 기여도: 이 Cycle은 LDA 기여도 데이터가 없습니다 (판정 보류·정상 등).</p>}
       <p className="ops-panel-footnote">기여도 비중 = 센서별 |기여| ÷ 전체 합. 아래 표는 주요 모니터링 지표이고, 정상 기준은 안정 상태에서 네 구성품이 모두 정상인 표본의 평균입니다.</p>
       <table className="ops-table analysis-table component-evidence-table" aria-label="모니터링 지표와 정상 기준">

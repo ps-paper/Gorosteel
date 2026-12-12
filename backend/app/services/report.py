@@ -25,7 +25,7 @@ from time import time_ns
 
 from app.config import INSPECTION_INTERVAL_CYCLES
 from app.db import maintenance_connection
-from app.services.model_feed import top_evidence
+from app.services.model_feed import sensor_label, top_evidence
 
 logger = logging.getLogger(__name__)
 COMPONENTS = ("cooler", "valve", "pump", "accumulator")
@@ -263,7 +263,8 @@ def render_mail(report: dict) -> tuple[str, str, str]:
                                           (item["lowConfidence"], "신뢰도 낮음·참고")) if flag]
         health = "—" if item["health"] is None else f"{item['health']:.2f}"
         label = "" if item["labelSeverity"] is None else f" (실험 정답 {STATE_TEXT.get(item['labelSeverity'], item['labelSeverity'])})"
-        evidence = ", ".join(f"{e['sensor']} {e['share']}%" if "share" in e else f"{e['sensor']} {e['value']:+g}"
+        evidence = ", ".join(f"{e.get('label') or sensor_label(e['sensor'])} {e['share']}%" if "share" in e
+                             else f"{e.get('label') or sensor_label(e['sensor'])} {e['value']:+g}"
                              for e in item["evidence"]) or "—"
         lines += [f"{item['reportRank']}. {item['name']} · {item['stateText']}{label} · 건강 지수 {health} · 잔여 수명 {item['rulText']}"
                   + (f" · [{' / '.join(badges)}]" if badges else ""),
