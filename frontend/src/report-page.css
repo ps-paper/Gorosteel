@@ -1,4 +1,4 @@
-/* 2주 예방정비 화면(InspectionReportPage)과 대시보드 예비품 카드. 다크 글래스 테마 변수(theme-glass.css)를 쓴다. */
+/* 2주 리포트 · 예비품 화면(InspectionReportPage)과 대시보드 예비품 카드. 다크 글래스 테마 변수(theme-glass.css)를 쓴다. */
 .report-page { display: grid; gap: 16px; }
 .report-page .ops-panel { padding: 16px 18px; }
 .report-page .ops-panel-heading p { color: var(--secondary); }

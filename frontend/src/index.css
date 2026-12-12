@@ -3054,3 +3054,6 @@
 
 /* 부품 상세: 점검 주기 단축 권장 (FR-29) */
 .detail-stat-grid dd small.detail-shorten, .detail-shorten { color: var(--amber, #f5c84b); font-weight: 650; }
+.detail-lda-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 8px 0 4px; }
+.detail-lda-top strong { margin-right: 4px; }
+.detail-lda-top span { padding: 2px 8px; border-radius: 999px; background: rgba(127, 127, 127, .14); font-variant-numeric: tabular-nums; }

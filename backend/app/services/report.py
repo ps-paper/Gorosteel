@@ -4,7 +4,7 @@
 가상 운전 기록(maintenance_runs.payload)의 마지막 관측 사이클 값(모델 판정·건강 지수·위험 점수·이력 RUL D14)을 그대로 쓴다.
 판단 근거 상위 3개만 같은 원본 사이클의 결과 파일 설명값에서 가져온다.
 
-리포트 순서(FR-27): ① 다음 점검 전 고장(위험 진입) 도달 예상 부품(RUL ≤ 다음 점검까지 남은 일수) 먼저, ② 나머지는 위험 점수 순.
+리포트 순서(FR-27): ① 다음 점검 전 고장(위험 진입) 도달 예상 부품(RUL ≤ 다음 점검까지 남은 일수) 먼저, ② 나머지는 대시보드 순위(긴급도 → 판정 보류는 맨 뒤 → 위험 점수) 순.
 RUL을 쓸 수 없는 부품(냉각기, 축압기)은 위험 점수로만 정한다. 보류 중인 축압기는 위험 점수 0이라 맨 뒤로 간다(D12).
 주기 단축 권장(FR-29): 평균 P-F 간격 ÷ 2 < 점검 주기(14일)인 부품 (현재 밸브 20 ÷ 2 = 10일).
 
@@ -133,7 +133,10 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
             "evidence": top_evidence(source_cycle, part) if source_cycle else [],
             "link": f"{base}/equipment/{part}",
         })
-    parts.sort(key=lambda item: (not item["failsBeforeInspection"], -item["riskScore"], item["component"]))
+    # 점검 전 고장 예상 부품을 맨 위로 올리고, 나머지는 대시보드 순위(긴급도 → 보류 → 위험 점수)를 그대로 따른다.
+    parts.sort(key=lambda item: (not item["failsBeforeInspection"],
+                                 item["dashboardRank"] if item["dashboardRank"] is not None else 99,
+                                 -item["riskScore"], item["component"]))
     for rank, item in enumerate(parts, start=1):
         item["reportRank"] = rank
     spare_parts, spare_line = _spare_parts(payload, cycle)
@@ -142,7 +145,7 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
         "runId": run_id, "generatedAt": _now(), "cycle": cycle, "nextInspection": next_inspection, "daysLeft": days_left,
         "inspectionIntervalCycles": INSPECTION_INTERVAL_CYCLES, "sourceCycle": source_cycle,
         "modelVersion": payload.get("modelVersion"), "policyVersion": payload.get("policyVersion"),
-        "orderRule": "다음 점검 전 고장 가능 부품 먼저, 나머지는 위험 점수 순 (FR-27)",
+        "orderRule": "다음 점검 전 고장 가능 부품 먼저, 나머지는 대시보드 순위 순 (FR-27)",
         "components": parts, "disclaimer": DISCLAIMER, "dayNote": DAY_NOTE,
     }
 

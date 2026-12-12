@@ -71,7 +71,7 @@ const navigation = [
   },
   {
     id: "report",
-    name: "2주 예방정비",
+    name: "2주 리포트 · 예비품",
     path: "/report",
     icon: "shieldCheck",
     description: "정기점검 전에 보내는 메일 리포트와 예비품 재고·발주 판단을 확인합니다.",

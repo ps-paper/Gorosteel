@@ -5,7 +5,7 @@ import { SpareDecisionBadge } from "./InspectionReportPage";
 import type { MaintenanceRun } from "./maintenance-simulation";
 import { spareSummary } from "./spare-summary";
 
-/** 대시보드 오른쪽 '다음 정기점검 · 예비품' 카드: 2주 예방정비 화면의 요약과 바로가기 (차별화 ①·②). */
+/** 대시보드 오른쪽 '다음 정기점검 · 예비품' 카드: 2주 리포트 · 예비품 화면의 요약과 바로가기 (차별화 ①·②). */
 export function DashboardSpareCard({ run }: { run?: MaintenanceRun }) {
   const summary = useMemo(() => run?.observations.length ? spareSummary(run) : undefined, [run]);
   const needed = summary?.rows.filter(row => row.needed) ?? [];

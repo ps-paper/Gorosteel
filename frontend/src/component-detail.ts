@@ -102,3 +102,15 @@ export function rulGuide(id: ComponentId, reading: { held?: boolean; rulPfCycles
   if (reading?.rulCycles === undefined) return { ...plan, text: `P-F 간격(${pf}일) 이상 남음`, lower: undefined };
   return { ...plan, text: `${reading.rulCycles}일`, lower: reading.rulLowerCycles };
 }
+
+/**
+ * 부품 상세 '모델 기여도': LDA가 이 판정을 차순위 등급 대신 고른 점수 차이를 센서별로 나눈 값(reference.explanation.lda)에서
+ * 크기가 큰 센서 상위 n개를 비중(%)으로 보여준다. 비중 = |기여| ÷ 전체 |기여| 합. 판정 쪽으로 민 센서인지(toward)도 함께 준다.
+ */
+export function ldaTop(reading: { reference?: { explanation?: { lda: { contributions: { sensor: string; value: number }[] } } } } | undefined, n = 3) {
+  const contributions = reading?.reference?.explanation?.lda.contributions ?? [];
+  const total = contributions.reduce((sum, { value }) => sum + Math.abs(value), 0);
+  if (!total) return [];
+  return [...contributions].sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, n)
+    .map(({ sensor, value }) => ({ sensor: sensor === "other" ? "기타 센서" : sensor, share: Math.round(Math.abs(value) / total * 100), toward: value >= 0 }));
+}

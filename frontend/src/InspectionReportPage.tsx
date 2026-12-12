@@ -10,7 +10,7 @@ import type { SpareRow, SpareSummary } from "./spare-summary";
 import "./report-page.css";
 
 /**
- * 2주 예방정비 화면 (차별화 ①·②).
+ * 2주 리포트 · 예비품 화면 (차별화 ①·②).
  * ① 정기점검 전에 팀장에게 가는 메일 리포트를 미리 보고 바로 보낸다 (FR-26~30, 백엔드가 만든 내용 그대로).
  * ② 다음 정기점검에 필요한 예비품의 재고·입고·납기를 보고 예약·발주·검토를 판단한다 (FR-32~36).
  */
@@ -201,7 +201,7 @@ export function InspectionReportPage({ run }: { run?: MaintenanceRun }) {
       <div><span>다음 정기점검</span><strong>{summary ? `${days(summary.days)} 후` : preview ? `${preview.daysLeft}일 후` : "—"}</strong>
         <small>{run?.observations.length ? `${run.nextInspection}일째 · 14일 주기` : preview ? `${preview.nextInspection}일째 · 14일 주기` : "14일 주기"}</small></div>
       <div><span>먼저 볼 부품</span><strong>{preview?.components[0]?.name ?? "—"}</strong>
-        <small>{preview?.components[0] ? preview.components[0].failsBeforeInspection ? "점검 전 고장 가능" : `${preview.components[0].stateText} · 위험 점수 순` : "리포트 기준"}</small></div>
+        <small>{preview?.components[0] ? preview.components[0].failsBeforeInspection ? "점검 전 고장 가능" : `${preview.components[0].stateText} · 대시보드 순위와 같음` : "리포트 기준"}</small></div>
       <div data-alert={summary && summary.orderCount > 0 || undefined}><span>발주·검토 필요</span>
         <strong>{summary ? `${summary.orderCount}건` : "—"}</strong>
         <small>{summary ? `예약 ${summary.reserveCount}건 · 예상 발주액 ${formatKrw(summary.orderKrw)}` : "가상 운전 시작 후 계산"}</small></div>
