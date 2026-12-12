@@ -271,6 +271,23 @@ function resumeAfterInspection(run: MaintenanceRun, at: number): MaintenanceRun 
         ? "점검 알림 유지 · 운전 재개 가능" : "운전 재개 가능" }] };
 }
 
+/**
+ * 화면 점검 순서 (12/12 방법 A): 대시보드 점검 순위(rankMaintenance, 경보가 있는 부품)를 먼저 두고,
+ * 경보가 없는 부품은 모델 피드 순위(FR-04 rank) 순으로 뒤에 붙인다. 2주 리포트와 부품 상세의 'N위'가 이 순서를 쓴다.
+ * 리포트를 만들 때 운전 기록에 실어 보내므로(screenOrder) 리포트 1순위 = 화면 1순위가 된다.
+ */
+export function screenOrder(run: MaintenanceRun): ComponentId[] {
+  const alerted = [...new Set(rankMaintenance(run).map(({ event }) => event.part))];
+  const models = currentObservation(run)?.models ?? {};
+  const rank = (id: ComponentId) => models[id]?.rank ?? Number.MAX_SAFE_INTEGER;
+  const rest = equipment.map(item => item.id).filter(id => !alerted.includes(id))
+    .sort((a, b) => rank(a) - rank(b) || equipment.findIndex(item => item.id === a) - equipment.findIndex(item => item.id === b));
+  return [...alerted, ...rest];
+}
+
+/** 서버에 보내는 운전 기록: 화면 점검 순서를 함께 싣는다 (저장·리포트 미리보기·발송·자동 발송이 같은 순서를 쓰도록). */
+export const withScreenOrder = (run: MaintenanceRun) => ({ ...run, screenOrder: screenOrder(run) });
+
 export function retryAutomaticInspection(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.status !== "INSPECTION_FAILED" || !run.automaticInspection) return run;
   return { ...run, status: "AUTO_INSPECTING", issue: undefined,

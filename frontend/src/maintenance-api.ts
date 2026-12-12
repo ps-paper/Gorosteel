@@ -1,4 +1,5 @@
 import { ApiError, requestJson } from "./api-client";
+import { withScreenOrder } from "./maintenance-simulation";
 import type { MaintenanceRun } from "./maintenance-simulation";
 
 export type RunSummary = Pick<MaintenanceRun, "id" | "startedAt"> & {
@@ -32,13 +33,13 @@ export function createMaintenanceApi(base: string) {
     health: (signal?: AbortSignal) => requestJson(`${base}/api/health`, { signal, parse: data => {
       if (!object(data) || data.status !== "ok") throw invalid();
     } }),
-    create: (run: MaintenanceRun) => requestJson<void>(path, { method: "POST", body: run, status: 201 }),
+    create: (run: MaintenanceRun) => requestJson<void>(path, { method: "POST", body: withScreenOrder(run), status: 201 }),
     list: (signal?: AbortSignal) => requestJson(path, { signal, parse: data => {
       if (!Array.isArray(data) || !data.every(validSummary)) throw invalid();
       return data as RunSummary[];
     } }),
     get: (id: string, signal?: AbortSignal) => requestJson(record(id), { signal, parse: data => detail(data, id) }),
-    update: (run: MaintenanceRun) => requestJson<void>(record(run.id), { method: "PUT", body: run }),
+    update: (run: MaintenanceRun) => requestJson<void>(record(run.id), { method: "PUT", body: withScreenOrder(run) }),
     remove: (id: string) => requestJson<void>(record(id), { method: "DELETE", status: 204 }),
     addNote: (id: string, note: { alertId: string; result: string }) =>
       requestJson<void>(`${record(id)}/notes`, { method: "POST", body: note, status: 201 }),

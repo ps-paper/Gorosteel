@@ -97,7 +97,7 @@ export function rulGuide(id: ComponentId, reading: { held?: boolean; rulPfCycles
   const plan = { pf, interval, shorten: interval !== undefined && interval < inspectionDays,
     intervalText: interval === undefined ? undefined : `P-F 간격 ${pf}일 ÷ 2 = ${interval}일` };
   if (reading?.held) return { ...plan, text: "보류 (냉각기 위험 예측, 냉각기 먼저 점검)", lower: undefined };
-  if (id === "cooler") return { ...plan, text: "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)", lower: undefined };
+  if (id === "cooler") return { ...plan, text: "검증 불가 (열화 궤적 1개라 잔여 수명·P-F 곡선 없음)", lower: undefined };
   if (pf === undefined) return { ...plan, text: id === "accumulator" ? "검증 불가 (신뢰도 낮음·참고)" : "검증 불가", lower: undefined };
   if (reading?.rulCycles === undefined) return { ...plan, text: `P-F 간격(${pf}일) 이상 남음`, lower: undefined };
   return { ...plan, text: `${reading.rulCycles}일`, lower: reading.rulLowerCycles };

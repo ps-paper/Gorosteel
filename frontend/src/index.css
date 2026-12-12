@@ -3057,3 +3057,6 @@
 .detail-lda-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; margin: 8px 0 4px; }
 .detail-lda-top strong { margin-right: 4px; }
 .detail-lda-top span { padding: 2px 8px; border-radius: 999px; background: rgba(127, 127, 127, .14); font-variant-numeric: tabular-nums; }
+.detail-checks { margin: 6px 0 6px 18px; padding: 0; }
+.detail-checks li { margin: 3px 0; }
+.detail-checks-tag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: .72em; font-weight: 600; background: rgba(127, 127, 127, .16); vertical-align: middle; }
