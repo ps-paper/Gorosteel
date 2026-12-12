@@ -1,3 +1,4 @@
+import { sensorLabel } from "./component-detail";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { equipment, statusText } from "./monitoring";
@@ -104,8 +105,8 @@ function MailPreview({ preview }: { preview: ReportPreview }) {
           <td>{item.rulText}</td>
           <td>{badges.length ? badges.map(text => <span key={text} className="report-badge">{text}</span>) : "—"}</td>
           <td className="report-evidence">{item.evidence.length
-            ? item.evidence.map(entry => entry.share === undefined ? `${entry.sensor} ${entry.value > 0 ? "+" : ""}${entry.value}`
-              : `${entry.sensor} ${entry.share}%`).join(" · ") : "—"}</td>
+            ? item.evidence.map(entry => entry.share === undefined ? `${entry.label ?? sensorLabel(entry.sensor)} ${entry.value > 0 ? "+" : ""}${entry.value}`
+              : `${entry.label ?? sensorLabel(entry.sensor)} ${entry.share}%`).join(" · ") : "—"}</td>
         </tr>;
       })}</tbody>
     </table></div>

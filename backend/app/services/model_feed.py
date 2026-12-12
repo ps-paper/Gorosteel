@@ -223,8 +223,29 @@ def _cached_reference(file_signature):
     return _reference_rows(file_signature)
 
 
+# 메일·화면에 센서 코드(TS4 등)만 쓰면 정비원이 알아보기 어려워 한글 이름을 앞에 붙인다 (12/13).
+# 대시보드 센서 이름(frontend/src/monitoring.ts)과 같게 두고, 나머지는 측정량 + 번호. 프론트 component-detail.ts와 같은 표.
+SENSOR_NAMES = {
+    "PS1": "시스템 압력", "PS2": "라인 압력", "PS3": "압력 3", "PS4": "압력 4", "PS5": "압력 5", "PS6": "압력 6",
+    "EPS1": "모터 전력", "FS1": "유량", "FS2": "유량 2",
+    "TS1": "오일 온도", "TS2": "온도 2", "TS3": "온도 3", "TS4": "온도 4",
+    "VS1": "진동", "CE": "냉각 효율", "CP": "냉각 동력", "SE": "효율 계수",
+}
+
+
+def sensor_label(sensor: str) -> str:
+    """'TS4' → '온도 4 (TS4)'. 'PS1_std'처럼 통계 접미사가 붙어도 앞 센서 이름을 쓴다."""
+    if sensor == "other":
+        return "기타 센서"
+    name = SENSOR_NAMES.get(sensor.split("_")[0])
+    return f"{name} ({sensor})" if name else sensor
+
+
 def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
-    """FR-26 판단 근거 상위 3개: 그 사이클 LDA 판정에 가장 크게 기여한 센서 (화면 근거와 같은 결과 파일 값)."""
+    """FR-26 판단 근거 상위 3개: 그 사이클 LDA 판정에 가장 크게 기여한 센서 (화면 근거와 같은 결과 파일 값).
+
+    'other'(개별 센서로 나누지 않은 나머지 몫)는 순위에서 뺀다. 비중의 분모에는 포함한다. 화면 ldaTop과 같은 규칙.
+    """
     _, rows = _cached_reference(_signature())
     explanation = rows.get(source_cycle, {}).get(part, {}).get("explanation")
     if not explanation:
@@ -235,7 +256,8 @@ def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
     total = sum(abs(item["value"]) for item in contributions) or 1.0
     items = [item for item in contributions if item["sensor"] != "other"]
     items.sort(key=lambda item: -abs(item["value"]))
-    return [{"sensor": item["sensor"], "value": round(item["value"], 2), "share": round(abs(item["value"]) / total * 100)}
+    return [{"sensor": item["sensor"], "label": sensor_label(item["sensor"]), "value": round(item["value"], 2),
+             "share": round(abs(item["value"]) / total * 100)}
             for item in items[:count]]
 
 

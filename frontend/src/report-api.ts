@@ -10,7 +10,7 @@ export type ReportComponent = {
   rulCycles: number | null; rulLowerCycles: number | null; rulText: string;
   failsBeforeInspection: boolean; shortenInspection: boolean; held: boolean; lowConfidence: boolean;
   /** value = LDA 판정 단계와 차순위 단계의 점수 차이 중 그 센서 몫, share = 그 비중(%) */
-  evidence: { sensor: string; value: number; share?: number }[]; link: string; reportRank: number;
+  evidence: { sensor: string; label?: string; value: number; share?: number }[]; link: string; reportRank: number;
 };
 export type ReportPreview = {
   runId: string; generatedAt: number; cycle: number; nextInspection: number; daysLeft: number;

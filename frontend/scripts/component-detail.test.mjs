@@ -29,8 +29,19 @@ test("모델 기여도: LDA 기여 크기 상위 3개를 비중(%)으로, 판정
   const { ldaTop } = jiti("../src/component-detail.ts");
   const reading = { reference: { explanation: { lda: { contributions: [
     { sensor: "PS1_std", value: 3 }, { sensor: "TS1_mean", value: -1 }, { sensor: "other", value: 0.5 }, { sensor: "FS1_mean", value: 0.5 }] } } } };
+  // 'other'는 순위에서 빠지고(메일과 같은 규칙) 비중 분모에는 남는다. 이름은 한글 + 코드 (12/13).
   assert.deepEqual(ldaTop(reading), [
-    { sensor: "PS1_std", share: 60, toward: true }, { sensor: "TS1_mean", share: 20, toward: false }, { sensor: "기타 센서", share: 10, toward: true }]);
+    { sensor: "PS1_std", label: "시스템 압력 (PS1_std)", share: 60, toward: true },
+    { sensor: "TS1_mean", label: "오일 온도 (TS1_mean)", share: 20, toward: false },
+    { sensor: "FS1_mean", label: "유량 (FS1_mean)", share: 10, toward: true }]);
   assert.deepEqual(ldaTop({ reference: { version: "v" } }), []);
   assert.deepEqual(ldaTop(undefined), []);
+});
+
+test("센서 이름: 메일·화면 판단 근거에 코드 대신 한글 이름 + 코드", () => {
+  const { sensorLabel } = jiti("../src/component-detail.ts");
+  assert.equal(sensorLabel("TS4"), "온도 4 (TS4)");
+  assert.equal(sensorLabel("EPS1"), "모터 전력 (EPS1)");
+  assert.equal(sensorLabel("other"), "기타 센서");
+  assert.equal(sensorLabel("XYZ"), "XYZ");
 });
