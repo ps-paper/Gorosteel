@@ -15,12 +15,13 @@ export async function requestJson<T>(url: string, options: {
   signal?: AbortSignal;
   status?: number;
   parse?: (data: unknown) => T;
+  timeoutMs?: number;
 } = {}): Promise<T> {
   const controller = new AbortController();
   const abort = () => controller.abort();
   options.signal?.addEventListener("abort", abort, { once: true });
   if (options.signal?.aborted) abort();
-  const timer = setTimeout(abort, 5000);
+  const timer = setTimeout(abort, options.timeoutMs ?? 5000);
   try {
     if (controller.signal.aborted) throw new ApiError("cancelled", "Request cancelled");
     const response = await fetch(url, {

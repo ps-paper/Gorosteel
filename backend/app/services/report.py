@@ -87,12 +87,24 @@ def _spare_parts(payload: dict, cycle: int) -> tuple[list[dict], str]:
     return items, "준비할 예비품(가상): " + "; ".join(texts)
 
 
-def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
+def _last_observation(payload: dict) -> dict | None:
     observations = [item for item in payload.get("observations") or []
                     if isinstance(item, dict) and type(item.get("cycle")) is int and isinstance(item.get("models"), dict)]
-    if not observations:
+    return max(observations, key=lambda item: item["cycle"]) if observations else None
+
+
+def _has_readings(payload: dict) -> bool:
+    """마지막 관측에 부품 판정이 하나라도 있어야 리포트가 된다. 판정 파일을 못 불러온 채 저장된 기록은 부품이 0개다."""
+    last = _last_observation(payload)
+    return last is not None and any(isinstance(last["models"].get(part), dict) for part in COMPONENTS)
+
+
+def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
+    last = _last_observation(payload)
+    if last is None:
         raise ReportUnavailable("리포트를 만들 가상 운전 관측이 아직 없습니다")
-    last = max(observations, key=lambda item: item["cycle"])
+    if not _has_readings(payload):
+        raise ReportUnavailable("이 가상 운전 기록에는 모델 판정이 없어 리포트를 만들 수 없습니다")
     cycle = last["cycle"]
     next_inspection = payload.get("nextInspection")
     if type(next_inspection) is not int:
@@ -142,7 +154,7 @@ def _day_based(payload: dict) -> bool:
 
 
 def latest_run(run_id: str | None) -> tuple[str, dict]:
-    """run_id가 없으면 1 Cycle = 1일 기준으로 저장된 가장 최근 가상 운전을 쓴다."""
+    """run_id가 없으면 1 Cycle = 1일 기준이고 모델 판정이 있는 가장 최근 가상 운전을 쓴다."""
     with maintenance_connection() as connection:
         if run_id:
             rows = connection.execute("SELECT id, payload FROM maintenance_runs WHERE id = ?", (run_id,)).fetchall()
@@ -152,10 +164,12 @@ def latest_run(run_id: str | None) -> tuple[str, dict]:
         raise ReportUnavailable(f"가상 운전 기록 {run_id}을(를) 찾을 수 없습니다")
     for row in rows:
         payload = json.loads(row["payload"])
-        if _day_based(payload):
+        if _day_based(payload) and (run_id or _has_readings(payload)):
             return row["id"], payload
     if run_id:
         raise ReportUnavailable("이전 정책(1 Cycle = 12분) 기록이라 리포트를 만들 수 없습니다. 새 가상 운전을 시작해 주세요")
+    if rows:
+        raise ReportUnavailable("모델 판정이 있는 가상 운전 기록이 없습니다. 판정 파일을 불러온 상태로 가상 운전을 진행해 주세요")
     raise ReportUnavailable("저장된 가상 운전 기록이 없습니다")
 
 
@@ -190,7 +204,8 @@ def render_mail(report: dict) -> tuple[str, str, str]:
                                           (item["lowConfidence"], "신뢰도 낮음·참고")) if flag]
         health = "—" if item["health"] is None else f"{item['health']:.2f}"
         label = "" if item["labelSeverity"] is None else f" (실험 정답 {STATE_TEXT.get(item['labelSeverity'], item['labelSeverity'])})"
-        evidence = ", ".join(f"{e['sensor']} {e['value']:+g}" for e in item["evidence"]) or "—"
+        evidence = ", ".join(f"{e['sensor']} {e['share']}%" if "share" in e else f"{e['sensor']} {e['value']:+g}"
+                             for e in item["evidence"]) or "—"
         lines += [f"{item['reportRank']}. {item['name']} · {item['stateText']}{label} · 건강 지수 {health} · 잔여 수명 {item['rulText']}"
                   + (f" · [{' / '.join(badges)}]" if badges else ""),
                   f"   판단 근거: {evidence}" + (f" · {item['link']}" if item["link"].startswith("http") else "")]
@@ -207,7 +222,7 @@ def render_mail(report: dict) -> tuple[str, str, str]:
     body_html = (
         f"<p>{html.escape(lines[0])}<br>{html.escape(lines[1])}</p>"
         "<table border='1' cellpadding='4' cellspacing='0'><tr><th>순서</th><th>부품</th><th>상태</th><th>건강 지수</th>"
-        "<th>잔여 수명</th><th>배지</th><th>판단 근거 상위 3</th></tr>" + "".join(rows) + "</table>"
+        "<th>잔여 수명</th><th>배지</th><th>판단 근거 상위 3 (점수 차이 비중)</th></tr>" + "".join(rows) + "</table>"
         + (f"<p>{html.escape(spare_line)}</p>" if spare_line else "")
         + f"<p>{html.escape(report['dayNote'])}<br>{html.escape(report['disclaimer'])}</p>")
     return subject, "\n".join(lines), body_html

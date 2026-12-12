@@ -255,6 +255,15 @@ thead th { color: var(--muted); background: rgb(255 255 255 / 4%); }
   max-width: calc(100vw - 2 * clamp(290px, 23vw, 380px) - 80px);
   justify-content: center;
 }
+/* 회로·배치 범례도 3D 도구 막대 바로 아래로 옮긴다. 기본 위치(top: 56px)는 전체 화면 배경에서 상단 제목과 겹친다. */
+.dashboard-3d-backdrop .casting-circuit-legend {
+  position: fixed;
+  top: calc(var(--hero-top, 180px) + 48px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2 * clamp(290px, 23vw, 380px) - 80px);
+}
 .dashboard-3d-backdrop .embedded-stage-bottombar {
   position: fixed;
   top: calc(var(--hero-bottom, 700px) - 48px);
@@ -316,6 +325,7 @@ thead th { color: var(--muted); background: rgb(255 255 255 / 4%); }
   .dashboard-hero-center { grid-column: 1 / -1; grid-row: 2; }
   .dashboard-hero .dashboard-sensor-overlay { grid-row: 3; }
   .dashboard-3d-backdrop .embedded-stage-topbar { max-width: calc(100vw - 40px); }
+  .dashboard-3d-backdrop .casting-circuit-legend { max-width: calc(100vw - 40px); }
   .dashboard-3d-backdrop .embedded-stage-bottombar { left: 20px; right: 20px; }
   .dashboard-3d-backdrop .embedded-component-details { width: min(380px, calc(100vw - 32px)); }
 }

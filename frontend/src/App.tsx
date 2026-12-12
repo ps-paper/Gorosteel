@@ -24,6 +24,7 @@ import { useMaintenance } from "./use-maintenance";
 import type { MaintenanceController } from "./use-maintenance";
 import { activeMaintenanceAlerts, currentObservation, requiresMaintenance } from "./maintenance-simulation";
 import "./rig.css";
+import { InspectionReportPage } from "./InspectionReportPage";
 import { useNormalFeed } from "./normal-feed";
 import type { NormalFeed } from "./normal-feed";
 import "./simulation.css";
@@ -67,6 +68,13 @@ const navigation = [
     path: "/alerts",
     icon: "alerts",
     description: "현재 운전에서 처리할 점검 요청을 확인합니다.",
+  },
+  {
+    id: "report",
+    name: "2주 예방정비",
+    path: "/report",
+    icon: "shieldCheck",
+    description: "정기점검 전에 보내는 메일 리포트와 예비품 재고·발주 판단을 확인합니다.",
   },
 ] as const;
 
@@ -193,7 +201,8 @@ function FloatingNav({
         <nav className="side-navigation" aria-label="카테고리 메뉴">
           {[
             { label: "운전 관리", items: navigation.slice(0, 1) },
-            { label: "이상 진단·정비", items: navigation.slice(1) },
+            { label: "이상 진단·정비", items: navigation.slice(1, 3) },
+            { label: "예방정비", items: navigation.slice(3) },
           ].map(({ label, items }) => (
             <div className="nav-group" key={label}>
               <p className="nav-label">{label}</p>
@@ -408,6 +417,11 @@ function SourcePage() {
   </div>;
 }
 
+function ReportPage() {
+  const { maintenance } = useOutletContext<PageContext>();
+  return <InspectionReportPage run={maintenance.current ?? maintenance.dashboardRun} />;
+}
+
 function AlertsPage() {
   const { maintenance } = useOutletContext<PageContext>();
   return <MaintenanceAlerts controller={maintenance} />;
@@ -615,6 +629,7 @@ const router = createBrowserRouter([
       { path: "source", id: "source", Component: SourcePage },
       { path: "sensors", id: "sensors", Component: SensorPage },
       { path: "alerts", id: "alerts", Component: AlertsPage },
+      { path: "report", id: "report", Component: ReportPage },
       { path: "simulation", id: "simulationRedirect", loader: () => redirect("/") },
     ],
   },
