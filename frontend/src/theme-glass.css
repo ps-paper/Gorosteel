@@ -530,3 +530,22 @@ html { background: #0a0f13; }
 /* 3D 상세 패널과 보기 전환 버튼은 재생 버튼 묶음 바로 아래부터(--details-top, DashboardOverview에서 측정) */
 .dashboard-3d-backdrop .embedded-component-details { top: var(--details-top, calc(var(--hero-top, 180px) + 2px)); }
 .dashboard-3d-backdrop .factory-component-view-actions { top: calc(var(--details-top, var(--hero-top, 180px)) + 4px); }
+
+/* ── 사용자 피드백 반영(2026-12-12) ─────────────────────────────── */
+/* 3D 배경 위 글씨 대비: 페이지 설명과 빈 상태 문구가 배경에 묻히지 않게 밝게 + 그림자 */
+.dashboard .topbar-title > p { width: fit-content; padding: 3px 10px; margin-left: -10px; border-radius: 8px; color: #eef3f7; background: rgb(6 12 18 / 55%); text-shadow: 0 1px 2px rgb(0 0 0 / 80%); }
+.dashboard-alert-empty, .dashboard-sensor-empty { color: #dde6ee; }
+.dashboard-alert-empty { background: rgb(6 12 18 / 58%); border-color: rgb(255 255 255 / 22%); }
+/* 건강지수: 운전 전에는 '—' 대신 '대기'와 안내 문구 */
+.equipment-health-pending { color: var(--muted); font-size: 11.5px; }
+.equipment-health-note { margin: 0; font-size: 12px; }
+/* 펌프 누설 등급은 글자 값이라 숫자보다 조금 작게 */
+.ops-metric-value[data-text] { font-size: .8em; }
+.ops-metric-value[data-text] small { margin-left: 6px; }
+/* 모바일(좁은 화면): 핵심 센서 카드를 한 줄에 하나씩, 제목은 한 줄로 */
+@media (max-width: 720px) {
+  .dashboard-hero .dashboard-sensor-overlay .key-sensor-grid { grid-template-columns: minmax(0, 1fr); }
+  .key-sensors-title-row { flex-wrap: wrap; }
+  .key-sensors-title-row h2 { white-space: nowrap; }
+  .dashboard-sensor-overlay .ops-panel-heading { flex-wrap: wrap; gap: 6px 12px; }
+}
