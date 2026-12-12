@@ -123,6 +123,20 @@ export function getComponents(values: number[]) {
 
 export type ComponentState = ReturnType<typeof getComponents>[number];
 
+const pumpLeakLabel: Record<number, string> = { 0: "누설 없음", 1: "경미한 누설", 2: "심한 누설" };
+/**
+ * 구성품 대표 지표를 화면에 보이는 형태로 바꾼다.
+ * 펌프 누설 등급은 숫자(0·1·2 단계)만으로는 좋은지 나쁜지 알기 어려워서(사용자 피드백) 뜻을 앞에 쓰고 등급은 "0/2단계"로 보조 표기한다.
+ */
+export function metricDisplay(item: { id: string; value: number | string; unit: string }) {
+  if (item.id === "pump") {
+    const level = Number(item.value);
+    const label = pumpLeakLabel[level];
+    if (label) return { value: label, unit: `${level}/2단계` };
+  }
+  return { value: String(item.value), unit: item.unit };
+}
+
 export function prioritize(components: ComponentState[]) {
   return [...components].sort(
     (a, b) => statusRank[a.severity] - statusRank[b.severity] || a.order - b.order,

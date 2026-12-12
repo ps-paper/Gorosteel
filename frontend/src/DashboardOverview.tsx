@@ -7,7 +7,7 @@ import { componentIndicators, formatIndicator, indicators, linePath, representat
 import { recentCycleCount, recentRange } from "./sensor-statistics";
 import { maintenanceConfig, sensorBaselines, sourceRow } from "./maintenance-dataset";
 import type { Observation } from "./maintenance-simulation";
-import { equipment, getComponents, statusText } from "./monitoring";
+import { equipment, getComponents, metricDisplay, statusText } from "./monitoring";
 import type { ComponentId, RigData, Series, Severity } from "./monitoring";
 import { MaintenancePlayback, MaintenanceRunResult, MaintenanceTimeline } from "./MaintenanceConsole";
 import { currentObservation, rankMaintenance } from "./maintenance-simulation";
@@ -113,10 +113,12 @@ function KeySensorCard({ item, observation, history, health, retrospective, sele
 /**
  * 설비 데이터 정보: 센서 시계열(구성품별 주요 센서·대표 지표·건강지수)을 현재 관측 Cycle 기준으로 한 표에 모은다.
  */
-function EquipmentDataPanel({ rig, observation, healthFor }: {
+function EquipmentDataPanel({ rig, observation, healthFor, healthPending }: {
   rig?: RigData;
   observation?: Observation;
   healthFor: (id: ComponentId) => number | undefined;
+  /** 가상 운전 전(정상 데모 피드 등)이라 건강지수가 아직 없는 상태 */
+  healthPending?: boolean;
 }) {
   const row = observation ? sourceRow(observation.source) : undefined;
   const value = (indicator: keyof typeof indicators) => {
@@ -142,7 +144,8 @@ function EquipmentDataPanel({ rig, observation, healthFor }: {
                 <th scope="row">{item.name}</th>
                 <td title={`${indicators[primary].name} (${primary})`}>{value(primary)}<small>{indicators[primary].unit}</small></td>
                 <td title={`${indicators[representative].name} (${representative})`}>{value(representative)}<small>{indicators[representative].unit}</small></td>
-                <td>{health === undefined ? "—" : health.toFixed(2)}</td>
+                <td>{health !== undefined ? health.toFixed(2)
+                  : healthPending || !observation ? <span className="equipment-health-pending" title="가상 운전을 시작하면 계산됩니다">대기</span> : "—"}</td>
                 <td><StatusBadge severity={item.severity} /></td>
               </tr>
             );
@@ -150,6 +153,7 @@ function EquipmentDataPanel({ rig, observation, healthFor }: {
         </tbody>
       </table>
       {!rig && <p className="dashboard-sensor-empty">운전 시작 후 표시</p>}
+      {rig && (healthPending || !observation) && <p className="dashboard-sensor-empty equipment-health-note">건강지수(1.00 = 정상)는 가상 운전을 시작하면 계산됩니다.</p>}
     </section>
   );
 }
@@ -306,6 +310,7 @@ export function DashboardOverview({
       <div className="dashboard-hero" ref={hero}>
         <div className="dashboard-left-pane">
           <EquipmentDataPanel rig={selectedRig} observation={normalFeed ? normalFeed.observation : observation}
+            healthPending={Boolean(normalFeed) || !run}
             healthFor={id => normalFeed || !run || !observation ? undefined
               : maintenance.referenceFor(run, observation.source, id, observation.models[id]?.reference)?.health} />
         </div>
@@ -334,7 +339,7 @@ export function DashboardOverview({
                         <span className="ops-metric-label"><Icon name={item.id} size={17} />{item.name}</span>
                         <StatusBadge severity={item.severity} />
                       </span>
-                      <span className="ops-metric-value">{item.value}<small>{item.unit}</small></span>
+                      <span className="ops-metric-value" data-text={item.id === "pump" || undefined}>{metricDisplay(item).value}<small>{metricDisplay(item).unit}</small></span>
                     </button>
                     {/* "상세"는 3D 열화 부위 줌인만 하므로 운전이 없거나 이력을 볼 때도 항상 보인다(사용자 요청). */}
                     {(

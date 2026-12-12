@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import { Icon } from "./Icons";
-import { prioritize, sensors, statusText } from "./monitoring";
+import { metricDisplay, prioritize, sensors, statusText } from "./monitoring";
 import type { ComponentState, RigId, SensorId, Series, Severity } from "./monitoring";
 import { RigViewport } from "./RigViewport";
 import { rigParts, severityColors, degradationTargets } from "./rig-model";
@@ -193,7 +193,7 @@ export default function RigMonitor({
                     <dd>
                       {virtual
                         ? statusText[selected.severity]
-                        : `${selected.value} ${selected.unit} · ${statusText[selected.severity]}`}
+                        : `${metricDisplay(selected).value} ${metricDisplay(selected).unit} · ${statusText[selected.severity]}`}
                     </dd>
                   </div>
                   <div>

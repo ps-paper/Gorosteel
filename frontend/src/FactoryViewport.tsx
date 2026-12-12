@@ -15,7 +15,7 @@ import { createNormalPumpFlow, createPumpLiquid } from "./pump-liquid";
 import { pumpClearances, pumpParts } from "./pump-model";
 import type { ReferenceReading } from "./simulation-model-feed";
 import { Icon } from "./Icons";
-import { sensors, statusText } from "./monitoring";
+import { metricDisplay, sensors, statusText } from "./monitoring";
 import type { RigData, RigId, Severity } from "./monitoring";
 import { ProvenanceTag, TermHelp } from "./ContextHelp";
 import { severityColors } from "./severity-colors";
@@ -2058,7 +2058,7 @@ export function FactoryViewport({
               {statusText[focusedPart.severity]}
             </span>
             <span>
-              {focusedPart.metric}: {focusedPart.value} {focusedPart.unit}
+              {focusedPart.metric}: {metricDisplay(focusedPart).value} {metricDisplay(focusedPart).unit}
             </span>
           </div>
           <dl className="factory-evidence-list">
