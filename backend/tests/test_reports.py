@@ -145,6 +145,44 @@ class ReportTest(unittest.TestCase):
         maintenance.create_run(run(cycle=4))
         self.assertEqual(reports.preview()["mailSubject"], "[고로쇠] 2주 점검 리포트 · 가상 운전 4일째 · 다음 점검 14일째")
 
+    def test_preview_and_send_use_the_run_the_screen_sends_even_if_not_saved(self):
+        # 12/12: the screen's run was never saved (sync timed out) -> "가상 운전 기록을 찾을 수 없습니다".
+        screen = run(cycle=9)
+        preview = reports.preview_run(reports.ReportInput(runId="r1", run=screen))
+        self.assertEqual((preview["runId"], preview["cycle"], preview["daysLeft"]), ("r1", 9, 5))
+        with self.assertRaises(HTTPException) as missing:              # the saved-run path still says not found
+            reports.preview("r1")
+        self.assertEqual(missing.exception.status_code, 404)
+        with mock.patch.dict(os.environ, MAIL_ENV), mock.patch.object(report_service.smtplib, "SMTP", FakeSMTP):
+            result = reports.send(reports.ReportInput(runId="r1", run=screen))
+        self.assertTrue(result["success"])
+        self.assertEqual((reports.history()[0]["runId"], reports.history()[0]["cycle"]), ("r1", 9))
+        old = {**screen, "timing": {"cyclesPerDay": 120}}
+        with self.assertRaises(HTTPException) as refused:
+            reports.preview_run(reports.ReportInput(run=old))
+        self.assertIn("이전 정책", refused.exception.detail)
+        with self.assertRaises(HTTPException) as blank:
+            reports.preview_run(reports.ReportInput(run={**screen, "observations": []}))
+        self.assertEqual(blank.exception.status_code, 404)
+
+    def test_mail_carries_the_screen_spare_decisions(self):
+        spare = {"name": "축압기 질소 충전·측정 키트 <공구>", "partNo": "GS-ACC-CK-01", "decision": "review",
+                 "action": "검토 필요 · 지금 주문해도 늦음", "detail": "보유 0세트로 1세트 부족합니다."}
+        preview = reports.preview_run(reports.ReportInput(run=run(cycle=4), spares=[spare]))
+        self.assertEqual(preview["spareDecisions"][0]["decision"], "review")
+        _, text, body = report_service.render_mail(preview)
+        self.assertIn("예비품 발주 판단(가상 재고):\n- [검토] 축압기 질소 충전·측정 키트 <공구> — 검토 필요 · 지금 주문해도 늦음. 보유 0세트로", text)
+        self.assertIn("&lt;공구&gt;", body)                                   # escaped in HTML
+        self.assertNotIn("<공구>", body)
+        empty = reports.preview_run(reports.ReportInput(run=run(cycle=4), spares=[]))
+        self.assertIn("다음 점검에 필요한 예비품 없음", report_service.render_mail(empty)[1])
+        plain = reports.preview_run(reports.ReportInput(run=run(cycle=4)))  # e.g. auto send: no screen, no section
+        self.assertNotIn("spareDecisions", plain)
+        self.assertNotIn("예비품 발주 판단", report_service.render_mail(plain)[1])
+        with mock.patch.dict(os.environ, MAIL_ENV), mock.patch.object(report_service.smtplib, "SMTP", FakeSMTP):
+            reports.send(reports.ReportInput(run=run(cycle=4), spares=[spare]))
+        self.assertIn("[검토] 축압기", FakeSMTP.sent[0].get_body(("plain",)).get_content())
+
     def test_send_without_mail_settings_is_502_and_recorded(self):
         maintenance.create_run(run())
         with mock.patch.dict(os.environ, {}, clear=False):
@@ -159,7 +197,7 @@ class ReportTest(unittest.TestCase):
     def test_send_delivers_to_configured_team_addresses_only_and_masks_history(self):
         maintenance.create_run(run())
         with mock.patch.dict(os.environ, MAIL_ENV), mock.patch.object(report_service.smtplib, "SMTP", FakeSMTP):
-            result = reports.send(reports.SendInput(runId="r1"))
+            result = reports.send(reports.ReportInput(runId="r1"))
         self.assertTrue(result["success"])
         message = FakeSMTP.sent[0]
         self.assertEqual(message["To"], "leader@example.test, member@example.test")

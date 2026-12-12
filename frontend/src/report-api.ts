@@ -1,4 +1,5 @@
 import { apiBase, maintenanceApiEnabled } from "./api-client";
+import type { MaintenanceRun } from "./maintenance-simulation";
 import type { ComponentId, Severity } from "./monitoring";
 
 /** 2주 점검 리포트 API (FR-26~30, 백엔드 app/routers/reports.py). */
@@ -13,8 +14,11 @@ export type ReportComponent = {
 export type ReportPreview = {
   runId: string; generatedAt: number; cycle: number; nextInspection: number; daysLeft: number;
   orderRule: string; components: ReportComponent[]; spareLine?: string; mailSubject: string;
+  /** 화면이 보낸 예비품 판단(차별화 ②). 메일에 그대로 실린다. */
+  spareDecisions?: SpareDecisionNote[];
   disclaimer: string; dayNote: string;
 };
+export type SpareDecisionNote = { name: string; partNo: string; decision: "order" | "review" | "reserve"; action: string; detail: string };
 export type ReportHistoryItem = {
   id: number; sentAt: number; runId: string; cycle: number; nextInspection: number;
   trigger: "manual" | "auto" | string; recipients: string[]; success: boolean | null; detail: string;
@@ -48,11 +52,17 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = 20000):
   }
 }
 
+// 화면이 보고 있는 운전 기록을 함께 보낸다. 서버 저장은 비동기라 늦거나 한 번 실패하면 멈추므로(maintenance-sync.ts),
+// runId로만 찾으면 "가상 운전 기록을 찾을 수 없습니다"나 화면보다 뒤처진 리포트가 나왔다 (12/12).
+// 예비품 판단은 화면(spare-summary.ts)에서만 계산하고, 그 결과 문장을 메일에 싣도록 함께 보낸다.
+const runBody = (run?: MaintenanceRun, spares?: SpareDecisionNote[]) => ({
+  method: "POST", headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(run ? { runId: run.id, run, ...(spares ? { spares } : {}) } : {}),
+});
+
 export const reportApi = {
-  preview: (runId?: string) => call<ReportPreview>(`/preview${runId ? `?run_id=${encodeURIComponent(runId)}` : ""}`),
+  preview: (run?: MaintenanceRun, spares?: SpareDecisionNote[]) => call<ReportPreview>("/preview", runBody(run, spares)),
   // SMTP 응답 대기(백엔드 15초)보다 길게 기다린다.
-  send: (runId?: string) => call<SendResult>("/send", {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId: runId ?? null }),
-  }, 30000),
+  send: (run?: MaintenanceRun, spares?: SpareDecisionNote[]) => call<SendResult>("/send", runBody(run, spares), 30000),
   history: (limit = 20) => call<ReportHistoryItem[]>(`?limit=${limit}`),
 };

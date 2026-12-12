@@ -153,6 +153,24 @@ def _day_based(payload: dict) -> bool:
     return not isinstance(timing, dict) or timing.get("cyclesPerDay", 1) == 1
 
 
+def given_run(run: dict) -> tuple[str, dict]:
+    """화면이 보낸 가상 운전 기록을 그대로 쓴다.
+
+    화면 기록은 비동기로 서버에 저장되고, 저장이 한 번 시간 초과되면 그 운전은 더 저장되지 않는다
+    (maintenance-sync.ts). 그래서 run_id로 서버에서 찾으면 "찾을 수 없음"이나 화면보다 뒤처진 리포트가 나왔다 (12/12).
+    """
+    run_id = run.get("id")
+    if not isinstance(run_id, str) or not run_id:
+        raise ReportUnavailable("가상 운전 기록에 id가 없습니다")
+    if not _day_based(run):
+        raise ReportUnavailable("이전 정책(1 Cycle = 12분) 기록이라 리포트를 만들 수 없습니다. 새 가상 운전을 시작해 주세요")
+    return run_id, run
+
+
+def find_run(run_id: str | None, run: dict | None = None) -> tuple[str, dict]:
+    return given_run(run) if run is not None else latest_run(run_id)
+
+
 def latest_run(run_id: str | None) -> tuple[str, dict]:
     """run_id가 없으면 1 Cycle = 1일 기준이고 모델 판정이 있는 가장 최근 가상 운전을 쓴다."""
     with maintenance_connection() as connection:
@@ -187,6 +205,29 @@ def mail_settings() -> dict:
     }
 
 
+DECISION_TEXT = {"order": "발주", "review": "검토", "reserve": "예약"}
+
+
+def attach_spares(report: dict, spares: list[dict] | None) -> dict:
+    """화면이 계산한 다음 점검 예비품 판단(차별화 ②, FR-32~36)을 메일에 싣는다.
+    재고·납기 계산은 화면(spare-summary.ts) 한 곳에서만 하고, 서버는 받은 문장을 그대로 보여 준다.
+    None(자동 발송처럼 화면이 없을 때)이면 이 단락을 빼고, 빈 목록이면 '필요 없음'을 적는다."""
+    if spares is not None:
+        report["spareDecisions"] = spares
+    return report
+
+
+def _spare_decision_lines(report: dict) -> list[str]:
+    spares = report.get("spareDecisions")
+    if spares is None:
+        return []
+    if not spares:
+        return ["예비품 발주 판단(가상 재고): 다음 점검에 필요한 예비품 없음"]
+    return ["예비품 발주 판단(가상 재고):"] + [
+        f"- [{DECISION_TEXT.get(item['decision'], item['decision'])}] {item['name']} — {item['action']}. {item['detail']}"
+        for item in spares]
+
+
 def mask(address: str) -> str:
     """발송 이력에 주소를 그대로 노출하지 않는다 (배포 화면은 외부에서도 열린다)."""
     name, _, domain = address.partition("@")
@@ -218,11 +259,19 @@ def render_mail(report: dict) -> tuple[str, str, str]:
             f"<td>{html.escape(item['stateText'] + label)}</td><td>{health}</td><td>{html.escape(item['rulText'])}</td>"
             f"<td>{html.escape(' / '.join(badges)) or '—'}</td><td>{html.escape(evidence)}</td></tr>")
     spare_line = report.get("spareLine") or ""
+    decisions = _spare_decision_lines(report)
+    header = lines[:2]
+    lines += [""] + decisions if decisions else []
     lines += ["", spare_line, report["dayNote"], report["disclaimer"]] if spare_line else ["", report["dayNote"], report["disclaimer"]]
+    decision_html = ""
+    if decisions:
+        items = "".join(f"<li>{html.escape(text[2:])}</li>" for text in decisions[1:])
+        decision_html = f"<p><b>{html.escape(decisions[0].rstrip(':'))}</b></p>" + (f"<ul>{items}</ul>" if items else "")
     body_html = (
-        f"<p>{html.escape(lines[0])}<br>{html.escape(lines[1])}</p>"
+        f"<p>{html.escape(header[0])}<br>{html.escape(header[1])}</p>"
         "<table border='1' cellpadding='4' cellspacing='0'><tr><th>순서</th><th>부품</th><th>상태</th><th>건강 지수</th>"
         "<th>잔여 수명</th><th>배지</th><th>판단 근거 상위 3 (점수 차이 비중)</th></tr>" + "".join(rows) + "</table>"
+        + decision_html
         + (f"<p>{html.escape(spare_line)}</p>" if spare_line else "")
         + f"<p>{html.escape(report['dayNote'])}<br>{html.escape(report['disclaimer'])}</p>")
     return subject, "\n".join(lines), body_html
@@ -262,10 +311,10 @@ def _record(connection, report: dict, trigger: str, recipients: list[str], succe
     return cursor.lastrowid
 
 
-def send_report(run_id: str | None, trigger: str = "manual") -> dict:
-    run_id, payload = latest_run(run_id)
+def send_report(run_id: str | None, trigger: str = "manual", run: dict | None = None, spares: list[dict] | None = None) -> dict:
+    run_id, payload = find_run(run_id, run)
     settings = mail_settings()
-    report = build_report(run_id, payload, settings["public_url"])
+    report = attach_spares(build_report(run_id, payload, settings["public_url"]), spares)
     try:
         deliver(report, settings)
         success, detail = True, "발송 완료"
