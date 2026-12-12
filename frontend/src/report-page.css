@@ -107,6 +107,76 @@
 .report-send-result[data-ok="true"] { background: var(--green-soft); color: var(--green); }
 .report-send-result[data-ok="false"] { background: var(--red-soft); color: #ff9b9b; }
 
+.report-mail-spares {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 3%);
+  font-size: 12.5px;
+}
+.report-mail-spares ul { display: grid; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
+.report-mail-spares li .report-decision { margin-right: 6px; }
+.report-mail-spares li small { display: block; margin-top: 2px; color: var(--secondary); font-size: 11.5px; }
+.report-mail-spares p { margin: 4px 0 0; color: var(--secondary); }
+
+/* ② 예비품: 결론 한 줄 → 필요한 부품 카드 → 재고 현황 → 판단 기준(접힘) */
+.spare-plan { display: grid; gap: 12px; }
+.spare-verdict {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 3%);
+}
+.spare-verdict strong { font-size: 16px; }
+.spare-verdict span { color: var(--secondary); font-size: 12.5px; }
+.spare-verdict[data-tone="alert"] { border-color: rgb(245 200 75 / 45%); border-left-color: var(--amber); background: var(--amber-soft); }
+.spare-verdict[data-tone="alert"] strong { color: var(--amber); }
+.spare-verdict[data-tone="ok"] { border-left-color: var(--green); }
+.spare-verdict[data-tone="ok"] strong { color: var(--green); }
+.spare-verdict[data-tone="calm"] { border-left-color: var(--muted); }
+
+.spare-cards { display: grid; gap: 10px; }
+.spare-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 4%);
+}
+.spare-card[data-decision="order"] { border-color: rgb(245 200 75 / 45%); }
+.spare-card[data-decision="review"] { border-color: rgb(214 69 69 / 60%); }
+.spare-card header { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.spare-card header strong { font-size: 14px; }
+.spare-card header small { color: var(--muted); font-size: 11px; }
+.spare-why { margin: 0; color: var(--secondary); font-size: 12px; }
+.spare-stock { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.spare-stock > div { padding: 6px 8px; border-radius: 6px; background: rgb(255 255 255 / 4%); }
+.spare-stock dt { color: var(--muted); font-size: 11px; }
+.spare-stock dd { margin: 0; font-size: 15px; font-weight: 700; }
+.spare-stock dd small { display: block; color: var(--muted); font-size: 10.5px; font-weight: 400; }
+.spare-stock > div[data-short] dd { color: var(--amber); }
+.spare-card[data-decision="review"] .spare-stock > div[data-short] dd { color: #ff9b9b; }
+.spare-action { margin: 0; font-size: 14px; }
+.spare-card[data-decision="order"] .spare-action b { color: var(--amber); }
+.spare-card[data-decision="review"] .spare-action b { color: #ff9b9b; }
+.spare-card[data-decision="reserve"] .spare-action b { color: var(--green); }
+.spare-action span { color: var(--secondary); font-size: 12.5px; }
+.spare-detail { margin: 0; color: var(--secondary); font-size: 12.5px; line-height: 1.55; }
+
+.spare-subtitle { margin: 4px 0 0; font-size: 13.5px; }
+.spare-subtitle small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
+.spare-stock-table td[data-empty] { color: var(--muted); }
+.spare-hint { color: var(--secondary); font-size: 11.5px; }
+
+.report-rule { color: var(--muted); font-size: 11.5px; }
+.report-rule summary { cursor: pointer; color: var(--secondary); }
+.report-rule ul { margin: 6px 0 0; padding-left: 18px; line-height: 1.7; }
+.report-rule b { color: var(--secondary); }
+
 /* 대시보드 오른쪽 '다음 정기점검 · 예비품' 카드 */
 .dashboard-spare-card .dashboard-spare-lines { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .dashboard-spare-card .dashboard-spare-lines li {
