@@ -24,3 +24,13 @@ test("냉각기는 검증 불가, 축압기는 신뢰도 낮음, 판정 보류�
   assert.equal(rulGuide("accumulator", {}, 14).text, "검증 불가 (신뢰도 낮음·참고)");
   assert.equal(rulGuide("accumulator", { held: true }, 14).text, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)");
 });
+
+test("모델 기여도: LDA 기여 크기 상위 3개를 비중(%)으로, 판정 반대쪽 센서도 표시, 데이터가 없으면 빈 목록", () => {
+  const { ldaTop } = jiti("../src/component-detail.ts");
+  const reading = { reference: { explanation: { lda: { contributions: [
+    { sensor: "PS1_std", value: 3 }, { sensor: "TS1_mean", value: -1 }, { sensor: "other", value: 0.5 }, { sensor: "FS1_mean", value: 0.5 }] } } } };
+  assert.deepEqual(ldaTop(reading), [
+    { sensor: "PS1_std", share: 60, toward: true }, { sensor: "TS1_mean", share: 20, toward: false }, { sensor: "기타 센서", share: 10, toward: true }]);
+  assert.deepEqual(ldaTop({ reference: { version: "v" } }), []);
+  assert.deepEqual(ldaTop(undefined), []);
+});

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { Icon } from "./Icons";
-import { detailSpecs, monitoringEvidence, rulGuide } from "./component-detail";
+import { detailSpecs, ldaTop, monitoringEvidence, rulGuide } from "./component-detail";
 import { statusText } from "./monitoring";
 import type { ComponentState, RigData } from "./monitoring";
 import { stageText } from "./sensor-statistics";
@@ -10,6 +10,7 @@ import type { MaintenanceRun } from "./maintenance-simulation";
 import { maintenanceConfig } from "./maintenance-dataset";
 import { virtualDuration } from "./maintenance-monitoring";
 import { isExperimentalLabelFeed, modelSource } from "./model-feed-service";
+import type { ModelReading } from "./simulation-model-feed";
 
 const hypothesis = {
   cooler: "H01 · 실험 등급별 냉각 효율(CE_mean) 차이 · ε² 0.888",
@@ -18,14 +19,18 @@ const hypothesis = {
   accumulator: "H04 · PS1_std와 유온(TS1_mean) · 유온 보정 효과는 상태별 회귀 기울기 가정 위반으로 해석에 주의가 필요합니다.",
 };
 
-function EvidencePanel({ item, rig }: { item: ComponentState; rig: RigData }) {
+function EvidencePanel({ item, rig, reading }: { item: ComponentState; rig: RigData; reading?: ModelReading }) {
   const source = getRigCycle(rig.rigId, rig.sourceCycleId + 1)!;
   const evidence = monitoringEvidence(item.id, source);
+  const top = ldaTop(reading);
   return (
     <section className="panel ops-panel component-detail-panel" aria-label="판단 근거">
       <h2>판단 근거</h2>
       <p>{detailSpecs[item.id].evidenceNote}</p>
-      <p className="ops-panel-footnote">주요 모니터링 지표 · 모델 기여도 미산출. 정상 기준은 안정 상태이며 네 구성품이 모두 정상인 표본의 평균입니다.</p>
+      {top.length ? <p className="detail-lda-top"><strong>모델 기여도 (LDA 상위 {top.length})</strong>
+        {top.map(({ sensor, share, toward }) => <span key={sensor}>{sensor} {share}%{toward ? "" : " (반대 방향)"}</span>)}</p>
+        : <p className="ops-panel-footnote">모델 기여도: 이 Cycle은 LDA 기여도 데이터가 없습니다 (판정 보류·정상 등).</p>}
+      <p className="ops-panel-footnote">기여도 비중 = 센서별 |기여| ÷ 전체 합. 아래 표는 주요 모니터링 지표이고, 정상 기준은 안정 상태에서 네 구성품이 모두 정상인 표본의 평균입니다.</p>
       <table className="ops-table analysis-table component-evidence-table" aria-label="모니터링 지표와 정상 기준">
           <thead><tr><th scope="col">지표</th><th scope="col">현재 측정값</th><th scope="col">정상 기준</th><th scope="col">정상 대비</th></tr></thead>
           <tbody>{evidence.map(({ id, name, unit, decimals, current, baseline, minimum, maximum, count, unavailable }) => {
@@ -102,7 +107,7 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
           <p className="ops-panel-footnote">잔여 수명은 1 Cycle = 하루 1회 측정을 가정한 가상 일수입니다 (D13) · UCI 실험 장치 데이터 기반, 실제 설비 검증 전</p>
           {hasModel && reading?.held && <p className="ops-panel-footnote">냉각기가 위험으로 예측된 사이클이라 축압기 판정을 보류합니다. 냉각기를 먼저 점검합니다 (D12).</p>}
         </section>
-        <EvidencePanel item={item} rig={rig} />
+        <EvidencePanel item={item} rig={rig} reading={hasModel ? reading : undefined} />
         <p className="detail-hypothesis-note">
           <strong>가설검증과 점검 근거</strong>
           <span>{hypothesis[item.id]}</span>

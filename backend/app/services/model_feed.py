@@ -7,7 +7,7 @@
 - 결정 D12: 냉각기가 위험(3%)으로 예측된 사이클에서는 축압기 판정을 보류한다(held). 축압기는 목표 미달이라
   lowConfidence(신뢰도 낮음·참고)로 표시한다.
 - FR-02 등급별 확률, FR-04 위험 점수·순위, FR-05 점검 권고를 사이클마다 계산해 싣는다.
-  순위는 긴급도 먼저, 같은 긴급도 안에서 위험 점수 순이다.
+  순위는 긴급도 먼저, 같은 긴급도 안에서 판정 보류(D12)는 맨 뒤, 나머지는 위험 점수 순이다.
 결과 파일이 없거나 형식이 틀리면 예전처럼 UCI 라벨만으로 피드를 만든다(version uci-label-v0).
 """
 import csv
@@ -192,10 +192,10 @@ def judge_cycle(labels: dict[str, int], models: dict[str, dict]) -> dict[str, di
             component["riskScore"] = 0.0 if component.get("held") else round(
                 risk_score(part, component["health"], risk_probability), 4)
         # PM 결정(12/7): 정비 순위는 긴급도(위험 > 주의 > 관찰 > 정상) 먼저, 같은 긴급도 안에서 위험 점수 순.
-        # 판정 보류(D12)는 판정이 없는 상태라 긴급도를 정상과 같게 두고(위험 점수 0), 정상 부품 중 점수 높은 쪽보다 앞서지 않게 한다.
+        # 판정 보류(D12)는 판정이 없는 상태라 긴급도를 정상과 같게 두고(위험 점수 0), 같은 긴급도 안에서도 항상 맨 뒤에 둔다.
         ranked = sorted(components, key=lambda part: (
             URGENCY["normal" if components[part].get("held") else components[part]["predicted"]],
-            -components[part]["riskScore"], part))
+            bool(components[part].get("held")), -components[part]["riskScore"], part))
         for rank, part in enumerate(ranked, start=1):
             component = components[part]
             component["rank"] = rank
