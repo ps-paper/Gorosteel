@@ -1,4 +1,5 @@
 import { apiBase, maintenanceApiEnabled } from "./api-client";
+import { withScreenOrder } from "./maintenance-simulation";
 import type { MaintenanceRun } from "./maintenance-simulation";
 import type { ComponentId, Severity } from "./monitoring";
 
@@ -9,7 +10,7 @@ export type ReportComponent = {
   rulCycles: number | null; rulLowerCycles: number | null; rulText: string;
   failsBeforeInspection: boolean; shortenInspection: boolean; held: boolean; lowConfidence: boolean;
   /** value = LDA 판정 단계와 차순위 단계의 점수 차이 중 그 센서 몫, share = 그 비중(%) */
-  evidence: { sensor: string; value: number; share?: number }[]; link: string; reportRank: number;
+  evidence: { sensor: string; label?: string; value: number; share?: number }[]; link: string; reportRank: number;
 };
 export type ReportPreview = {
   runId: string; generatedAt: number; cycle: number; nextInspection: number; daysLeft: number;
@@ -57,7 +58,7 @@ async function call<T>(path: string, init: RequestInit = {}, timeoutMs = 20000):
 // 예비품 판단은 화면(spare-summary.ts)에서만 계산하고, 그 결과 문장을 메일에 싣도록 함께 보낸다.
 const runBody = (run?: MaintenanceRun, spares?: SpareDecisionNote[]) => ({
   method: "POST", headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(run ? { runId: run.id, run, ...(spares ? { spares } : {}) } : {}),
+  body: JSON.stringify(run ? { runId: run.id, run: withScreenOrder(run), ...(spares ? { spares } : {}) } : {}),
 });
 
 export const reportApi = {

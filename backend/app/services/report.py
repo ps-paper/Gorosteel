@@ -4,8 +4,10 @@
 가상 운전 기록(maintenance_runs.payload)의 마지막 관측 사이클 값(모델 판정·건강 지수·위험 점수·이력 RUL D14)을 그대로 쓴다.
 판단 근거 상위 3개만 같은 원본 사이클의 결과 파일 설명값에서 가져온다.
 
-리포트 순서(FR-27): ① 다음 점검 전 고장(위험 진입) 도달 예상 부품(RUL ≤ 다음 점검까지 남은 일수) 먼저, ② 나머지는 위험 점수 순.
-RUL을 쓸 수 없는 부품(냉각기, 축압기)은 위험 점수로만 정한다. 보류 중인 축압기는 위험 점수 0이라 맨 뒤로 간다(D12).
+리포트 순서(FR-27, 12/12 방법 A): 화면이 운전 기록에 실어 보낸 점검 순서(screenOrder)를 그대로 쓴다. 화면 순서 =
+대시보드 점검 순위(경보 부품: 위험 → 즉시 정비할 주의 → 정기점검 연계 → 작업자 보류, 같은 묶음은 위험 점수 순) 다음에
+경보 없는 부품을 모델 순위(긴급도 → 판정 보류는 맨 뒤 → 위험 점수)로. 그래서 리포트 1순위 = 화면 1순위다.
+화면 순서가 없는 옛 기록은 ① 다음 점검 전 고장 예상 부품(RUL ≤ 남은 일수) 먼저, ② 나머지는 모델 순위로 정한다.
 주기 단축 권장(FR-29): 평균 P-F 간격 ÷ 2 < 점검 주기(14일)인 부품 (현재 밸브 20 ÷ 2 = 10일).
 
 메일 계정은 환경 변수(.env)에만 둔다(NFR-11). 수신자는 설정된 팀원 주소만 쓰고, 요청 본문으로 받지 않는다.
@@ -23,7 +25,7 @@ from time import time_ns
 
 from app.config import INSPECTION_INTERVAL_CYCLES
 from app.db import maintenance_connection
-from app.services.model_feed import top_evidence
+from app.services.model_feed import sensor_label, top_evidence
 
 logger = logging.getLogger(__name__)
 COMPONENTS = ("cooler", "valve", "pump", "accumulator")
@@ -53,7 +55,7 @@ def _rul(part: str, reading: dict) -> tuple[float | None, str]:
     if reading.get("held"):
         return None, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)"
     if part == "cooler":
-        return None, "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)"
+        return None, "검증 불가 (열화 궤적 1개라 잔여 수명·P-F 곡선 없음)"
     pf = _number(reading.get("rulPfCycles"))
     if reading.get("rulValidated") is not True or pf is None:
         return None, "검증 불가 (신뢰도 낮음·참고)" if part == "accumulator" else "검증 불가"
@@ -99,6 +101,14 @@ def _has_readings(payload: dict) -> bool:
     return last is not None and any(isinstance(last["models"].get(part), dict) for part in COMPONENTS)
 
 
+def _screen_order(payload: dict) -> list[str] | None:
+    """화면 점검 순서(frontend maintenance-simulation.ts screenOrder). 네 부품이 한 번씩 들어 있을 때만 쓴다."""
+    order = payload.get("screenOrder")
+    if isinstance(order, list) and len(order) == len(COMPONENTS) and set(order) == set(COMPONENTS):
+        return order
+    return None
+
+
 def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
     last = _last_observation(payload)
     if last is None:
@@ -133,7 +143,15 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
             "evidence": top_evidence(source_cycle, part) if source_cycle else [],
             "link": f"{base}/equipment/{part}",
         })
-    parts.sort(key=lambda item: (not item["failsBeforeInspection"], -item["riskScore"], item["component"]))
+    order = _screen_order(payload)
+    if order:
+        # 12/12 방법 A: 화면이 보낸 점검 순서(대시보드 점검 순위 → 나머지는 모델 순위)를 그대로 쓴다. 리포트 1순위 = 화면 1순위.
+        parts.sort(key=lambda item: order.index(item["component"]) if item["component"] in order else len(order))
+    else:
+        # 화면 순서가 없는 옛 기록: 점검 전 고장 예상 부품 먼저, 나머지는 모델 순위(긴급도 → 보류 → 위험 점수).
+        parts.sort(key=lambda item: (not item["failsBeforeInspection"],
+                                     item["dashboardRank"] if item["dashboardRank"] is not None else 99,
+                                     -item["riskScore"], item["component"]))
     for rank, item in enumerate(parts, start=1):
         item["reportRank"] = rank
     spare_parts, spare_line = _spare_parts(payload, cycle)
@@ -142,7 +160,7 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
         "runId": run_id, "generatedAt": _now(), "cycle": cycle, "nextInspection": next_inspection, "daysLeft": days_left,
         "inspectionIntervalCycles": INSPECTION_INTERVAL_CYCLES, "sourceCycle": source_cycle,
         "modelVersion": payload.get("modelVersion"), "policyVersion": payload.get("policyVersion"),
-        "orderRule": "다음 점검 전 고장 가능 부품 먼저, 나머지는 위험 점수 순 (FR-27)",
+        "orderRule": "화면 점검 순위와 같음 (대시보드 점검 순위 → 나머지는 모델 순위, FR-27)" if order else "다음 점검 전 고장 가능 부품 먼저, 나머지는 모델 순위 순 (FR-27)",
         "components": parts, "disclaimer": DISCLAIMER, "dayNote": DAY_NOTE,
     }
 
@@ -245,7 +263,8 @@ def render_mail(report: dict) -> tuple[str, str, str]:
                                           (item["lowConfidence"], "신뢰도 낮음·참고")) if flag]
         health = "—" if item["health"] is None else f"{item['health']:.2f}"
         label = "" if item["labelSeverity"] is None else f" (실험 정답 {STATE_TEXT.get(item['labelSeverity'], item['labelSeverity'])})"
-        evidence = ", ".join(f"{e['sensor']} {e['share']}%" if "share" in e else f"{e['sensor']} {e['value']:+g}"
+        evidence = ", ".join(f"{e.get('label') or sensor_label(e['sensor'])} {e['share']}%" if "share" in e
+                             else f"{e.get('label') or sensor_label(e['sensor'])} {e['value']:+g}"
                              for e in item["evidence"]) or "—"
         lines += [f"{item['reportRank']}. {item['name']} · {item['stateText']}{label} · 건강 지수 {health} · 잔여 수명 {item['rulText']}"
                   + (f" · [{' / '.join(badges)}]" if badges else ""),

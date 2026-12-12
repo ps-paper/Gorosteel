@@ -83,3 +83,50 @@ export function monitoringEvidence(component: ComponentId, row: ReplayCycle) {
     };
   });
 }
+
+/**
+ * 부품 상세의 잔여 수명·점검 간격 안내 (FR-24·25·29). 백엔드 메일(report.py _rul)과 같은 규칙이다.
+ * - 판정 보류(D12) → 보류 사유, 냉각기 → 검증 불가(궤적 1개), P-F 간격이 없는 부품 → 검증 불가
+ * - P 탐지 전(잔여 수명 없음) → "P-F 간격(N일) 이상 남음"
+ * - 점검 간격 제안 = P-F 간격 ÷ 2, 이 값이 정기점검 주기보다 짧으면 "점검 주기 단축 권장"
+ */
+export function rulGuide(id: ComponentId, reading: { held?: boolean; rulPfCycles?: number; rulCycles?: number; rulLowerCycles?: number } | undefined,
+  inspectionDays: number) {
+  const pf = id === "pump" || id === "valve" ? reading?.rulPfCycles : undefined;
+  const interval = pf === undefined ? undefined : Math.round(pf / 2 * 10) / 10;
+  const plan = { pf, interval, shorten: interval !== undefined && interval < inspectionDays,
+    intervalText: interval === undefined ? undefined : `P-F 간격 ${pf}일 ÷ 2 = ${interval}일` };
+  if (reading?.held) return { ...plan, text: "보류 (냉각기 위험 예측, 냉각기 먼저 점검)", lower: undefined };
+  if (id === "cooler") return { ...plan, text: "검증 불가 (열화 궤적 1개라 잔여 수명·P-F 곡선 없음)", lower: undefined };
+  if (pf === undefined) return { ...plan, text: id === "accumulator" ? "검증 불가 (신뢰도 낮음·참고)" : "검증 불가", lower: undefined };
+  if (reading?.rulCycles === undefined) return { ...plan, text: `P-F 간격(${pf}일) 이상 남음`, lower: undefined };
+  return { ...plan, text: `${reading.rulCycles}일`, lower: reading.rulLowerCycles };
+}
+
+/**
+ * 부품 상세 '모델 기여도': LDA가 이 판정을 차순위 등급 대신 고른 점수 차이를 센서별로 나눈 값(reference.explanation.lda)에서
+ * 크기가 큰 센서 상위 n개를 비중(%)으로 보여준다. 비중 = |기여| ÷ 전체 |기여| 합. 판정 쪽으로 민 센서인지(toward)도 함께 준다.
+ */
+export function ldaTop(reading: { reference?: { explanation?: { lda: { contributions: { sensor: string; value: number }[] } } } } | undefined, n = 3) {
+  const contributions = reading?.reference?.explanation?.lda.contributions ?? [];
+  const total = contributions.reduce((sum, { value }) => sum + Math.abs(value), 0);
+  if (!total) return [];
+  // 'other'(개별 센서로 나누지 않은 나머지)는 순위에서 빼고 비중 분모에만 넣는다 — 메일 판단 근거(백엔드 top_evidence)와 같은 규칙 (12/13).
+  return contributions.filter(({ sensor }) => sensor !== "other").sort((a, b) => Math.abs(b.value) - Math.abs(a.value)).slice(0, n)
+    .map(({ sensor, value }) => ({ sensor, label: sensorLabel(sensor), share: Math.round(Math.abs(value) / total * 100), toward: value >= 0 }));
+}
+
+/** 센서 코드 → 정비원이 읽는 이름. 대시보드 센서 이름(monitoring.ts)과 같게, 백엔드 model_feed.SENSOR_NAMES와 같은 표 (12/13). */
+const sensorNames: Record<string, string> = {
+  PS1: "시스템 압력", PS2: "라인 압력", PS3: "압력 3", PS4: "압력 4", PS5: "압력 5", PS6: "압력 6",
+  EPS1: "모터 전력", FS1: "유량", FS2: "유량 2",
+  TS1: "오일 온도", TS2: "온도 2", TS3: "온도 3", TS4: "온도 4",
+  VS1: "진동", CE: "냉각 효율", CP: "냉각 동력", SE: "효율 계수",
+};
+
+/** 'TS4' → '온도 4 (TS4)', 'PS1_std' → '시스템 압력 (PS1_std)', 'other' → '기타 센서'. */
+export function sensorLabel(sensor: string) {
+  if (sensor === "other") return "기타 센서";
+  const name = sensorNames[sensor.split("_")[0]];
+  return name ? `${name} (${sensor})` : sensor;
+}

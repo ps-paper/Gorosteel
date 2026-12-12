@@ -54,3 +54,21 @@ def handoff_summary(feed_version: str | None, path: Path = HANDOFF_MANIFEST) -> 
     if summary is None:
         return None
     return {**summary, "matchesFeed": summary["version"] is not None and summary["version"] == feed_version}
+
+
+def model_info(feed_version: str | None, path: Path = HANDOFF_MANIFEST) -> dict | None:
+    """FR-12: 배포된 모델 8개의 버전·학습일·평가 지표(시간 블록 5-fold macro F1)와 부품별 모델 종류."""
+    try:
+        manifest = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        logger.warning("Could not read model handoff manifest at %s", path, exc_info=True)
+        return None
+    evaluation = manifest.get("evaluation") or {}
+    components = {
+        part: {kind: {key: spec.get(key) for key in ("file", "model", "output")} for kind, spec in models.items() if isinstance(spec, dict)}
+        for part, models in (manifest.get("components") or {}).items() if isinstance(models, dict)}
+    version = evaluation.get("modelVersion")
+    return {"version": version, "createdAt": manifest.get("createdAt"), "trainingData": manifest.get("trainingData"),
+            "timeAssumption": manifest.get("timeAssumption"), "inputColumns": len(manifest.get("inputColumns") or []),
+            "evaluation": {"method": evaluation.get("official"), "blockCvMacroF1": evaluation.get("blockCvF1")},
+            "components": components, "feedVersion": feed_version, "matchesFeed": version is not None and version == feed_version}

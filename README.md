@@ -2,9 +2,9 @@
 
 **유압 시스템 4대 핵심 부품 통합 이상진단 및 정비 의사결정 시스템**
 
-압력·유량·온도·진동 신호로 유압 시스템의 냉각기, 밸브, 펌프, 축압기 상태를 각각 분류하고, 대시보드에서 설비별 점검 우선순위를 보여 줍니다.
+압력·유량·온도·진동 신호로 유압 시스템의 냉각기, 밸브, 펌프, 축압기 상태를 각각 분류하고, 대시보드에서 설비별 점검 우선순위를 보여 줍니다. 여기에 잔여 수명(P-F 곡선), 2주 정기점검 전 메일 리포트, 예비품 재고·발주 판단을 더했습니다.
 
-- 핵심 기술: RandomForest, 상태별 F1·재현율 평가, React 대시보드
+- 핵심 기술: 상태 분류 LDA(4개 부품), 건강 지수 회귀 RandomForest(밸브·펌프)·Ridge(냉각기·축압기) (결정 D7), 시간 블록 5-fold 평가(D4), FastAPI + React(TypeScript, Vite, 3D) 대시보드, Docker·Render 배포, Airflow 재학습 게이트(D9)
 - 제철소 맥락: 포스코 광양 3연주 유압설비 이상감지 사례. 연주 세그먼트, 압연 AGC 실린더
 - 분석 기준: [docs/G-1.md](docs/G-1.md) (강의 지식 베이스). 분석 도구와 판단 원칙은 G-1을 따릅니다.
 
@@ -15,25 +15,27 @@
 ```
 Gorosteel/
 ├─ frontend/            React 대시보드 (Vite)
-│  └─ src/
-│     ├─ api/           백엔드 호출 함수
-│     ├─ components/    화면 조각 (부품 카드 등)
-│     └─ App.jsx        메인 화면
+│  ├─ src/              App.tsx(화면 경로), DashboardOverview·InspectionReportPage 등 화면, *-api.ts 백엔드 호출
+│  └─ scripts/          node --test 시험 (*.test.mjs)
 ├─ backend/             FastAPI 서버
 │  └─ app/
 │     ├─ main.py        서버 진입점
 │     ├─ config.py      경로·설정
 │     ├─ routers/       API 엔드포인트
 │     ├─ schemas/       요청·응답 형식
-│     └─ services/      모델 불러오기 등 처리 로직
+│     └─ services/      모델 결과 파일 읽기(model_feed), 리포트·메일(report) 등
+│  └─ tests/            unittest
 ├─ ml/                  데이터 분석·모델 학습
 │  ├─ notebooks/        전처리·EDA·학습 노트북
 │  │  └─ 01_preprocessing.ipynb   원본 → 분석용 CSV (정제 초안)
-│  └─ models/           학습된 모델 저장 (git 제외)
+│  ├─ pipeline/         재학습·블록 평가·게이트·배포 (Airflow DAG가 호출)
+│  └─ models/           인계 모델 8개(handoff/)와 화면 결과 파일(uci-lda-health.json)
 ├─ data/
 │  ├─ raw/              UCI 원본 (git 제외, 약 600MB)
 │  └─ processed/        분석용 CSV
-└─ docs/                G-1, 진행 요약
+├─ deploy/              Render 배포용 Dockerfile (화면 + API 한 컨테이너)
+├─ docs/                G-1, 진행 요약
+└─ 문서/                산출물 PDF (기획·분석·모델·설계·회의·발표)
 ```
 
 | 경로 | 내용 | git |
@@ -82,7 +84,7 @@ pip install -r ml/requirements.txt
 jupyter notebook ml/notebooks
 ```
 
-프론트엔드가 `/api`로 보내는 요청은 개발 서버가 백엔드(8000번 포트)로 전달합니다. 화면에 "백엔드: 연결됨"이 보이면 둘이 제대로 이어진 것입니다.
+프론트엔드가 `/api`로 보내는 요청은 개발 서버가 백엔드(8000번 포트)로 전달합니다. 대시보드에 4개 부품 상태가 보이고 "판정 데이터 파일을 불러오지 못했습니다" 안내가 없으면 둘이 제대로 이어진 것입니다. 시험: `cd backend && python -m unittest discover -s tests`, `cd frontend && node --test scripts/*.test.mjs`.
 
 ## 재현 절차 (WBS 4.4.7, 12/8)
 
@@ -280,7 +282,7 @@ y = df["pump_leak"]   # 분석할 부품 하나를 고름
 2. 안정 플래그로 구간 선별, 사이클 순서 확인
 3. 탐색적 분석: 등급별 분포(boxplot), 상관(heatmap)
 4. 이상 탐지: 부품별 정상 기준선에 Z-score, IsolationForest
-5. 상태 분류: RandomForest, `train_test_split(stratify=y)`, 누수 방지
+5. 상태 분류: 처음에는 RandomForest·무작위 분할로 시작했으나, 사이클이 시간 순서라 무작위 분할은 점수를 부풀려 시간 블록 5-fold로 평가하고(D4) 최종 모델은 4개 부품 모두 LDA로 정했습니다(D7). PS4는 냉각기 정답 누수라 제외(D1)
 6. 평가: 혼동행렬, 상태별 F1·재현율(`classification_report`), 임계값 조정, 비용 판단
 7. 대시보드: 부품별 상태와 점검 우선순위 표시 (React, 강의 밖)
 

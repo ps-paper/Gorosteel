@@ -84,6 +84,35 @@ class ReportTest(unittest.TestCase):
         self.assertTrue(shares == sorted(shares, reverse=True) and 0 < sum(shares) <= 100)
         self.assertEqual(valve["link"], "/equipment/valve")
 
+    def test_evidence_shows_korean_sensor_names_in_mail(self):
+        # 12/13: 메일 판단 근거에 'TS4'만 쓰면 정비원이 모른다 → '온도 4 (TS4) 32%'처럼 한글 이름 + 코드.
+        from app.services.model_feed import sensor_label
+        self.assertEqual(sensor_label("TS4"), "온도 4 (TS4)")
+        self.assertEqual(sensor_label("PS1_std"), "시스템 압력 (PS1_std)")
+        self.assertEqual(sensor_label("other"), "기타 센서")
+        report = report_service.build_report("r1", run(cycle=4))
+        evidence = report["components"][0]["evidence"]
+        self.assertTrue(all(entry["label"] == sensor_label(entry["sensor"]) for entry in evidence))
+        self.assertTrue(all(entry["sensor"] != "other" for entry in evidence))
+        _, text, body_html = report_service.render_mail(report)
+        first = evidence[0]
+        self.assertIn(f"{first['label']} {first['share']}%", text)
+        self.assertIn(f"{first['label']} {first['share']}%", body_html)
+
+    def test_screen_order_is_used_as_is_method_a(self):
+        # 12/12 방법 A: 화면이 보낸 점검 순서를 그대로 쓴다 (리포트 1순위 = 화면 1순위).
+        payload = {**run(cycle=4), "screenOrder": ["pump", "accumulator", "valve", "cooler"]}
+        report = report_service.build_report("r1", payload)
+        self.assertEqual([item["component"] for item in report["components"]], ["pump", "accumulator", "valve", "cooler"])
+        self.assertEqual([item["reportRank"] for item in report["components"]], [1, 2, 3, 4])
+        self.assertIn("화면 점검 순위", report["orderRule"])
+        self.assertTrue(report["components"][2]["failsBeforeInspection"])   # 배지는 그대로 남는다
+
+    def test_invalid_screen_order_falls_back_to_fr27(self):
+        for bad in (["pump", "valve"], ["pump", "pump", "valve", "cooler"], ["pump", "valve", "cooler", "x"], "pump"):
+            report = report_service.build_report("r1", {**run(cycle=4), "screenOrder": bad})
+            self.assertEqual([item["component"] for item in report["components"]], ["valve", "pump", "cooler", "accumulator"])
+
     def test_normal_part_before_p_detection(self):
         payload = run()
         reading = payload["observations"][-1]["models"]["pump"]
