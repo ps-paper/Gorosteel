@@ -19,7 +19,7 @@ test("밸브: P-F 20일 ÷ 2 = 10일 < 14일이라 점검 주기 단축 권장, 
 });
 
 test("냉각기는 검증 불가, 축압기는 신뢰도 낮음, 판정 보류는 보류 사유", () => {
-  assert.equal(rulGuide("cooler", { rulPfCycles: 30 }, 14).text, "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)");
+  assert.equal(rulGuide("cooler", { rulPfCycles: 30 }, 14).text, "검증 불가 (열화 궤적 1개라 잔여 수명·P-F 곡선 없음)");
   assert.equal(rulGuide("cooler", { rulPfCycles: 30 }, 14).intervalText, undefined);
   assert.equal(rulGuide("accumulator", {}, 14).text, "검증 불가 (신뢰도 낮음·참고)");
   assert.equal(rulGuide("accumulator", { held: true }, 14).text, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)");

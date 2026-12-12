@@ -5,7 +5,7 @@ import { statusText } from "./monitoring";
 import type { ComponentState, RigData } from "./monitoring";
 import { stageText } from "./sensor-statistics";
 import { getRigCycle } from "./uci-mapping";
-import { activeMaintenanceAlerts, currentObservation } from "./maintenance-simulation";
+import { activeMaintenanceAlerts, currentObservation, screenOrder } from "./maintenance-simulation";
 import type { MaintenanceRun } from "./maintenance-simulation";
 import { maintenanceConfig } from "./maintenance-dataset";
 import { virtualDuration } from "./maintenance-monitoring";
@@ -62,6 +62,10 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
   const minutesPerCycle = run.timing?.minutesPerCycle ?? maintenanceConfig.minutesPerCycle;
   const inspectionDays = maintenanceConfig.inspectionInterval;
   const guide = rulGuide(item.id, reading, inspectionDays);
+  // 대시보드·2주 리포트와 같은 화면 점검 순서 (12/12 방법 A)
+  const screenRank = screenOrder(run).indexOf(item.id) + 1;
+  // FR-31: 주의·위험 판정(보류 제외)에서 의심 원인과 확인 순서를 정비 지식 기반 참고로 보여 준다.
+  const showChecks = hasModel && !reading?.held && (reading?.predicted === "caution" || reading?.predicted === "risk");
 
   return (
     <div className="page-content component-detail-page">
@@ -94,7 +98,8 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
               {reading.label !== undefined && <small> · {stageText(reading.label, item.unit)}</small>}</dd></div>}
             {reading?.score !== undefined && <div><dt>이상 점수</dt><dd>{reading.score}</dd></div>}
             {reading?.health !== undefined && <div><dt>건강 지수</dt><dd>{reading.health}</dd></div>}
-            {reading?.riskScore !== undefined && <div><dt>위험 점수</dt><dd>{reading.riskScore}{reading.rank !== undefined && <small> · {reading.rank}위</small>}</dd></div>}
+            {reading?.riskScore !== undefined && <div><dt>위험 점수</dt><dd>{reading.riskScore}<small> · 점검 {screenRank}위</small></dd></div>}
+            {reading?.riskProbability !== undefined && !reading.held && <div><dt>위험 등급 확률</dt><dd>{Math.round(reading.riskProbability * 100)}%</dd></div>}
             {reading?.inspectionRecommended !== undefined && <div><dt>점검 권고</dt><dd>{reading.inspectionRecommended ? "권고" : "없음"}</dd></div>}
             <div><dt>잔여 수명</dt><dd>{guide.text}</dd></div>
             {guide.lower !== undefined && <div><dt>잔여 수명 하한</dt><dd>{guide.lower}일</dd></div>}
@@ -107,6 +112,12 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
           <p className="ops-panel-footnote">잔여 수명은 1 Cycle = 하루 1회 측정을 가정한 가상 일수입니다 (D13) · UCI 실험 장치 데이터 기반, 실제 설비 검증 전</p>
           {hasModel && reading?.held && <p className="ops-panel-footnote">냉각기가 위험으로 예측된 사이클이라 축압기 판정을 보류합니다. 냉각기를 먼저 점검합니다 (D12).</p>}
         </section>
+        {showChecks && <section className="panel ops-panel component-detail-panel" aria-label="점검 체크리스트">
+          <h2>점검 체크리스트 <small className="detail-checks-tag">정비 지식 기반 참고</small></h2>
+          <p>{detailSpecs[item.id].reason}</p>
+          <ol className="detail-checks">{detailSpecs[item.id].checks.map(check => <li key={check}>{check}</li>)}</ol>
+          <p className="ops-panel-footnote">현장 확인 순서 예시입니다. 정비 담당자가 설비 상황에 맞게 확정합니다.</p>
+        </section>}
         <EvidencePanel item={item} rig={rig} reading={hasModel ? reading : undefined} />
         <p className="detail-hypothesis-note">
           <strong>가설검증과 점검 근거</strong>
