@@ -229,9 +229,14 @@ def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
     explanation = rows.get(source_cycle, {}).get(part, {}).get("explanation")
     if not explanation:
         return []
-    items = [item for item in explanation["lda"]["contributions"] if item["sensor"] != "other"]
+    contributions = explanation["lda"]["contributions"]
+    # value는 LDA 판정 단계와 차순위 단계의 점수 차이를 센서별로 나눈 값이라 크기 자체로는 읽기 어렵다.
+    # 메일·화면에는 전체 차이 중 그 센서가 차지하는 비율(share, %)을 함께 보여 준다.
+    total = sum(abs(item["value"]) for item in contributions) or 1.0
+    items = [item for item in contributions if item["sensor"] != "other"]
     items.sort(key=lambda item: -abs(item["value"]))
-    return [{"sensor": item["sensor"], "value": round(item["value"], 2)} for item in items[:count]]
+    return [{"sensor": item["sensor"], "value": round(item["value"], 2), "share": round(abs(item["value"]) / total * 100)}
+            for item in items[:count]]
 
 
 def model_feed_json() -> bytes:

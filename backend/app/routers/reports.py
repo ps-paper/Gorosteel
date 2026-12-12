@@ -4,7 +4,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
-from app.services.report import MailError, ReportUnavailable, build_report, latest_run, list_reports, mail_settings, send_report
+from app.services.report import (MailError, ReportUnavailable, build_report, latest_run, list_reports, mail_settings, render_mail,
+                                 send_report)
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -18,7 +19,9 @@ def preview(run_id: str | None = None) -> dict:
     """지금 기준 리포트. run_id가 없으면 가장 최근에 저장된 가상 운전을 쓴다."""
     try:
         found, payload = latest_run(run_id)
-        return build_report(found, payload, mail_settings()["public_url"])
+        report = build_report(found, payload, mail_settings()["public_url"])
+        # 화면 미리보기가 실제 메일과 같은 제목을 보여 주도록 함께 보낸다 (FR-30).
+        return {**report, "mailSubject": render_mail(report)[0]}
     except ReportUnavailable as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
 

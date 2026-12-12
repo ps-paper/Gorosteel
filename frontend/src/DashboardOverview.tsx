@@ -15,6 +15,7 @@ import type { MaintenanceController } from "./use-maintenance";
 import { FactorySuspense, LazyFactoryViewport } from "./factory-loader";
 import { rigId } from "./uci-mapping";
 import { severityColors } from "./severity-colors";
+import { DashboardSpareCard } from "./DashboardSpareCard";
 
 function StatusBadge({ severity }: { severity: Severity }) {
   return (
@@ -385,6 +386,7 @@ export function DashboardOverview({
               </ol> : <p className="dashboard-alert-empty">현재 활성 알림 없음</p>}
             </div>
           </section>
+          <DashboardSpareCard run={normalFeed ? undefined : run} />
         </div>
 
         <section className="panel ops-panel dashboard-sensor-overlay" aria-labelledby="key-sensors-title">

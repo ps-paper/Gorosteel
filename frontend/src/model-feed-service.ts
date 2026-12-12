@@ -12,7 +12,8 @@ function load() {
   if (!cached && modelUrl) {
     const controller = new AbortController();
     request = controller;
-    cached = requestJson(modelUrl, { signal: controller.signal, parse: parseSimulationModelFeed }).catch(error => {
+    // 판정 파일은 약 0.9 MB(압축)이고 2,205 Cycle을 검증하며 읽는다. 느린 노트북에서는 기본 5초를 넘길 수 있어 20초까지 기다린다.
+    cached = requestJson(modelUrl, { signal: controller.signal, parse: parseSimulationModelFeed, timeoutMs: 20000 }).catch(error => {
       if (request === controller) { cached = undefined; request = undefined; }
       throw error;
     }).finally(() => { if (request === controller) request = undefined; });

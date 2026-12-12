@@ -80,6 +80,8 @@ class ReportTest(unittest.TestCase):
         self.assertIn("검증 불가", cooler["rulText"])
         self.assertTrue(accumulator["rulText"].startswith("보류"))
         self.assertEqual(len(valve["evidence"]), 3)               # top 3 sensors from the result file, source cycle 1701
+        shares = [entry["share"] for entry in valve["evidence"]]   # % of the LDA score gap, largest first
+        self.assertTrue(shares == sorted(shares, reverse=True) and 0 < sum(shares) <= 100)
         self.assertEqual(valve["link"], "/equipment/valve")
 
     def test_normal_part_before_p_detection(self):
@@ -126,6 +128,22 @@ class ReportTest(unittest.TestCase):
         with self.assertRaises(HTTPException) as refused:
             reports.preview("old")
         self.assertEqual(refused.exception.status_code, 404)
+
+    def test_runs_without_model_readings_are_skipped_and_refused(self):
+        maintenance.create_run(run(cycle=4))
+        blank = {**run(cycle=6), "id": "blank", "modelVersion": None,
+                 "observations": [{"cycle": c, "source": 1700, "models": {}} for c in range(1, 7)]}
+        maintenance.create_run(blank)                             # saved last, but the model file was not loaded
+        preview = reports.preview()
+        self.assertEqual((preview["runId"], len(preview["components"])), ("r1", 4))
+        with self.assertRaises(HTTPException) as refused:
+            reports.preview("blank")
+        self.assertEqual(refused.exception.status_code, 404)
+        self.assertIn("모델 판정이 없어", refused.exception.detail)
+
+    def test_preview_carries_the_mail_subject(self):
+        maintenance.create_run(run(cycle=4))
+        self.assertEqual(reports.preview()["mailSubject"], "[고로쇠] 2주 점검 리포트 · 가상 운전 4일째 · 다음 점검 14일째")
 
     def test_send_without_mail_settings_is_502_and_recorded(self):
         maintenance.create_run(run())
