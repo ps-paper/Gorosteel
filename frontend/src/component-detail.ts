@@ -83,3 +83,22 @@ export function monitoringEvidence(component: ComponentId, row: ReplayCycle) {
     };
   });
 }
+
+/**
+ * 부품 상세의 잔여 수명·점검 간격 안내 (FR-24·25·29). 백엔드 메일(report.py _rul)과 같은 규칙이다.
+ * - 판정 보류(D12) → 보류 사유, 냉각기 → 검증 불가(궤적 1개), P-F 간격이 없는 부품 → 검증 불가
+ * - P 탐지 전(잔여 수명 없음) → "P-F 간격(N일) 이상 남음"
+ * - 점검 간격 제안 = P-F 간격 ÷ 2, 이 값이 정기점검 주기보다 짧으면 "점검 주기 단축 권장"
+ */
+export function rulGuide(id: ComponentId, reading: { held?: boolean; rulPfCycles?: number; rulCycles?: number; rulLowerCycles?: number } | undefined,
+  inspectionDays: number) {
+  const pf = id === "pump" || id === "valve" ? reading?.rulPfCycles : undefined;
+  const interval = pf === undefined ? undefined : Math.round(pf / 2 * 10) / 10;
+  const plan = { pf, interval, shorten: interval !== undefined && interval < inspectionDays,
+    intervalText: interval === undefined ? undefined : `P-F 간격 ${pf}일 ÷ 2 = ${interval}일` };
+  if (reading?.held) return { ...plan, text: "보류 (냉각기 위험 예측, 냉각기 먼저 점검)", lower: undefined };
+  if (id === "cooler") return { ...plan, text: "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)", lower: undefined };
+  if (pf === undefined) return { ...plan, text: id === "accumulator" ? "검증 불가 (신뢰도 낮음·참고)" : "검증 불가", lower: undefined };
+  if (reading?.rulCycles === undefined) return { ...plan, text: `P-F 간격(${pf}일) 이상 남음`, lower: undefined };
+  return { ...plan, text: `${reading.rulCycles}일`, lower: reading.rulLowerCycles };
+}

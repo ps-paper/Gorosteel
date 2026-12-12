@@ -582,7 +582,7 @@ function Workspace() {
 
         <footer className="workspace-footer">
           <span>
-            Gorosteel <i /> 설비 상태 모니터링
+            Gorosteel <i /> 설비 상태 모니터링 <i /> UCI 실험 장치 데이터 기반, 실제 설비 검증 전
           </span>
           <a href={sourceUrl} target="_blank" rel="noreferrer">
             UCI 데이터셋 원본 <Icon name="external" size={14} />

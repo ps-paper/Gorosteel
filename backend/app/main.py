@@ -17,7 +17,7 @@ from app.db import initialize_maintenance_db, maintenance_connection
 from app.request_log import RequestLogMiddleware, configure_logging
 from app.routers import components, cycles, diagnoses, maintenance, reports, rigs, scenarios
 from app.services.cycle_store import FeatureImportError, import_d8_features
-from app.services.handoff_info import handoff_summary
+from app.services.handoff_info import handoff_summary, model_info
 from app.services.model_feed import ModelFeedUnavailable, model_feed_gzip, model_version
 
 configure_logging()  # NFR-10: LOG_LEVEL·LOG_FILE 환경 변수 (app/request_log.py)
@@ -77,6 +77,19 @@ def health():
         database = "error"
     return {"status": "ok" if database == "ok" else "degraded", "database": database,
             "modelFeed": "ok" if version else "unavailable", "modelVersion": version, "handoff": handoff_summary(version)}
+
+
+@app.get("/api/models")
+def models():
+    """FR-12: 모델 버전·학습일·평가 지표. 인계 manifest가 없으면 503."""
+    try:
+        version = model_version()
+    except ModelFeedUnavailable:
+        version = None
+    info = model_info(version)
+    if info is None:
+        raise HTTPException(status_code=503, detail="모델 인계 정보(ml/models/handoff/manifest.json)를 읽지 못했습니다")
+    return info
 
 
 # 배포용 단일 컨테이너(deploy/Dockerfile)에서만 FRONTEND_DIST가 설정된다: 빌드된 화면을 API와 같은 주소로 제공.
