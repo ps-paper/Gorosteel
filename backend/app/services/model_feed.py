@@ -299,3 +299,51 @@ def _model_feed_json(file_signature) -> bytes:
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
+
+
+# ---------------------------------------------------------------- 사이클 목록·한 사이클 진단 (FR-01·02~06·11)
+@lru_cache(maxsize=1)
+def _cycle_rows(file_signature) -> list[tuple[dict[str, int], bool]]:
+    """UCI 사이클별 실험 라벨과 안정 여부(stable_flag 0 = 안정). 화면 피드와 같은 CSV를 한 번만 읽는다."""
+    rows = []
+    try:
+        with CYCLES_CSV.open(encoding="utf-8-sig", newline="") as file:
+            for row in csv.DictReader(file):
+                rows.append(({part: int(row[column]) for part, (column, _) in LABELS.items()}, int(row["stable_flag"]) == 0))
+    except (OSError, csv.Error, KeyError, ValueError) as error:
+        raise ModelFeedUnavailable("UCI cycle file unavailable") from error
+    if len(rows) != UCI_CYCLE_COUNT:
+        raise ModelFeedUnavailable(f"Expected {UCI_CYCLE_COUNT} UCI cycles, got {len(rows)}")
+    return rows
+
+
+def _csv_signature():
+    try:
+        stat = CYCLES_CSV.stat()
+        return (stat.st_mtime_ns, stat.st_size)
+    except OSError:
+        return None
+
+
+def list_cycles(stable_only: bool = False) -> list[dict]:
+    """FR-01: 진단할 수 있는 사이클 0~2204. sourceCycle(1~2205)은 화면·모델 피드가 쓰는 번호."""
+    return [{"cycle": index, "sourceCycle": index + 1, "stable": stable}
+            for index, (_, stable) in enumerate(_cycle_rows(_csv_signature())) if stable or not stable_only]
+
+
+def diagnose_cycle(cycle: int) -> dict:
+    """FR-02~06: 한 사이클의 네 부품 판정(등급·확률·건강 지수·위험 점수·순위·점검 권고)과 판단 근거 상위 5.
+    화면 피드(judge_cycle)와 같은 계산이다. 모델 결과 파일이 없으면 ModelFeedUnavailable(→ 503)."""
+    rows = _cycle_rows(_csv_signature())
+    labels, stable = rows[cycle]
+    reference_version, reference = _cached_reference(_signature())
+    if not reference_version:
+        raise ModelFeedUnavailable("model result file unavailable")
+    source_cycle = cycle + 1
+    components = judge_cycle(labels, reference.get(source_cycle, {}))
+    for part, component in components.items():
+        component.pop("reference", None)
+        component["evidenceTop"] = top_evidence(source_cycle, part, count=5)
+    order = sorted(components, key=lambda part: components[part]["rank"])
+    return {"rigId": RIG_ID, "cycle": cycle, "sourceCycle": source_cycle, "stable": stable,
+            "modelVersion": reference_version, "components": components, "inspectionOrder": order}

@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { Icon } from "./Icons";
-import { detailSpecs, monitoringEvidence } from "./component-detail";
+import { detailSpecs, monitoringEvidence, rulGuide } from "./component-detail";
 import { statusText } from "./monitoring";
 import type { ComponentState, RigData } from "./monitoring";
 import { stageText } from "./sensor-statistics";
@@ -55,6 +55,8 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
   const reading = currentObservation(run)?.models[item.id];
   const hasModel = Boolean(run.modelVersion && !isExperimentalLabelFeed(run.modelVersion));
   const minutesPerCycle = run.timing?.minutesPerCycle ?? maintenanceConfig.minutesPerCycle;
+  const inspectionDays = maintenanceConfig.inspectionInterval;
+  const guide = rulGuide(item.id, reading, inspectionDays);
 
   return (
     <div className="page-content component-detail-page">
@@ -89,9 +91,15 @@ export function ComponentDetail({ item, rig, run, onSensors }: {
             {reading?.health !== undefined && <div><dt>건강 지수</dt><dd>{reading.health}</dd></div>}
             {reading?.riskScore !== undefined && <div><dt>위험 점수</dt><dd>{reading.riskScore}{reading.rank !== undefined && <small> · {reading.rank}위</small>}</dd></div>}
             {reading?.inspectionRecommended !== undefined && <div><dt>점검 권고</dt><dd>{reading.inspectionRecommended ? "권고" : "없음"}</dd></div>}
-            {reading?.rulCycles !== undefined && <div><dt>잔여 수명 (점추정)</dt><dd>{reading.rulCycles}일</dd></div>}
-            {reading?.rulLowerCycles !== undefined && <div><dt>잔여 수명 하한</dt><dd>{reading.rulLowerCycles}일</dd></div>}
+            <div><dt>잔여 수명</dt><dd>{guide.text}</dd></div>
+            {guide.lower !== undefined && <div><dt>잔여 수명 하한</dt><dd>{guide.lower}일</dd></div>}
           </dl>}
+          <dl className="detail-stat-grid">
+            <div><dt>판정 신뢰도</dt><dd>{detailSpecs[item.id].confidence}</dd></div>
+            <div><dt>점검 간격 제안</dt><dd>{guide.intervalText ?? "P-F 간격 미확보"}
+              {guide.shorten && <small className="detail-shorten"> · 점검 주기 단축 권장 (현재 {inspectionDays}일)</small>}</dd></div>
+          </dl>
+          <p className="ops-panel-footnote">잔여 수명은 1 Cycle = 하루 1회 측정을 가정한 가상 일수입니다 (D13) · UCI 실험 장치 데이터 기반, 실제 설비 검증 전</p>
           {hasModel && reading?.held && <p className="ops-panel-footnote">냉각기가 위험으로 예측된 사이클이라 축압기 판정을 보류합니다. 냉각기를 먼저 점검합니다 (D12).</p>}
         </section>
         <EvidencePanel item={item} rig={rig} />

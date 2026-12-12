@@ -1,0 +1,26 @@
+// 부품 상세의 잔여 수명·점검 간격 안내가 요구사항(FR-24·25·29)과 메일(report.py _rul)과 같은 규칙인지 확인한다.
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createJiti } from "jiti";
+
+const jiti = createJiti(import.meta.url);
+const { rulGuide } = jiti("../src/component-detail.ts");
+
+test("P 탐지 전 펌프: 'P-F 간격(41일) 이상 남음', 점검 간격 제안 20.5일 (14일 주기보다 길어 단축 권장 없음)", () => {
+  const guide = rulGuide("pump", { rulPfCycles: 41 }, 14);
+  assert.equal(guide.text, "P-F 간격(41일) 이상 남음");
+  assert.equal(guide.intervalText, "P-F 간격 41일 ÷ 2 = 20.5일");
+  assert.equal(guide.shorten, false);
+});
+
+test("밸브: P-F 20일 ÷ 2 = 10일 < 14일이라 점검 주기 단축 권장, 탐지 후에는 남은 일수와 하한", () => {
+  const guide = rulGuide("valve", { rulPfCycles: 20, rulCycles: 8, rulLowerCycles: 2 }, 14);
+  assert.deepEqual([guide.text, guide.lower, guide.shorten], ["8일", 2, true]);
+});
+
+test("냉각기는 검증 불가, 축압기는 신뢰도 낮음, 판정 보류는 보류 사유", () => {
+  assert.equal(rulGuide("cooler", { rulPfCycles: 30 }, 14).text, "검증 불가 (궤적 1개, P-F 곡선 위치만 표시)");
+  assert.equal(rulGuide("cooler", { rulPfCycles: 30 }, 14).intervalText, undefined);
+  assert.equal(rulGuide("accumulator", {}, 14).text, "검증 불가 (신뢰도 낮음·참고)");
+  assert.equal(rulGuide("accumulator", { held: true }, 14).text, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)");
+});
