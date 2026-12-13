@@ -6,7 +6,7 @@
   ],
   "timezone": "browser",
   "schemaVersion": 41,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
   "time": {
     "from": "now-1h",
@@ -103,7 +103,11 @@
         "wideLayout": true,
         "textMode": "value",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 26
+        }
       }
     },
     {
@@ -182,7 +186,11 @@
         "wideLayout": true,
         "textMode": "value",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 26
+        }
       }
     },
     {
@@ -261,7 +269,11 @@
         "wideLayout": true,
         "textMode": "value",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 26
+        }
       }
     },
     {
@@ -322,7 +334,11 @@
         "wideLayout": true,
         "textMode": "name",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 18
+        }
       }
     },
     {
@@ -392,7 +408,11 @@
         "wideLayout": true,
         "textMode": "value",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 26
+        }
       }
     },
     {
@@ -669,7 +689,11 @@
         "wideLayout": true,
         "textMode": "value_and_name",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 22
+        }
       }
     },
     {
@@ -1636,7 +1660,11 @@
         "wideLayout": true,
         "textMode": "value_and_name",
         "justifyMode": "center",
-        "orientation": "auto"
+        "orientation": "auto",
+        "text": {
+          "titleSize": 12,
+          "valueSize": 18
+        }
       }
     }
   ],
