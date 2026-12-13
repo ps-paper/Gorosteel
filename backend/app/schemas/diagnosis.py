@@ -1,3 +1,7 @@
+"""초기 설계(12/2 이전)의 사이클 진단 응답 형식. 지금은 어느 API에서도 쓰지 않는다.
+
+현재 진단 응답은 services/model_feed.py의 diagnose_cycle()이 dict로 만든다(4단계 등급, D15).
+"""
 from typing import Literal
 
 from pydantic import BaseModel

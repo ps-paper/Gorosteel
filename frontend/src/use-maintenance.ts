@@ -13,6 +13,16 @@ import { cycleIntervalMs, maintenanceConfig, sourceRow } from "./maintenance-dat
 import { automaticInspection, newInspectionReport, orderInspectionParts, storeInspectionReport, submitInspection } from "./inspection-report";
 import type { InspectionDraft } from "./inspection-report";
 
+/*
+ * 정비 운전 컨트롤러 훅 (화면 전체가 이 하나를 공유한다, App.tsx Workspace).
+ * - 시간: 125ms마다 지난 실제 시간을 배속(rate)으로 사이클 수로 바꿔 엔진(maintenance-simulation)을 진행한다.
+ *   탭이 숨겨졌거나 1초 넘게 멈췄던 구간은 건너뛴다(돌아왔을 때 한꺼번에 몰아서 돌지 않도록).
+ * - 단계 처리: 복구 확인(MAINTENANCE_VERIFYING)·정기점검(AUTO_INSPECTING)·정비 대기 빠른 진행을 각각 타이머로 넘긴다.
+ * - 저장: 브라우저(local-maintenance) 5초마다 + 떠날 때 복구 조각, 서버(use-remote-maintenance)에도 같이 저장.
+ * - 경보음: 새 경보 신호(signal)가 생기면 짧은 소리를 낸다(음소거 가능).
+ */
+
+/** 대시보드에 보일 수 있는 기록인가(지금 데이터 버전이고 마지막 관측에 판정이 있음). */
 function hasDashboardObservation(run: MaintenanceRun) {
   if (run.datasetVersion !== maintenanceConfig.datasetVersion || !run.observations?.length ||
       !Array.isArray(run.repairs) || !Array.isArray(run.events) || !Array.isArray(run.alerts) ||
@@ -47,6 +57,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   const lastSound = useRef(bit && current ? `${current.id}:${bit.cycle}:${bit.urgent}` : "");
   const modelUnavailable = Boolean(current?.modelVersion && current.modelVersion !== feed?.version);
   const model: ModelLookup = source => frameForRun(feed, source, current?.modelVersion, current?.referenceVersion);
+  // 저장된 LDA 기준 판정에 설명(기여도)이 없으면 같은 버전의 판정 파일에서 채워 넣는다.
   function referenceFor(run: MaintenanceRun, source: number, part: ComponentId, stored?: ReferenceReading) {
     if (stored?.explanation || run.datasetVersion !== maintenanceConfig.datasetVersion) return stored;
     const available = feed?.frames.get(source)?.[part]?.reference;
@@ -62,6 +73,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   const durable = useRef<Session>({ records: [] });
   const lastSaved = useRef<Session | undefined>(undefined);
   snapshot.current = session;
+  // 현재 세션 저장: 서버에도 보내고, IndexedDB에 쓰되 실패하면 localStorage로 대신한다.
   function saveSnapshot() {
     if (snapshot.current.current) remote.save(snapshot.current.current);
     if (lastSaved.current === snapshot.current) return;
@@ -92,6 +104,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   }
   useEffect(() => {
     let disposed = false;
+    // 처음 열 때: IndexedDB와 localStorage 중 더 최근 저장본 + 복구 조각으로 세션을 되살린다.
     const hydrate = (stored: Session) => {
       if (disposed) return;
       const fallback = readSession();
@@ -115,8 +128,8 @@ export function useMaintenance(dashboardOpen: boolean) {
   useEffect(() => {
     if (restoring) return;
     function checkpoint() {
-      // An IndexedDB transaction started during navigation can be canceled.
-      // Persist changes since the last committed snapshot synchronously.
+      // 페이지를 떠나는 중에 시작한 IndexedDB 저장은 취소될 수 있어,
+      // 마지막 저장 이후 바뀐 부분만 localStorage에 동기로 남긴다.
       try {
         writeRecovery(checkpointSession(snapshot.current, durable.current, Date.now()));
       } catch {
@@ -134,6 +147,7 @@ export function useMaintenance(dashboardOpen: boolean) {
     if (!restoring) saveSnapshot();
   }, [restoring, current?.id, current?.status, current?.events.length, current?.repairs.length, current?.inspectionReports, records]);
 
+  // 현재 운전에 엔진 함수를 적용한다. 완료·종료되면 기록 목록 맨 앞으로 옮긴다.
   function change(id: string, apply: (run: MaintenanceRun) => MaintenanceRun) {
     setSession(previous => {
       if (!previous.current || previous.current.id !== id) return previous;
@@ -149,6 +163,7 @@ export function useMaintenance(dashboardOpen: boolean) {
   const batching = Boolean(current?.batchRepair && current.batchRepair.stoppedAt === undefined);
   useEffect(() => {
     if (!id || status !== "RUNNING" || modelUnavailable || restoring || batching) return;
+    // 실시간 재생 루프: 지난 시간만큼의 사이클을 한 번에 돌리고, 사이클 뒤 자동 발주·기한 정비(afterCycle)를 붙인다.
     const msPerCycle = cycleIntervalMs(rate);
     let accounted = performance.now();
     let lastTick = accounted;
@@ -226,7 +241,7 @@ export function useMaintenance(dashboardOpen: boolean) {
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
       tone.current = gain;
     } catch {
-      // The alert remains available if the browser cannot play audio.
+      // 브라우저가 소리를 못 내도 경보 표시는 그대로 남는다.
     }
   }, [id, bit, muted, baseRate]);
 
@@ -235,7 +250,7 @@ export function useMaintenance(dashboardOpen: boolean) {
       audio.current ??= new AudioContext();
       void audio.current.resume().catch(() => {});
     } catch {
-      // Audio is optional.
+      // 소리는 선택 사항이다.
     }
   }
 

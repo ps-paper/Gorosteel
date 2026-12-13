@@ -41,6 +41,13 @@ const percent = (value: number | undefined) => {
 };
 const alertTarget = (id: string) => `/alerts#${id}`;
 
+/*
+ * 정비 운전 화면 묶음: 알림 센터(MaintenanceAlerts), 점검 대기열, 정비 이력, 정기점검 상태,
+ * 센서 추세(MaintenanceTrend), 운전 기록 고르기, 재생 제어(MaintenancePlayback), 운전 결과 요약.
+ * 계산은 모두 엔진(maintenance-simulation·maintenance-batch)이 하고, 여기서는 보여 주고 버튼을 컨트롤러에 연결한다.
+ */
+
+/** 센서값을 그 부품의 정상 참고값과 비교한 문장. */
 function sensorComparison(part: ComponentId, metric: Indicator, value: number | undefined) {
   const stats = partSensorBaselines[part][metric];
   const delta = stats && value !== undefined && Number.isFinite(value) ? value - stats.mean : undefined;
@@ -98,6 +105,7 @@ function CompletedAlerts({ run }: { run: MaintenanceRun }) {
   })}</div>;
 }
 
+/** 점검 대기열: rankMaintenance 순위대로 경보 카드를 보이고, 리포트 열기·정비 버튼을 단다. */
 function MaintenanceQueue({ controller, heading, intro, run = controller.current, limit, part, showAlertLink, showRigLink, scheduled, readOnly = false }: {
   controller: MaintenanceController; run?: MaintenanceRun; limit?: number; part?: ComponentId;
   showAlertLink?: boolean; showRigLink?: boolean; readOnly?: boolean; scheduled?: boolean;
@@ -237,6 +245,7 @@ function RoutineInspection({ run, retry }: { run?: MaintenanceRun; retry?: () =>
   </div>;
 }
 
+/** 알림 센터 화면. */
 export function MaintenanceAlerts({ controller }: { controller: MaintenanceController }) {
   const { current } = controller;
   const active = activeMaintenanceAlerts(current);
@@ -295,7 +304,7 @@ export function MaintenanceAlerts({ controller }: { controller: MaintenanceContr
   </div>;
 }
 
-// D10: parts waits from regular inspections. Compare a prestocked run (stock-1) with one starting from zero stock.
+// D10: 정기점검에서 생긴 부품 대기. 기본 재고로 시작한 운전과 재고 0으로 시작한 운전을 비교한다.
 const stockScenarioText = (run: MaintenanceRun) => run.inspectionStockScenario === "stock-empty" ? "초기 재고 0" : "사전 확보 1세트";
 
 function PartsWaitLine({ run }: { run: MaintenanceRun }) {
@@ -303,7 +312,7 @@ function PartsWaitLine({ run }: { run: MaintenanceRun }) {
   return <p>예비품 {stockScenarioText(run)} · 부품 대기 {summary.count}건 · 누적 {summary.days}일 · 대기 중 위험 {summary.risk}건 ({summary.riskDays}일)</p>;
 }
 
-// Shown while the run is going: which stock condition this run has and what is waiting for parts now.
+// 운전 중 표시: 이 운전의 재고 조건과 지금 부품을 기다리는 항목.
 function PartsWaitStatus({ run }: { run: MaintenanceRun }) {
   const now = partsWaitingNow(run);
   const summary = partsWaitSummary(run);
@@ -597,6 +606,7 @@ export function MaintenanceRecordPicker({ controller }: { controller: Maintenanc
   </div>;
 }
 
+/** 재생 제어: 시작·일시정지·배속·한 사이클·종료와 진행 표시. */
 export function MaintenancePlayback({ controller, run, readOnly = false, onResumeRecord }: {
   controller: MaintenanceController; run?: MaintenanceRun; readOnly?: boolean; onResumeRecord?: () => void;
 }) {

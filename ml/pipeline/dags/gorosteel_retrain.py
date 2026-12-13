@@ -35,6 +35,8 @@ except ImportError:  # Airflow 2.x
     },
 )
 def gorosteel_retrain():
+    # 단계 순서: 시작 → 도착(ingest) → 품질 점검 → 학습·평가 → 게이트 → 결과 파일 → 배포 → 서버 확인.
+    # 각 단계는 ml/pipeline/steps.py의 같은 이름 함수를 부르고, 실행 폴더 경로를 다음 단계로 넘긴다.
     @task
     def start(**context) -> str:
         from ml.pipeline.steps import new_run
@@ -43,6 +45,7 @@ def gorosteel_retrain():
         return str(new_run(int(params["blocks"]), params.get("corrupt"), run_id=context["run_id"].replace(":", "-")))
 
     def step(name: str):
+        # steps.py의 함수 이름으로 Airflow 작업을 만든다. 품질 점검이 실패해도 이후 단계는 돌되, 게이트가 배포를 막는다.
         @task(task_id=name)
         def run(run_dir: str) -> str:
             from ml.pipeline import steps

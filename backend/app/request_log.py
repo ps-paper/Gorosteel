@@ -50,6 +50,7 @@ class RequestLogMiddleware:
         self.logger = logger
 
     async def __call__(self, scope, receive, send):
+        # /api 요청만 잰다(화면 정적 파일·/metrics는 제외). 응답 헤더에 X-Process-Time-Ms를 붙여 화면에서도 확인할 수 있게 한다.
         if scope["type"] != "http" or not scope.get("path", "").startswith("/api"):
             await self.app(scope, receive, send)
             return
@@ -72,6 +73,7 @@ class RequestLogMiddleware:
         self._log(scope, status["code"], start)
 
     def _log(self, scope, code: int, start: float, exc_info: bool = False) -> None:
+        # 5xx는 ERROR, 4xx는 WARNING, 나머지는 INFO로 남긴다.
         ms = (time.perf_counter() - start) * 1000
         query = scope.get("query_string", b"").decode("latin-1")
         target = scope["path"] + (f"?{query}" if query else "")

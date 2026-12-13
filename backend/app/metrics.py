@@ -135,6 +135,7 @@ def drift_zscores(source_cycles: list[int]) -> dict[str, float]:
 
 
 def _latest_run(connection: sqlite3.Connection) -> str | None:
+    """가장 최근에 저장된 가상 운전 id. 부품 상태·드리프트 지표는 이 실행 기준으로 계산한다."""
     row = connection.execute("SELECT id FROM maintenance_runs ORDER BY updated_at DESC LIMIT 1").fetchone()
     return row["id"] if row else None
 
@@ -143,6 +144,7 @@ class GorosteelCollector:
     """Prometheus가 /metrics를 읽을 때마다 모델 상태와 최근 운전 상태를 계산한다."""
 
     def collect(self):
+        """Prometheus가 15초마다 부른다. DB를 못 읽어도 모델 지표는 내보내도록 DB 부분만 따로 감싼다."""
         yield from self._model_metrics()
         try:
             with db.maintenance_connection() as connection:
@@ -152,6 +154,7 @@ class GorosteelCollector:
             logger.warning("Prometheus 지표: 정비 기록 DB를 읽지 못했습니다", exc_info=True)
 
     def _model_metrics(self):
+        """모델 결과 파일 버전, 읽기 가능 여부, 인계 모델과 버전 일치 여부 (경보 '결과 파일 없음'·'버전 불일치'의 근거)."""
         try:
             version = model_version()
         except ModelFeedUnavailable:
@@ -166,6 +169,7 @@ class GorosteelCollector:
                                 value=int(bool(handoff.get("matchesFeed"))))
 
     def _run_metrics(self, connection: sqlite3.Connection):
+        """최근 운전 마지막 날의 부품 상태·건강 지수·보류 여부, 등급 분포, 최근 14일 입력 드리프트 z-점수."""
         state = GaugeMetricFamily("gorosteel_component_state", "최근 운전 마지막 날 상태 (0 정상, 1 관찰, 2 주의, 3 위험)",
                                   labels=["component"])
         health = GaugeMetricFamily("gorosteel_component_health", "최근 운전 마지막 날 건강 지수 (0~1)", labels=["component"])
@@ -202,6 +206,7 @@ class GorosteelCollector:
         yield GaugeMetricFamily("gorosteel_drift_window_days", "드리프트 계산에 쓴 날 수", value=days)
 
     def _mail_metrics(self, connection: sqlite3.Connection):
+        """2주 리포트 발송 결과 수 (수동·자동 × 성공·실패·발송 중)."""
         mails = GaugeMetricFamily("gorosteel_report_mails", "2주 리포트 발송 이력 수", labels=["trigger", "result"])
         names = {1: "success", 0: "failed", None: "pending"}
         for row in connection.execute("SELECT trigger, success, COUNT(*) AS n FROM reports GROUP BY trigger, success"):

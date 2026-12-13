@@ -1,3 +1,8 @@
+/*
+ * 모델 판정 파일(model-feed) 불러오기.
+ * VITE_SIMULATION_MODEL_ARTIFACT_URL(백엔드 /api/rigs/HYD-01/model-feed)에서 사이클별 4부품 판정을 한 번만 받아
+ * 여러 화면이 같은 요청을 나눠 쓴다(cached). 마지막 사용 화면이 닫히면 진행 중인 요청을 취소한다.
+ */
 import { useEffect, useState } from "react";
 import { requestJson } from "./api-client";
 import { parseSimulationModelFeed } from "./simulation-model-feed";
@@ -38,7 +43,7 @@ export function useModelFeed() {
     return () => {
       active = false;
       consumers--;
-      // Allow a replacement subscriber in the same render to reuse the request.
+      // 같은 렌더에서 바로 새 구독 화면이 붙으면 요청을 다시 쓰도록, 취소는 한 박자 늦춰 판단한다.
       queueMicrotask(() => {
         if (!consumers && request) { request.abort(); request = undefined; cached = undefined; }
       });
@@ -47,6 +52,7 @@ export function useModelFeed() {
   return { feed, status, retry: () => setAttempt(value => value + 1) };
 }
 
+// 판정 파일 버전 이름으로 출처를 구분한다: uci-label-* = 실험 라벨 대체본, model-* = 학습에서 뺀 블록에 대한 모델 예측.
 export const isExperimentalLabelFeed = (version?: string) => version?.startsWith("uci-label-") ?? false;
 
 export function modelSource(version?: string) {

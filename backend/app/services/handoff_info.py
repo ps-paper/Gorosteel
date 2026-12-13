@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 def _signature(path: Path):
+    """manifest 파일의 (경로, 수정 시각, 크기). _summary 캐시 키."""
     try:
         stat = path.stat()
     except OSError:
@@ -28,6 +29,7 @@ def _signature(path: Path):
 
 @lru_cache(maxsize=4)
 def _summary(signature) -> dict | None:
+    """manifest에서 버전·생성 시각·모델 수·입력 열 수·해시 앞 12자리만 뽑는다. 못 읽으면 None."""
     if signature is None:
         return None
     path = Path(signature[0])
