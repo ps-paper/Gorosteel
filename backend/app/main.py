@@ -10,10 +10,12 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import CORS_ORIGINS, FRONTEND_DIST
 from app.db import initialize_maintenance_db, maintenance_connection
+from app.metrics import REGISTRY, MetricsMiddleware
 from app.request_log import RequestLogMiddleware, configure_logging
 from app.routers import components, cycles, diagnoses, maintenance, reports, rigs, scenarios
 from app.services.cycle_store import FeatureImportError, import_d8_features
@@ -49,6 +51,8 @@ app.add_middleware(
 )
 # 모델 피드가 11.5 MB라 압축 없이는 화면의 5초 요청 제한 안에 못 받는 경우가 있다 (gzip 시 약 0.8 MB).
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+# Prometheus 요청 수·응답 시간 (D18, app/metrics.py)
+app.add_middleware(MetricsMiddleware)
 # 요청·오류 로그와 X-Process-Time-Ms (NFR-10·NFR-01). 마지막에 추가해야 가장 바깥에서 압축까지 포함해 잰다.
 app.add_middleware(RequestLogMiddleware)
 
@@ -77,6 +81,12 @@ def health():
         database = "error"
     return {"status": "ok" if database == "ok" else "degraded", "database": database,
             "modelFeed": "ok" if version else "unavailable", "modelVersion": version, "handoff": handoff_summary(version)}
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics():
+    """Prometheus가 읽어 가는 지표 (D18). 서비스·모델·최근 운전·드리프트. 설명은 app/metrics.py."""
+    return Response(generate_latest(REGISTRY), media_type=CONTENT_TYPE_LATEST)
 
 
 @app.get("/api/models")

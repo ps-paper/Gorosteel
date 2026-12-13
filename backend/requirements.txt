@@ -9,3 +9,5 @@ numpy==2.2.6
 scikit-learn==1.7.2
 scipy==1.15.3
 joblib==1.6.0
+# 모니터링 (D18, 12/14): /metrics 지표. 모델과 무관해 인계물 재생성 필요 없음
+prometheus-client==0.26.0

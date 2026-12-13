@@ -1,0 +1,11 @@
+# Grafana가 시작할 때 Prometheus를 데이터 원본으로 자동 등록한다 (D18).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData:
+      timeInterval: 15s

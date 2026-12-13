@@ -60,6 +60,47 @@ services:
       - backend
     restart: unless-stopped
 
+  # 모니터링 (결정 D18, 12/14 교수님 피드백): 기본 실행에는 포함하지 않는다.
+  # 실행: docker compose --profile monitoring up -d   (backend도 함께 뜬다)
+  #   Prometheus  http://localhost:19090/  (지표 검색·경보 상태)
+  #   Grafana     http://localhost:19300/  (대시보드 "고로쇠 운영 모니터링", 보기는 로그인 없이. 편집은 admin / GRAFANA_ADMIN_PASSWORD, 기본 gorosteel)
+  # 호스트 포트를 19xxx로 둔 이유: Windows가 1024~15000 일부를 Hyper-V/WSL용으로 예약해 9090·3000이 막힐 수 있음 (Airflow 18080과 같은 이유).
+  prometheus:
+    profiles: ["monitoring"]
+    image: prom/prometheus:v3.5.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d      # 지표 보관 15일 (정기점검 주기 14일 + 여유)
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-19090}:9090"
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+  grafana:
+    profiles: ["monitoring"]
+    image: grafana/grafana:12.1.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-gorosteel}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"                 # 시연용: 로그인 없이 보기만 가능 (127.0.0.1에만 열림)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/gorosteel.json
+      GF_DEFAULT_LOCALE: ko-KR
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-19300}:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
 volumes:
   sqlite_data:
   airflow_home:
+  prometheus_data:
+  grafana_data:
