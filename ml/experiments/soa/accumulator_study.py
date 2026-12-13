@@ -1,4 +1,6 @@
 """Accumulator classification on the frozen 415 features with nested block CV."""
+# 축압기 2차 최적화 실험(12/4~12/7, SOA 5.6). 고정된 특징 415개로 판정선·특징 선택·기준선 보정을
+# 이중 블록 교차검증으로 비교한다. 결론: 모델로는 한계라 운영 규칙(D12, 냉각기 위험 시 판정 보류)으로 대응.
 import argparse
 import hashlib
 import json
@@ -26,6 +28,7 @@ THRESHOLDS = (0., .5, .6, .7, .8, .9, .95, .99)
 
 
 def audit():
+    """저장소의 v2 CSV가 원본에서 features.py로 다시 만든 값과 같은지 확인하고, 두 파일의 해시를 남긴다."""
     path = features.ROOT / 'data/processed/hyd_cycles_v2.csv'
     data = pd.read_csv(path)
     old = pd.read_csv(path.with_name('hyd_cycles.csv'))
@@ -45,6 +48,7 @@ def audit():
 
 
 def measures(y, pred):
+    """macro F1, 고장 직전(90 bar) 재현율, 정상→고장 직전 오경보 수와 그 반대, 혼동행렬."""
     cm = confusion_matrix(y, pred, labels=LEVELS)
     return {'macro_f1': f1_score(y, pred, labels=LEVELS, average='macro', zero_division=0),
             'worst_recall': cm[0, 0] / cm[0].sum() if cm[0].sum() else None,
@@ -53,12 +57,14 @@ def measures(y, pred):
 
 
 def decisions(prob, cutoff):
+    """판정선 적용: 90 bar 확률이 cutoff보다 낮으면 90 bar 후보에서 빼고 나머지 중 가장 높은 등급으로 판정한다."""
     scores = prob.copy()
     scores[prob[:, 0] < cutoff, 0] = -1
     return LEVELS[scores.argmax(axis=1)]
 
 
 def predict_prob(frame, y, train, test, anchors=None, levels=LEVELS):
+    """한 겹의 학습·예측. anchors가 있으면 정비 직후 기준값과의 차이 특징을 학습 구간 정보로만 만들어 붙인다."""
     x_train, x_test = frame.loc[train], frame.loc[test]
     if anchors:
         # Learn the normal reference only from this fit's training partition.
@@ -74,6 +80,7 @@ def predict_prob(frame, y, train, test, anchors=None, levels=LEVELS):
 
 
 def temperature_diagnostics(data, y, pred, folds):
+    """유온 구간(40·50·60℃)별 오경보 분포. 오경보가 온도에 몰려 있는지 보는 진단표 (H04)."""
     rows = []
     for sensor in ('TS1_mean', 'TS2_mean', 'TS3_mean', 'TS4_mean'):
         temp = data[sensor].to_numpy()
@@ -90,6 +97,7 @@ def temperature_diagnostics(data, y, pred, folds):
 
 
 def experiment(data, base, mode, output, anchors, cost_ratios):
+    """기준 모델과 후보(mode)를 같은 바깥 블록 5겹으로 비교하고, 판정선·비용 비율별 결과를 파일로 남긴다."""
     y = data.accumulator_bar.to_numpy()
     outer = list(KFold(5, shuffle=False).split(base))
     folds = np.zeros(len(base), dtype=int)

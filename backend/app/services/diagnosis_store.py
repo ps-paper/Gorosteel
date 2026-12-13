@@ -14,10 +14,15 @@ SEVERITIES = {"normal", "observe", "caution", "risk"}
 
 
 def _number(value):
+    """유한한 숫자만 통과, NaN·문자열·None은 None(DB에 NULL)."""
     return float(value) if type(value) in (int, float) and math.isfinite(value) else None
 
 
 def _rows(run_id: str, payload: dict[str, Any], recorded_at: int):
+    """payload의 observations를 (사이클 × 부품) 행으로 펼친다. 형식이 틀린 관측은 건너뛴다.
+
+    source는 0부터 세는 UCI 사이클 번호라 DB에는 +1 해서 1~2205로 저장한다(화면·모델 피드와 같은 번호).
+    """
     model_version = payload.get("modelVersion") if isinstance(payload.get("modelVersion"), str) else None
     observations = payload.get("observations")
     if not isinstance(observations, list):
@@ -51,6 +56,7 @@ def _rows(run_id: str, payload: dict[str, Any], recorded_at: int):
 
 
 def store_run_diagnoses(connection: sqlite3.Connection, run_id: str, payload: dict[str, Any], recorded_at: int) -> int:
+    """진단 이력 저장. 되감기로 마지막 날이 줄었으면 그 뒤 기록은 지운다. 저장한 행 수를 돌려준다."""
     rows = list(_rows(run_id, payload, recorded_at))
     last_cycle = max((row["cycle"] for row in rows), default=0)
     connection.execute("DELETE FROM diagnoses WHERE run_id = ? AND cycle > ?", (run_id, last_cycle))

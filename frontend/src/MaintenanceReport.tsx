@@ -294,6 +294,10 @@ export function InspectionHistory({ run, finishedOnly = false }: { run: Maintena
   </section>;
 }
 
+/**
+ * 예방정비 점검 리포트 화면(알림 한 건). 한 화면에 ① 진단 근거(LDA 판정·센서) ② 현장 점검 ③ 조치·부품·비용
+ * ④ 복구 확인을 차례로 보인다. historical이면 지난 기록 열람(버튼 없음).
+ */
 export function MaintenanceReport({ run, alert, report, controller, historical = false }: {
   run: MaintenanceRun; alert: MaintenanceAlert; report: InspectionReport; controller: MaintenanceController; historical?: boolean;
 }) {

@@ -20,6 +20,7 @@ NAMES = {"pump": "펌프", "valve": "밸브", "accumulator": "축압기"}
 ACCUMULATOR_NOT_VALIDATED = "축압기 RUL은 검증 기준 미달(궤적 3개, 오경보 있음) · 곡선은 참고용, 잔여 수명 숫자는 제공하지 않음 (FR-24)"
 
 
+# 아래 예외 3개는 라우터에서 각각 503(파일 없음·형식 오류), 404(시나리오 없음), 422(step 범위 밖)로 바뀐다.
 class ScenariosUnavailable(Exception):
     pass
 
@@ -33,6 +34,7 @@ class StepOutOfRange(Exception):
 
 
 def _signature():
+    """P-F 곡선 파일의 (수정 시각, 크기). 파일이 바뀌면 _load 캐시가 새로 읽는다."""
     try:
         stat = PF_CURVES_FILE.stat()
     except OSError:
@@ -42,6 +44,7 @@ def _signature():
 
 @lru_cache(maxsize=1)
 def _load(signature):
+    """파일을 읽어 {시나리오 id: (부품, 곡선 정보, 궤적)}을 만든다. id는 'pump-3'처럼 부품-궤적 번호."""
     if signature is None:
         raise ScenariosUnavailable("P-F 곡선 파일이 없어 시나리오를 제공할 수 없습니다")
     try:
@@ -68,6 +71,7 @@ def _scenarios():
 
 
 def _summary(scenario_id, part, curve, trajectory):
+    """시나리오 목록 한 줄. 펌프·밸브는 실험 등급을 시간 역순으로 이어 붙인 의사 궤적임을 표시한다."""
     cycles = trajectory["sourceCycles"]
     reverse = bool(curve.get("pseudoTrajectory"))
     return {
@@ -93,6 +97,10 @@ def detection_step(health: list[float], threshold: float, until: int) -> int | N
 
 
 def scenario_rul(scenario_id: str, step: int) -> dict:
+    """step일째의 남은 수명과 그때까지의 건강 지수 곡선. 계산식은 모듈 설명 참고.
+
+    점검 간격 제안 = P-F ÷ 2. 이 값이 정기점검 주기(14일)보다 짧으면 '주기 단축 권장'.
+    """
     scenarios = _scenarios()
     if scenario_id not in scenarios:
         raise ScenarioNotFound(f"시나리오 {scenario_id}을(를) 찾을 수 없습니다")

@@ -31,6 +31,8 @@ REFERENCE_FILE = MODEL_DIR / "uci-lda-health.json"
 logger = logging.getLogger(__name__)
 
 # Keep these experiment grades in step with frontend/src/monitoring.ts and ml/experiments/soa/export_lda_health.py.
+# 아래 등급 → 상태 표는 frontend/src/monitoring.ts, ml/experiments/soa/export_lda_health.py와 항상 같아야 한다.
+# (부품: (CSV 열 이름, {실험 등급 값: 상태 단계}))
 LABELS = {
     "cooler": ("cooler_pct", {100: "normal", 20: "caution", 3: "risk"}),
     "valve": ("valve_pct", {100: "normal", 90: "observe", 80: "caution", 73: "risk"}),
@@ -38,9 +40,11 @@ LABELS = {
     "accumulator": ("accumulator_bar", {130: "normal", 115: "observe", 100: "caution", 90: "risk"}),
 }
 LOW_CONFIDENCE = {"accumulator"}
+# 긴급도: 숫자가 작을수록 먼저 점검. 점검 순위 정렬의 첫 번째 기준이다.
 URGENCY = {"risk": 0, "caution": 1, "observe": 2, "normal": 3}
 HOLD_REASON = "냉각기 위험(3%) 예측 사이클 · 축압기 판정 보류, 냉각기 먼저 점검 (D12)"
 
+# 결과 파일에서 화면으로 그대로 옮기는 남은 수명(RUL) 필드와 허용 값. 형식이 틀리면 결과 파일 전체를 거절한다.
 RUL_NUMBERS = ("rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes", "rulPfCycles", "rulDetectDelayCycles")
 RUL_FLAGS = ("rulValidated", "continuedOperationAllowed")
 RUL_TEXT = {"rulUnit": ("virtual-minutes",), "rulLimit": ("risk-entry", "functional-failure")}
@@ -51,6 +55,7 @@ class ModelFeedUnavailable(Exception):
 
 
 def _finite(value) -> bool:
+    """NaN·무한대가 아닌 진짜 숫자인가 (bool은 제외: type 비교)."""
     return type(value) in (int, float) and math.isfinite(value)
 
 
@@ -79,6 +84,7 @@ def _rul(reading):
 
 
 def _contributions(value):
+    """LDA·건강 지수 설명(센서별 기여도) 검사: 센서 1~17개, 모든 값이 유한한 숫자, 센서 이름이 비어 있지 않음."""
     scores = value["contributions"]
     numbers = [value["baseline"], value["total"], *(score["value"] for score in scores)]
     if (not 1 <= len(scores) <= 17 or
@@ -89,6 +95,7 @@ def _contributions(value):
 
 
 def _probabilities(part, value):
+    """등급별 확률 검사: 그 부품의 등급을 빠짐없이 갖고, 0~1 사이이며 합이 1(오차 0.001)이어야 한다."""
     if value is None:
         return None
     grades = set(LABELS[part][1].values())
@@ -99,6 +106,11 @@ def _probabilities(part, value):
 
 
 def _reference_rows(file_signature):
+    """모델 결과 파일을 읽어 {사이클: {부품: 판정}}으로 만든다.
+
+    2,205 사이클 × 4 부품이 모두 있고 값이 유효할 때만 쓴다. 하나라도 틀리면 경고를 남기고
+    (None, {})를 돌려줘 화면이 실험 라벨 판정으로 내려가게 한다(잘못된 판정을 보여 주는 것보다 안전).
+    """
     if file_signature is None:
         return None, {}
     try:
@@ -178,6 +190,7 @@ def judge_cycle(labels: dict[str, int], models: dict[str, dict]) -> dict[str, di
         component["reference"] = model
         components[part] = component
 
+    # D12: 냉각기가 위험이면 유온이 바뀌어 축압기 신호를 믿기 어렵다. 축압기 판정을 '관찰·보류'로 바꾸고 남은 수명은 지운다.
     if models and components["cooler"]["predicted"] == "risk":
         accumulator = components["accumulator"]
         accumulator.update(predicted="observe", held=True, evidence=HOLD_REASON)
@@ -204,10 +217,12 @@ def judge_cycle(labels: dict[str, int], models: dict[str, dict]) -> dict[str, di
     return components
 
 
+# 파일 서명(수정 시각, 크기) → 결과 버전. /api/health가 현재 버전을 보여 줄 때 쓴다.
 _versions: dict = {}
 
 
 def _signature():
+    """결과 파일의 (수정 시각, 크기). 아래 lru_cache들의 키로 써서, 파일이 바뀌면 자동으로 다시 읽는다."""
     try:
         stat = REFERENCE_FILE.stat()
     except FileNotFoundError:
@@ -262,6 +277,7 @@ def top_evidence(source_cycle: int, part: str, count: int = 3) -> list[dict]:
 
 
 def model_feed_json() -> bytes:
+    """화면용 피드(JSON 바이트). 파일이 그대로면 캐시된 결과를 돌려준다."""
     return _model_feed_json(_signature())
 
 
@@ -340,6 +356,7 @@ def _cycle_rows(file_signature) -> list[tuple[dict[str, int], bool]]:
 
 
 def _csv_signature():
+    """사이클 CSV의 (수정 시각, 크기). 결과 파일과 같은 방식으로 캐시 키에 쓴다."""
     try:
         stat = CYCLES_CSV.stat()
         return (stat.st_mtime_ns, stat.st_size)

@@ -10,6 +10,14 @@ import { defaultStockScenario, formatKrw, preparePart, sparePart, spareParts } f
 import type { PartOrder, PartRequirement, SparePart, StockScenario } from "./spare-parts";
 import { virtualFieldScenario } from "./virtual-field-scenarios";
 
+/*
+ * 예방정비 점검 리포트 (알림 한 건마다 하나).
+ * 경보 근거(evidence) → 현장 점검 체크리스트(가상 현장 시나리오로 자동 기입) → 조치 선택과 부품·비용 견적
+ * → 발주 → 정비 제출(복구 확인은 maintenance-simulation.verifyRepair)까지의 내용을 운전 기록 안에 저장한다.
+ * 예비품 재고·단가·납기는 가상 데이터(D10, spare-parts-virtual.json).
+ */
+
+// 예비품마다 현장에서 확인할 교체 조건(체크리스트 문구).
 const checksByPart: Record<string, string> = {
   "pump-repair-kit": "내부 누설 확인 및 하우징·축 재사용 가능 여부",
   "pump-unit": "기어·하우징의 심한 마모 또는 수리비가 신품의 절반을 초과하는지 확인",
@@ -68,6 +76,7 @@ export type InspectionReport = {
     recovery?: { repairCycle: number; source: number; predicted?: string; health?: number } };
 };
 
+/** 리포트 근거: 경보가 처음 뜬(또는 단계가 오른) 사이클의 관측·판단·순위를 고정해 둔다. */
 export function reportEvidence(run: MaintenanceRun, alert: MaintenanceAlert, rank?: number): InspectionEvidence {
   const { cycle, source, frame } = alertSnapshot(run, alert);
   return { cycle, source, frame, level: alert.level, decision: alert.decision, margin: alert.margin,
@@ -76,6 +85,7 @@ export function reportEvidence(run: MaintenanceRun, alert: MaintenanceAlert, ran
     nextInspection: run.nextInspection, rank: alert.initialRank ?? rank, initialCycle: alert.cycle, initialSource: alert.source };
 }
 
+/** 새 리포트: 근거를 고정하고 현장 점검 초안을 자동으로 채운다. */
 export function newInspectionReport(run: MaintenanceRun, alert: MaintenanceAlert, rank: number, at: number): InspectionReport {
   return { id: alert.id, runId: run.id, alertId: alert.id, part: alert.part, createdAt: at, updatedAt: at,
     evidence: reportEvidence(run, alert, rank), submissions: [],
@@ -87,6 +97,8 @@ export function inspectionStockScenario(run: MaintenanceRun) {
   return run.inspectionStockScenario ?? defaultStockScenario;
 }
 
+/** 고를 수 있는 조치와 체크리스트. D10 규칙의 부품 교체·대체 부품·부품 없이 점검·보류를 만들고,
+ * D12 조건(냉각기 위험 중 축압기)이면 부품 교체를 빼며, 정기점검 연계 주의 경보는 '정기점검 연계' 하나만 둔다. */
 export function inspectionOptions(run: MaintenanceRun, alert: MaintenanceAlert) {
   const rule = rules.find(entry => entry.component === alert.part && entry.severity === alert.level);
   const hold = rule?.heldWhen;
@@ -120,6 +132,7 @@ export function inspectionOptions(run: MaintenanceRun, alert: MaintenanceAlert) 
     checklist, held, lowConfidence: !!rule?.lowConfidence, work: rule?.work, note: rule?.note };
 }
 
+/** 시스템 자동 점검: 가상 현장 시나리오로 체크 결과를 채우고, 이상으로 나온 부품에 맞는 권장 조치를 고른다. */
 export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert) {
   const { cycle, source, frame } = reportEvidence(run, alert);
   const row = sourceRow(source);
@@ -168,6 +181,7 @@ export function automaticInspection(run: MaintenanceRun, alert: MaintenanceAlert
     fieldFinding: scenario?.observation, recommendedActionId: actionId, recommendation, actionId, reason: recommendation };
 }
 
+/** 다음 정기점검까지 남은 일수(운전 시간 정보가 없으면 가상 데이터의 기본값). */
 export function inspectionDays(run: MaintenanceRun) {
   const days = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
   return Number.isFinite(run.nextInspection) && days > 0
@@ -180,10 +194,11 @@ function sum(parts: PreparedPart[], key: "estimatedCostKrw" | "estimatedOrderKrw
   return parts.reduce((total, part) => total + (part[key] ?? 0), 0);
 }
 
+/** 조치 견적: 품목별 재고·입고·납기로 지금 정비 가능 여부, 준비 일수, 부품비와 보충 발주액(필요 + 예비 1 - 가용 - 입고 예정)을 낸다. */
 export function estimateAction(run: MaintenanceRun, action: InspectionAction, scenario: StockScenario) {
   const days = inspectionDays(run);
   const parts = action.parts.flatMap(({ partId, qty }) => {
-    // Shared ledger: scenario stock, parts used by manual reports and regular inspections, all orders.
+    // 공용 장부: 시나리오 재고, 수동 리포트·정기점검이 쓴 부품, 모든 발주를 함께 본다.
     const stock = partStock(run, partId, scenario);
     if (!stock) return [];
     const { part, pending } = stock;
@@ -202,6 +217,7 @@ export function estimateAction(run: MaintenanceRun, action: InspectionAction, sc
     inboundValueKrw: complete ? sum(parts, "inboundValueKrw") : undefined };
 }
 
+/** 보충이 필요한 품목만 발주 기록으로 만든다. 입고 사이클 = 지금 + 납기(일) × 하루 사이클 수. */
 function makeOrders(run: MaintenanceRun, report: InspectionReport, parts: PreparedPart[], at: number) {
   const cyclesPerDay = run.timing?.cyclesPerDay ?? maintenanceConfig.cyclesPerDay;
   return parts.filter(item => item.orderQty > 0).map((item, index): InspectionOrder => ({
@@ -211,6 +227,7 @@ function makeOrders(run: MaintenanceRun, report: InspectionReport, parts: Prepar
   }));
 }
 
+/** '부품 발주' 버튼: 현재 경보 근거를 확인했고 교체 조건이 '이상'으로 확인된 경우에만 부족분을 발주한다. */
 export function orderInspectionParts(run: MaintenanceRun, reportId: string, at: number) {
   const report = run.inspectionReports?.find(item => item.id === reportId);
   const alert = run.alerts.find(item => item.id === report?.alertId);
@@ -230,6 +247,7 @@ export function orderInspectionParts(run: MaintenanceRun, reportId: string, at: 
     { ...report, draft, updatedAt: at, orders: [...report.orders ?? [], ...orders] });
 }
 
+/** 정비 제출을 막는 이유(없으면 undefined): 근거 미확인, 체크 미완료, 부품 미확보 등. 화면에 그대로 보인다. */
 export function inspectionBlock(run: MaintenanceRun, alert: MaintenanceAlert, report: InspectionReport) {
   const { draft } = report;
   const options = inspectionOptions(run, alert);
@@ -253,6 +271,7 @@ export function inspectionBlock(run: MaintenanceRun, alert: MaintenanceAlert, re
   if (!estimate.available) return "현재 재고로 부품을 확보할 수 없습니다. 입고 후 정비를 진행하세요.";
 }
 
+/** 작업 내용·비고 문장 자동 작성(예정형/완료형). */
 export function inspectionWorkSummary(part: ComponentId, action: InspectionAction, estimate: ReturnType<typeof estimateAction>,
   completed = false) {
   const parts = estimate.parts.map(item => `${item.part.name} ${item.qty}${item.part.unit}`);
@@ -275,6 +294,7 @@ export function inspectionWorkSummary(part: ComponentId, action: InspectionActio
   };
 }
 
+/** 리포트 저장(같은 id는 교체). 정기점검 연계 주의 경보는 근거를 최신 관측으로 갱신한다. */
 export function storeInspectionReport(run: MaintenanceRun, report: InspectionReport) {
   const reports = run.inspectionReports ?? [];
   const alert = run.alerts.find(item => item.id === report.alertId);
@@ -284,6 +304,8 @@ export function storeInspectionReport(run: MaintenanceRun, report: InspectionRep
   return { ...run, inspectionReports: [...reports.filter(item => item.id !== report.id), saved] };
 }
 
+/** 정비 제출: 조치와 사용 부품·보충 발주를 기록하고 정비 요청(requestRepair)으로 복구 확인을 시작한다.
+ * retry는 같은 조치로 복구 확인만 다시, batch는 정비 대기 묶음에서 미리 확정한 조치로 정비. */
 export function submitInspection(run: MaintenanceRun, reportId: string, at: number, retry: boolean, batch = false) {
   const saved = run.inspectionReports?.find(item => item.id === reportId);
   const alert = run.alerts.find(item => item.id === saved?.alertId);
@@ -324,6 +346,7 @@ export function submitInspection(run: MaintenanceRun, reportId: string, at: numb
 export const autoResultLabel = (trigger?: "regular" | "deadline" | "early") =>
   trigger === "deadline" ? "기한 자동 정비" : trigger === "early" ? "조기 자동 정비" : "정기점검";
 
+/** 리포트 목록에 보일 진행 상태 한 줄. */
 export function inspectionStatus(run: MaintenanceRun, report: InspectionReport) {
   const submission = report.submissions.at(-1);
   const repair = submission && run.repairs[submission.verificationIndices.at(-1) ?? submission.repairIndex];

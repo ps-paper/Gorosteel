@@ -1,3 +1,4 @@
+"""부품 정보 API(/api/components)의 응답 형식."""
 from pydantic import BaseModel
 
 

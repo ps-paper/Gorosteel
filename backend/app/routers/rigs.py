@@ -1,3 +1,7 @@
+"""설비(HYD-01) 단위 API: 화면이 쓰는 모델 피드와 P-F 곡선 데이터.
+
+모델 피드는 2,205 사이클 × 4 부품의 판정·건강 지수·순위를 한 번에 보내는 배치 예측 결과다(D11·D16).
+"""
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -9,6 +13,7 @@ router = APIRouter(prefix="/rigs", tags=["rigs"])
 
 @router.get("/{rig_id}/model-feed", response_class=JSONResponse)
 def get_model_feed(rig_id: str, request: Request) -> Response:
+    # 화면 판정의 원본. 결과 파일이 바뀌면 다음 요청부터 새 결과를 보낸다(model_feed.py 캐시 참고).
     if rig_id != RIG_ID:
         raise HTTPException(status_code=404, detail=f"설비 {rig_id}을(를) 찾을 수 없습니다 (HYD-01만 있습니다)")
     try:

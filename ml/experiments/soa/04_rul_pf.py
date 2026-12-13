@@ -46,6 +46,7 @@ def trajectories(c):
 
 
 def baseline(Xa, trajs, nb=50):
+    """기준선 보정: 궤적마다 시작 nb사이클(정비 직후 정상)의 평균을 빼고 전체 표준편차로 나눈다. 축압기 비교 실험용."""
     Z = np.full_like(Xa, np.nan)
     sd = Xa.std(0) + 1e-9
     for seg in trajs:
@@ -54,12 +55,17 @@ def baseline(Xa, trajs, nb=50):
 
 
 def model(c):
+    """부품별 건강 지수 회귀 모델 (채택 모델과 같은 설정)."""
     if c in ("pump", "valve"):
         return RandomForestRegressor(n_estimators=300, n_jobs=-1, random_state=0)
     return make_pipeline(StandardScaler(), Ridge(alpha=10))
 
 
 def run(c, base=False):
+    """궤적 단위 교차검증으로 건강 지수를 예측하고, 궤적마다 P 탐지 시점·RUL 오차·하한 포함 여부를 계산한다.
+
+    P-F 간격은 시험 궤적을 뺀 나머지 궤적의 평균을 쓴다(시험 궤적의 정답을 미리 보지 않기 위해).
+    """
     T = trajectories(c)
     g = np.full(len(X), -1)
     for k, seg in enumerate(T):

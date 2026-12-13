@@ -32,6 +32,7 @@ export class ReportError extends Error {
 
 export const reportApiEnabled = maintenanceApiEnabled;
 
+/** /api/reports 호출 공통부: 서버가 준 오류 문구(detail)를 그대로 화면에 보이도록 ReportError로 바꾼다. */
 async function call<T>(path: string, init: RequestInit = {}, timeoutMs = 20000): Promise<T> {
   if (!reportApiEnabled) throw new ReportError("백엔드 주소가 설정되지 않아 리포트를 불러올 수 없습니다");
   const controller = new AbortController();

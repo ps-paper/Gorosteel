@@ -49,6 +49,7 @@ DEPLOY_FILES = ("uci-lda-health.json", "pf-curves.json")
 
 
 def _features():
+    """D8 특징 415개(X), 실험 라벨(prof), 부품별 건강 지수 정답을 soa/features.py에서 읽는다(학습·서버와 같은 함수)."""
     sys.path.insert(0, str(SOA))
     from features import health_index, load  # noqa: PLC0415 - soa/features.py is the single feature source (D8)
 
@@ -57,6 +58,7 @@ def _features():
 
 
 def _write(path: Path, value) -> None:
+    """단계 결과를 실행 폴더에 JSON으로 남긴다. 다음 단계와 Airflow 로그가 이 파일을 읽는다."""
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, default=float), encoding="utf-8")
 
 
@@ -65,6 +67,10 @@ def _read(path: Path):
 
 
 def new_run(blocks: int, corrupt: str | None = None, run_id: str | None = None) -> Path:
+    """실행 폴더(runs/<시각>-b<블록 수>)를 만들고 run.json에 조건을 적는다.
+
+    blocks = 지금까지 도착한 블록 수(1~5), corrupt = 게이트 실패를 일부러 보는 시험용 오류(labels·sensor).
+    """
     if not 1 <= blocks <= BLOCKS:
         raise ValueError(f"blocks must be 1..{BLOCKS}")
     run_id = run_id or time.strftime("%Y%m%d-%H%M%S") + f"-b{blocks}"
@@ -247,6 +253,10 @@ def _check_cycles(rows: list, total: int) -> None:
 
 
 def _verify_feed(feed: dict) -> dict:
+    """배포 전 마지막 확인: 결과 파일이 2,205 사이클을 순서대로 모두 담고, 부품마다 등급별 확률이 있는지.
+
+    결과 파일의 판정으로 다시 계산한 부품별 macro F1을 돌려준다(학습 단계 점수와 같아야 한다).
+    """
     from sklearn.metrics import f1_score
 
     X, prof, _ = _features()

@@ -35,23 +35,32 @@ DISCLAIMER = "UCI 실험 장치 데이터 기반, 실제 설비 검증 전"
 DAY_NOTE = "잔여 수명은 1 Cycle = 하루 1회 측정을 가정한 가상 일수입니다 (D13)"
 
 
+# 리포트를 만들 기록이 없거나 판정이 비어 있을 때 → API에서 404.
 class ReportUnavailable(Exception):
     pass
 
 
+# 메일 설정 누락·SMTP 실패 → API에서 502. 메시지에 계정 정보를 넣지 않는다.
 class MailError(Exception):
     pass
 
 
 def _now() -> int:
+    """현재 시각(밀리초). 화면·DB의 시각 단위와 같다."""
     return time_ns() // 1_000_000
 
 
 def _number(value):
+    """int·float만 숫자로 인정하고 나머지(None, 문자열, bool)는 None."""
     return float(value) if type(value) in (int, float) else None
 
 
 def _rul(part: str, reading: dict) -> tuple[float | None, str]:
+    """리포트에 쓸 잔여 수명(일)과 표시 문구.
+
+    보류(D12) → 냉각기(궤적 1개라 검증 불가) → 검증 안 된 부품(축압기) 순으로 숫자 대신 이유를 적는다.
+    P 탐지 전이라 RUL 숫자가 없으면 "P-F 간격 이상 남음"으로 표시한다.
+    """
     if reading.get("held"):
         return None, "보류 (냉각기 위험 예측, 냉각기 먼저 점검)"
     if part == "cooler":
@@ -90,6 +99,7 @@ def _spare_parts(payload: dict, cycle: int) -> tuple[list[dict], str]:
 
 
 def _last_observation(payload: dict) -> dict | None:
+    """가상 운전 기록에서 가장 마지막 날의 관측(부품별 판정 포함). 리포트는 이 하루의 화면 값을 그대로 쓴다."""
     observations = [item for item in payload.get("observations") or []
                     if isinstance(item, dict) and type(item.get("cycle")) is int and isinstance(item.get("models"), dict)]
     return max(observations, key=lambda item: item["cycle"]) if observations else None
@@ -110,6 +120,11 @@ def _screen_order(payload: dict) -> list[str] | None:
 
 
 def build_report(run_id: str, payload: dict, public_url: str | None = None) -> dict:
+    """2주 점검 리포트 본문(dict)을 만든다. 메일·미리보기·발송 이력이 모두 이 결과를 쓴다.
+
+    부품마다 상태·건강 지수·잔여 수명·배지(점검 전 고장 가능, 주기 단축 권장, 신뢰도 낮음)·판단 근거 상위 3을 싣고,
+    순서는 화면 점검 순서를 따른다(모듈 설명 참고).
+    """
     last = _last_observation(payload)
     if last is None:
         raise ReportUnavailable("리포트를 만들 가상 운전 관측이 아직 없습니다")
@@ -119,6 +134,7 @@ def build_report(run_id: str, payload: dict, public_url: str | None = None) -> d
     next_inspection = payload.get("nextInspection")
     if type(next_inspection) is not int:
         next_inspection = cycle + INSPECTION_INTERVAL_CYCLES
+    # 다음 정기점검까지 남은 날. 잔여 수명이 이보다 짧으면 '점검 전 고장 가능' 배지를 붙인다.
     days_left = max(0, next_inspection - cycle)
     source_cycle = last["source"] + 1 if type(last.get("source")) is int else None
     base = (public_url or "").rstrip("/")
@@ -186,6 +202,7 @@ def given_run(run: dict) -> tuple[str, dict]:
 
 
 def find_run(run_id: str | None, run: dict | None = None) -> tuple[str, dict]:
+    """화면이 기록을 직접 보냈으면(run) 그것을, 아니면 저장된 기록(run_id 또는 최신)을 쓴다."""
     return given_run(run) if run is not None else latest_run(run_id)
 
 
@@ -236,6 +253,7 @@ def attach_spares(report: dict, spares: list[dict] | None) -> dict:
 
 
 def _spare_decision_lines(report: dict) -> list[str]:
+    """화면에서 함께 보낸 예비품 발주 판단(가상 재고)을 메일 문장으로. 안 보냈으면 빈 목록."""
     spares = report.get("spareDecisions")
     if spares is None:
         return []
@@ -253,6 +271,7 @@ def mask(address: str) -> str:
 
 
 def render_mail(report: dict) -> tuple[str, str, str]:
+    """리포트를 메일 (제목, 일반 텍스트 본문, HTML 본문)으로 바꾼다. 미리보기 제목도 여기서 만든다."""
     subject = f"[고로쇠] 2주 점검 리포트 · 가상 운전 {report['cycle']}일째 · 다음 점검 {report['nextInspection']}일째"
     lines = [f"생성: 가상 운전 {report['cycle']}일째 · 다음 점검 {report['nextInspection']}일째 ({report['daysLeft']}일 남음)",
              f"순서: {report['orderRule']}", ""]
@@ -297,6 +316,7 @@ def render_mail(report: dict) -> tuple[str, str, str]:
 
 
 def deliver(report: dict, settings: dict) -> None:
+    """SMTP로 실제 발송. 보안 방식은 .env의 설정(ssl·starttls·없음)을 따르고, 15초 안에 연결되지 않으면 실패로 본다."""
     if not settings["host"] or not settings["sender"] or not settings["recipients"]:
         raise MailError("메일 설정이 없습니다 (.env의 GOROSTEEL_SMTP_HOST·GOROSTEEL_SMTP_USER·GOROSTEEL_REPORT_TO 확인)")
     subject, text, body_html = render_mail(report)
@@ -322,6 +342,7 @@ def deliver(report: dict, settings: dict) -> None:
 
 
 def _record(connection, report: dict, trigger: str, recipients: list[str], success: bool | None, detail: str) -> int:
+    """발송 이력 한 줄 저장(수신자는 가린 주소). success가 None이면 '발송 중'(자동 발송 스레드가 나중에 갱신)."""
     cursor = connection.execute(
         """INSERT INTO reports (created_at, run_id, cycle, next_inspection, trigger, recipients, success, detail, report_json)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
@@ -331,6 +352,7 @@ def _record(connection, report: dict, trigger: str, recipients: list[str], succe
 
 
 def send_report(run_id: str | None, trigger: str = "manual", run: dict | None = None, spares: list[dict] | None = None) -> dict:
+    """'지금 발송' 버튼. 성공·실패 모두 이력에 남기고, 실패면 MailError를 다시 올려 화면에 알린다."""
     run_id, payload = find_run(run_id, run)
     settings = mail_settings()
     report = attach_spares(build_report(run_id, payload, settings["public_url"]), spares)
@@ -348,6 +370,7 @@ def send_report(run_id: str | None, trigger: str = "manual", run: dict | None = 
 
 
 def list_reports(limit: int) -> list[dict]:
+    """발송 이력 최신순. 리포트 본문(report_json)은 목록에서 빼고 요약만 보낸다."""
     with maintenance_connection() as connection:
         rows = connection.execute(
             """SELECT id, created_at, run_id, cycle, next_inspection, trigger, recipients, success, detail
@@ -378,6 +401,7 @@ def maybe_auto_send(run_id: str, payload: dict) -> None:
             (run_id, next_inspection)).fetchone()
         if exists:
             return
+        # 같은 점검 회차에 자동 발송이 두 번 나가지 않도록, 스레드를 띄우기 전에 '발송 중'으로 먼저 기록한다.
         report_id = _record(connection, report, "auto", settings["recipients"], None, "발송 중")
 
     def work():

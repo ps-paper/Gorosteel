@@ -8,6 +8,7 @@ from pathlib import Path
 from ml.pipeline.steps import _check_cycles, _summarize_warnings, deploy, gate
 
 
+# 시험용 가짜 평가 결과: 부품마다 새 블록 F1과 처음 보는 등급 목록.
 def metrics(f1=1.0, unseen=()):
     return {"macroF1": f1, "healthMae": 0.02, "unseenGrades": list(unseen)}
 

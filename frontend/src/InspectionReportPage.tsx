@@ -139,6 +139,7 @@ function HistoryTable({ items }: { items: ReportHistoryItem[] }) {
   </table></div>;
 }
 
+/** 2주 리포트 화면: 메일 미리보기(서버 계산) + 예비품 계획(화면 계산) + 발송 이력. */
 export function InspectionReportPage({ run }: { run?: MaintenanceRun }) {
   const [preview, setPreview] = useState<ReportPreview>();
   const [previewError, setPreviewError] = useState<string>();

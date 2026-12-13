@@ -1,3 +1,9 @@
+/*
+ * 브라우저 안 운전 기록 저장 (서버가 없어도 새로고침 후 이어 보기).
+ * - 평소 저장: IndexedDB(없으면 localStorage)에 세션 전체를 5초마다 쓴다(use-maintenance.ts).
+ * - 페이지를 떠날 때: 마지막 저장 이후 늘어난 관측만 '복구 조각'(Recovery)으로 동기 저장한다.
+ * - 다시 열 때: 저장본 + 복구 조각을 합치고, 형식·버전이 맞지 않는 운전은 기록으로만 돌린다.
+ */
 import { maintenanceConfig, sourceRow } from "./maintenance-dataset";
 import { operatingStatus } from "./maintenance-monitoring";
 import type { MaintenanceRun } from "./maintenance-simulation";
@@ -9,6 +15,7 @@ type RunDelta = { baseCycle: number; run: MaintenanceRun };
 export type Recovery = { savedAt: number; baseCycle: number; current?: MaintenanceRun; archived?: boolean;
   records?: RunDelta[]; removed?: string[] };
 
+/** 복구 조각 만들기: 운전마다 저장본과 같은 앞부분(baseCycle)은 빼고 그 뒤 관측만 담는다. */
 export function checkpointSession(session: Session, stored: Session, savedAt: number): Recovery {
   const previous = new Map(stored.records.map(run => [run.id, run]));
   if (stored.current) previous.set(stored.current.id, stored.current);
@@ -27,6 +34,7 @@ export function checkpointSession(session: Session, stored: Session, savedAt: nu
     removed: stored.records.filter(run => !records.has(run.id)).map(run => run.id) };
 }
 
+/** 저장본보다 새 복구 조각이 있으면 이어 붙인다. 조각이 깨졌으면 저장본을 그대로 쓴다. */
 export function recoverLatest(stored: Session): Session {
   try {
     const raw = localStorage.getItem(recoveryKey);
@@ -51,6 +59,8 @@ export function recoverLatest(stored: Session): Session {
   } catch { return stored; }
 }
 
+/** 불러온 세션 정리: 현재 운전이 지금 정책·데이터 버전과 맞고 관측이 온전할 때만 이어 간다.
+ * 실행 중이던 운전은 일시정지 상태로 되살리고(사용자가 다시 누르면 재개), 예전 기록에는 빠진 기본값을 채운다. */
 export function restoredSession(stored: Session): Session {
   const candidate = stored.current;
   const current = candidate?.id && candidate.policyVersion === maintenanceConfig.policyVersion &&
@@ -82,6 +92,7 @@ export function restoredSession(stored: Session): Session {
   };
 }
 
+/** localStorage 저장본 읽기(IndexedDB를 못 쓸 때의 예비). */
 export function readSession(): Session {
   try {
     const raw = localStorage.getItem(storageKey);

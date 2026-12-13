@@ -51,6 +51,11 @@ class ImportResult:
 
 
 def _read_csv(csv_path: Path, labels_csv_path: Path) -> tuple[list[str], list[tuple], str]:
+    """D8 특징 CSV(2,205행 × 415열)와 라벨 CSV를 읽어 (열 이름, 행 목록, 파일 해시)를 돌려준다.
+
+    열 구성(cycle + 특징 415 + 라벨 5, PS4 제외)·사이클 순서·값이 규격과 다르거나,
+    라벨이 화면 피드(hyd_cycles.csv)와 다르면 FeatureImportError.
+    """
     try:
         raw = csv_path.read_bytes()
         text = raw.decode("utf-8-sig")
@@ -118,6 +123,7 @@ def _read_csv(csv_path: Path, labels_csv_path: Path) -> tuple[list[str], list[tu
 
 
 def _create_tables(connection: sqlite3.Connection) -> None:
+    """특징 표 2개: 데이터셋 정보(cycle_feature_datasets)와 사이클별 특징 값."""
     connection.execute("""
         CREATE TABLE IF NOT EXISTS cycle_feature_datasets (
             dataset_id TEXT PRIMARY KEY NOT NULL,

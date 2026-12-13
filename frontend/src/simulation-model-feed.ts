@@ -2,6 +2,13 @@ import { equipment } from "./monitoring";
 import type { ComponentId, Severity } from "./monitoring";
 import { sourceCycleId, rigId } from "./uci-mapping";
 
+/*
+ * 모델 판정 파일의 형식과 검증.
+ * 백엔드 model_feed.py가 만든 JSON(원본 사이클마다 4부품의 판정·건강지수·RUL·위험 점수)을 읽어,
+ * 값의 범위와 종류를 하나씩 검사한 뒤 화면이 쓰는 ModelFrame으로 바꾼다. 하나라도 어긋나면 파일 전체를 거부한다.
+ */
+
+/** 한 부품의 한 사이클 판정. reference = LDA 기준 판정과 센서별 기여도(설명용). */
 export type ModelReading = {
   reference?: ReferenceReading;
   score?: number; threshold?: number; health?: number; predicted?: Severity;
@@ -11,12 +18,12 @@ export type ModelReading = {
   rulUnit?: "virtual-minutes";
   rulValidated?: boolean; continuedOperationAllowed?: boolean; safetyStop?: boolean;
   rulPfCycles?: number; rulDetectDelayCycles?: number;
-  // Decision D11: experiment label shown next to the model judgment for comparison.
+  // 결정 D11: 모델 판정 옆에 비교용으로 보이는 실험 라벨.
   label?: number; labelSeverity?: Severity;
-  // FR-02 grade probabilities, FR-04 risk score and rank, FR-05 inspection recommendation.
+  // FR-02 단계별 확률, FR-04 위험 점수와 점검 순위, FR-05 점검 권고.
   probabilities?: Partial<Record<Severity, number>>; riskProbability?: number; riskScore?: number; rank?: number;
   inspectionRecommended?: boolean;
-  // Decision D12: accumulator judgment held while the cooler is predicted at risk; accumulator is low confidence.
+  // 결정 D12: 냉각기가 위험으로 예측되면 축압기 판정은 보류(held)한다. 축압기는 신뢰도 낮음 표시.
   held?: boolean; lowConfidence?: boolean;
 };
 export type ModelContributions = { baseline: number; total: number; contributions: { sensor: string; value: number }[] };
@@ -35,6 +42,7 @@ const ratioKeys = ["health", "confidence", "normalizedScore", "riskProbability"]
 const isSeverity = (value: unknown): value is Severity =>
   value === "normal" || value === "observe" || value === "caution" || value === "risk";
 
+/** 센서 기여도 목록 검증(최대 17개 센서). 형식이 하나라도 틀리면 설명 없이 둔다. */
 function contributionData(value: Fields): ModelContributions | undefined {
   if (!isNumber(value.baseline) || !isNumber(value.total) || !Array.isArray(value.contributions) ||
       !value.contributions.length || value.contributions.length > 17) return;
@@ -56,6 +64,7 @@ function readExplanation(value: unknown, predicted: Severity): ReferenceReading[
   if (lda && health) return { lda: { ...lda, alternative }, health: { ...health, method } };
 }
 
+/** LDA 기준 판정(reference) 읽기: 단계·건강지수(0~1)·설명. */
 export function readReference(value: unknown): ReferenceReading | undefined {
   if (!record(value) || typeof value.version !== "string" || !value.version.trim() ||
       !isSeverity(value.predicted) || !isNumber(value.health) || value.health < 0 || value.health > 1) return;
@@ -69,6 +78,7 @@ export function observationHealth(reading?: ModelReading) {
   return reading?.reference?.health ?? reading?.health;
 }
 
+/** 운전 기록이 시작할 때 쓴 판정 파일 버전과 지금 파일이 같을 때만 그 사이클 판정을 돌려준다(다르면 섞지 않는다). */
 export function frameForRun(feed: ModelFeed | undefined, source: number, version?: string, referenceVersion?: string) {
   if (!version || version !== feed?.version) return;
   const frame = feed.frames.get(source);
@@ -78,7 +88,7 @@ export function frameForRun(feed: ModelFeed | undefined, source: number, version
     const reading = frame[id];
     if (reading) {
       const { reference, ...values } = reading;
-      // UCI label feeds attach RUL from the same versioned artifact as the LDA reference.
+      // 실험 라벨 대체본은 RUL을 LDA 기준과 같은 버전 파일에서 붙이므로, 버전이 다르면 RUL 값을 뺀다.
       if (reference && version.startsWith("uci-label-")) {
         for (const key of ["rulCycles", "rulLowerCycles", "rulMinutes", "rulLowerMinutes", "rulUnit",
           "rulLimit", "rulValidated", "continuedOperationAllowed"] as const) delete values[key];
@@ -89,6 +99,7 @@ export function frameForRun(feed: ModelFeed | undefined, source: number, version
   return operational;
 }
 
+/** 판정 파일 전체 검증. HYD-01 리그·점수 방향·사이클 중복·알 수 없는 부품·값 범위를 모두 확인한다. */
 export function parseSimulationModelFeed(payload: unknown): ModelFeed {
   if (!record(payload) || payload.rigId !== rigId || typeof payload.version !== "string" ||
       !payload.version.trim() || payload.scoreDirection !== "higher-is-more-anomalous" || !Array.isArray(payload.cycles)) {

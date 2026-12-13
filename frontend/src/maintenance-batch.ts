@@ -20,6 +20,7 @@ const cycleOf = (run: MaintenanceRun) => run.observations.length;
 const lastRepairCycle = () => maintenanceConfig.cycles - 1;
 const name = (alert: MaintenanceAlert) => equipment.find(item => item.id === alert.part)?.name ?? alert.part;
 
+/** '정비 대기'로 묶어 둔 리포트(경보가 아직 열려 있는 것만). */
 export function pendingReports(run: MaintenanceRun) {
   return (run.inspectionReports ?? []).filter(report => report.pendingRepair &&
     run.alerts.some(alert => alert.id === report.alertId && alert.resolvedAt === undefined));
@@ -68,9 +69,11 @@ export function batchTarget(run: MaintenanceRun, extra?: InspectionReport) {
   return { latest, target: Math.min(latest, lastRepairCycle()), capped: latest > lastRepairCycle(), count: reports.length };
 }
 
+// 정비 대기를 걸고 풀 수 있는 상태: 운전·일시정지·정비 필요이고, 복구 확인·오류·빠른 진행 중이 아닐 때.
 const operable = (run: MaintenanceRun) => ["RUNNING", "PAUSED", "MAINTENANCE_REQUIRED"].includes(run.status) &&
   !run.verifying && !run.issue && !(run.batchRepair && run.batchRepair.stoppedAt === undefined);
 
+/** 리포트를 '정비 대기'로 묶는다(부품 입고 사이클이 정해진 경우만). */
 export function holdRepair(run: MaintenanceRun, reportId: string, at: number): MaintenanceRun {
   const report = run.inspectionReports?.find(item => item.id === reportId);
   const alert = run.alerts.find(item => item.id === report?.alertId);
@@ -80,6 +83,7 @@ export function holdRepair(run: MaintenanceRun, reportId: string, at: number): M
     message: `${name(alert)} 정비 대기 · 다른 알림 처리 후 입고 사이클에 함께 정비` }] };
 }
 
+/** 정비 대기 해제(빠른 진행 중에는 풀 수 없다). */
 export function releaseHold(run: MaintenanceRun, reportId: string, at: number): MaintenanceRun {
   const report = run.inspectionReports?.find(item => item.id === reportId);
   if (!report?.pendingRepair || (run.batchRepair && run.batchRepair.stoppedAt === undefined)) return run;
@@ -113,6 +117,7 @@ export function stopBatchRepair(run: MaintenanceRun, at: number): MaintenanceRun
   return { ...paused, events: [...paused.events, { kind: "pause", cycle: cycleOf(run), at, message: "정비 대기 빠른 진행 중단" }] };
 }
 
+/** 빠른 진행을 위해 일시정지·정비 필요 상태를 운전 중으로 돌린다(대기 시간은 정산). */
 function forceRunning(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.status === "RUNNING") return { ...run, manualPause: false, riskPaused: false };
   if (run.status === "PAUSED") return { ...setMaintenancePaused(run, false, at), riskPaused: false };
@@ -147,6 +152,7 @@ export function advanceBatch(run: MaintenanceRun, count: number, at: number, loo
   return run;
 }
 
+/** 목표 사이클 도달: 묶인 리포트를 하나씩 정비·복구 확인하고, 대기 중 위험 진입·실행 끝 정비 여부를 메모로 남긴다. */
 function executeBatch(run: MaintenanceRun, at: number, lookup: ModelLookup): MaintenanceRun {
   const capped = run.batchRepair?.capped;
   const done: string[] = [];
@@ -248,6 +254,7 @@ export function repairArrivedParts(run: MaintenanceRun, at: number, lookup: Mode
   return run;
 }
 
+/** 정비 직후 표본에서 본 부품 판정·건강지수(리포트의 복구 확인 칸). */
 function recoveryOf(frame: Observation | undefined, part: ComponentId) {
   if (!frame) return undefined;
   const reading = frame.models[part];
@@ -267,6 +274,7 @@ export function afterCycle(run: MaintenanceRun, at: number, lookup: ModelLookup)
   return repairArrivedParts(scheduleDeadlineRepairs(autoOrderParts(run, at), at), at, lookup);
 }
 
+/** 알림 발생·단계 상승 때 리포트를 자동으로 채우고, 이상 부품 중 부족분만 발주한다(같은 단계에서는 한 번). */
 export function autoOrderParts(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.status === "COMPLETED" || run.status === "STOPPED") return run;
   const cycle = cycleOf(run);
@@ -300,6 +308,7 @@ export function autoOrderParts(run: MaintenanceRun, at: number): MaintenanceRun 
   return run;
 }
 
+/** 정비 기한이 지났거나 위험이 된 알림, RUL 근거가 없는 주의 알림에 자동 정비를 예약한다(실행은 repairArrivedParts). */
 function scheduleDeadlineRepairs(run: MaintenanceRun, at: number): MaintenanceRun {
   if (!["RUNNING", "PAUSED", "MAINTENANCE_REQUIRED"].includes(run.status)) return run;
   const cycle = cycleOf(run);

@@ -45,6 +45,13 @@ import type {
   RigId,
 } from "./monitoring";
 
+/*
+ * 앱 뼈대: 왼쪽 메뉴(navigation)와 화면 경로(router).
+ * 대시보드(/) · 센서 시계열(/sensors) · 알림 센터(/alerts, ?inspection=으로 점검 리포트) · 2주 리포트·예비품(/report)
+ * · 3D 리그(/rig/...) · 부품 상세(/equipment/:id). 모든 화면은 Workspace 안에서 정비 컨트롤러(useMaintenance) 하나를 나눠 쓴다.
+ */
+
+// 3D 경보 분석 화면은 무거워서 필요할 때만 불러온다.
 const AlertRigAnalysis = lazy(() => import("./AlertRigAnalysis"));
 
 const navigation = [
@@ -427,6 +434,7 @@ function AlertsPage() {
   return <MaintenanceAlerts controller={maintenance} />;
 }
 
+/** 공통 화면 틀: 머리글(백엔드 연결 상태·재생 제어), 메뉴, 현재 경로의 화면. */
 function Workspace() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -612,6 +620,7 @@ function Workspace() {
   );
 }
 
+// 경로 표. 예전 주소(?source=simulation, /simulation, /equipment)는 대시보드로 돌려보낸다.
 const router = createBrowserRouter([
   {
     loader: ({ request }) => {

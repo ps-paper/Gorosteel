@@ -28,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """서버 시작 때 한 번: DB 표 준비 → D8 특징을 DB에 적재 → 모델 피드를 미리 만들어 둔다.
+
+    특징·피드 준비가 실패해도 서버는 뜬다(경고만 남기고 /api/health에서 상태를 알린다).
+    """
     initialize_maintenance_db()
     try:
         result = import_d8_features()
@@ -67,6 +71,7 @@ app.include_router(reports.router, prefix="/api")
 
 @app.get("/api/health")
 def health():
+    # 서버·DB·모델 결과 파일 상태와 인계 모델 일치 여부. Docker healthcheck와 Prometheus 경보가 이 응답을 쓴다.
     try:
         version = model_version()
     except ModelFeedUnavailable:
@@ -109,6 +114,7 @@ if FRONTEND_DIST is not None and (FRONTEND_DIST / "index.html").is_file():
 
     @app.get("/{path:path}", include_in_schema=False)
     def frontend(path: str):
+        # 실제 파일이 있으면 그 파일을, 없으면 index.html을 준다. _dist 밖 경로(../ 등)는 내보내지 않는다.
         if path == "api" or path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
         file = (_dist / path).resolve()
