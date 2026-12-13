@@ -1,0 +1,15 @@
+# Prometheus 설정 (결정 D18, 12/14). 실행: docker compose --profile monitoring up -d  →  http://localhost:19090/
+global:
+  scrape_interval: 15s       # 15초마다 백엔드 /metrics를 읽는다
+  evaluation_interval: 15s   # 15초마다 경보 규칙을 계산한다
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
+scrape_configs:
+  - job_name: gorosteel-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]   # compose 안의 백엔드 컨테이너
+        labels:
+          rig: HYD-01

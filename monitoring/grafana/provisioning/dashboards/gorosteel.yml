@@ -1,0 +1,9 @@
+# monitoring/grafana/dashboards/ 의 대시보드 JSON을 자동으로 불러온다 (D18).
+apiVersion: 1
+providers:
+  - name: gorosteel
+    folder: 고로쇠
+    type: file
+    allowUiUpdates: false
+    options:
+      path: /var/lib/grafana/dashboards

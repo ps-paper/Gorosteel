@@ -144,6 +144,25 @@ python -m ml.pipeline --blocks 5
 - 설정(`backend/.env`): `LOG_LEVEL`(기본 INFO), `LOG_FILE`(지정 시 파일에도 저장, 5 MB마다 새 파일·3개 보관). 예시는 `backend/env.example`.
 - 응답 헤더 `X-Process-Time-Ms`에 서버 처리 시간이 들어갑니다. 응답 시간 측정(NFR-01, 2초 이내): `python backend/scripts/measure_response.py --base http://127.0.0.1:8000`
 
+## 운영: 모니터링 Prometheus · Grafana (결정 D18, 12/14)
+
+자세한 내용은 `문서/04_설계/고로쇠_시스템운영가이드_v1.2.pdf` 5.1절.
+
+```bash
+docker compose --profile monitoring up --build -d   # backend·frontend + prometheus + grafana
+```
+
+| 화면 | 주소 | 보는 것 |
+|---|---|---|
+| Grafana | http://localhost:19300/ | 대시보드 "고로쇠 운영 모니터링" (로그인 없이 보기, 편집은 admin / `GRAFANA_ADMIN_PASSWORD`, 기본 `gorosteel`) |
+| Prometheus | http://localhost:19090/ | 지표 검색, Alerts(경보 7개 상태), Status → Targets(백엔드 `up`) |
+| 백엔드 지표 원문 | 배포판 https://gorosteel.onrender.com/metrics , Docker 없이 실행한 백엔드 http://127.0.0.1:8000/metrics | Prometheus가 15초마다 읽는 글자 형식 (Compose에서는 백엔드 포트를 밖에 열지 않으므로 Prometheus 화면에서 확인) |
+
+- 지표 3종 (`backend/app/metrics.py`): 서비스(요청 수·응답 시간, 주소 틀 단위), 모델(버전·결과 파일·인계 모델 일치), 운영·데이터(최근 가상 운전의 부품 상태·건강 지수·등급 분포, 최근 14일 센서 평균의 학습 대비 z-점수 = 입력 드리프트, 리포트 메일 이력).
+- 경보 규칙 (`monitoring/prometheus/alerts.yml`): 백엔드 응답 없음, 응답 시간 상위 5% > 2초, 5xx 지속, 결과 파일 없음, 인계 모델 불일치, 드리프트 |z| > 3(재학습 검토), 부품 위험. 알림 발송(Alertmanager)은 현장 단계 과제.
+- 기본 실행(`docker compose up`)에는 포함되지 않습니다. 끄기: `docker compose --profile monitoring down` (지표 보관 15일, 볼륨 `prometheus_data`·`grafana_data`).
+- 포트가 막히면 `$env:PROMETHEUS_PORT=19091`, `$env:GRAFANA_PORT=19301`처럼 바꿉니다(Windows 예약 포트, Airflow 18080과 같은 이유).
+
 ---
 
 ## 2. 데이터: UCI Condition Monitoring of Hydraulic Systems
