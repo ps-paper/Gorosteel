@@ -152,6 +152,8 @@ python -m ml.pipeline --blocks 5
 docker compose --profile monitoring up --build -d   # backend·frontend + prometheus + grafana
 ```
 
+![Grafana 대시보드 "고로쇠 운영 모니터링" (12/13, 가상 운전 76일 기록 기준)](docs/images/grafana-dashboard.png)
+
 | 화면 | 주소 | 보는 것 |
 |---|---|---|
 | Grafana | http://localhost:19300/ | 대시보드 "고로쇠 운영 모니터링" (로그인 없이 보기, 편집은 admin / `GRAFANA_ADMIN_PASSWORD`, 기본 `gorosteel`) |
