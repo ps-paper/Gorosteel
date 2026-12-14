@@ -549,3 +549,72 @@ html { background: #0a0f13; }
   .key-sensors-title-row h2 { white-space: nowrap; }
   .dashboard-sensor-overlay .ops-panel-heading { flex-wrap: wrap; gap: 6px 12px; }
 }
+
+/* ── 모바일 3D 조작 (2026-12-14) ─────────────────────────────── */
+/* 3D 상세 창 닫기 버튼(모든 화면 크기): 누르면 설비 전체 보기로 돌아간다. */
+.factory-inspector-close {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--glass-border);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 6%);
+  color: var(--ink);
+  cursor: pointer;
+}
+.factory-inspector-close:hover { background: rgb(255 255 255 / 14%); }
+.embedded-component-details .factory-inspector-close { color: var(--ink); }
+
+/* 확대·축소 버튼: 마우스 휠이 없는 터치 화면·좁은 화면에서만 오른쪽 아래에 띄운다. */
+.embedded-zoom-actions { display: none; }
+@media (hover: none), (max-width: 720px) {
+  .embedded-zoom-actions {
+    position: fixed;
+    right: 14px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .embedded-zoom-actions button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid rgb(255 255 255 / 34%);
+    border-radius: 12px;
+    background: rgb(12 17 22 / 78%);
+    color: #fff;
+    backdrop-filter: blur(8px);
+    touch-action: manipulation;
+  }
+}
+
+/* 모바일: 상세 창은 화면 아래쪽 시트로(높이 제한·안쪽 스크롤), 열려 있는 동안은 오버레이 패널을 숨겨 3D를 가리지 않는다. */
+@media (max-width: 720px) {
+  .dashboard-3d-backdrop .embedded-component-details {
+    top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    left: 12px;
+    right: 70px;
+    width: auto;
+    max-height: 42vh;
+    overflow: auto;
+  }
+  .dashboard-3d-backdrop .factory-component-view-actions {
+    top: auto;
+    bottom: calc(42vh + 22px);
+    left: 12px;
+    right: auto;
+  }
+  .dashboard-immersive:has(.factory-view-with-inspector) > :not(.dashboard-3d-backdrop) {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
