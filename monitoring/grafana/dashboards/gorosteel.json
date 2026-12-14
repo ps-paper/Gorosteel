@@ -562,7 +562,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "오일 온도 (TS1)"
+                "value": "온도 1 (TS1)"
               }
             ]
           },
@@ -574,7 +574,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "시스템 압력 (PS1)"
+                "value": "압력 1 (PS1)"
               }
             ]
           },
@@ -796,7 +796,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "오일 온도 (TS1)"
+                "value": "온도 1 (TS1)"
               }
             ]
           },
@@ -808,7 +808,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "시스템 압력 (PS1)"
+                "value": "압력 1 (PS1)"
               }
             ]
           },
@@ -1032,7 +1032,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "오일 온도 (TS1)"
+                "value": "온도 1 (TS1)"
               }
             ]
           },
@@ -1044,7 +1044,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "시스템 압력 (PS1)"
+                "value": "압력 1 (PS1)"
               }
             ]
           },
@@ -1163,7 +1163,7 @@
       "id": 11,
       "type": "timeseries",
       "title": "입력 드리프트 (z-점수)",
-      "description": "최근 14일 센서 평균이 학습 데이터 평균에서 몇 표준편차 벗어났나. ±3을 넘으면 경보 → 센서 점검·재학습 검토. TS1 오일 온도, PS1 압력, EPS1 모터 전력, FS1 유량, VS1 진동, CE 냉각 효율",
+      "description": "최근 14일 센서 평균이 학습 데이터 평균에서 몇 표준편차 벗어났나. ±3을 넘으면 경보 → 센서 점검·재학습 검토. TS1 온도, PS1 압력, EPS1 모터 전력, FS1 유량, VS1 진동, CE 냉각 효율",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -1276,7 +1276,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "오일 온도 (TS1)"
+                "value": "온도 1 (TS1)"
               }
             ]
           },
@@ -1288,7 +1288,7 @@
             "properties": [
               {
                 "id": "displayName",
-                "value": "시스템 압력 (PS1)"
+                "value": "압력 1 (PS1)"
               }
             ]
           },

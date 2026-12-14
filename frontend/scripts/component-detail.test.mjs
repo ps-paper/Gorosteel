@@ -31,8 +31,8 @@ test("모델 기여도: LDA 기여 크기 상위 3개를 비중(%)으로, 판정
     { sensor: "PS1_std", value: 3 }, { sensor: "TS1_mean", value: -1 }, { sensor: "other", value: 0.5 }, { sensor: "FS1_mean", value: 0.5 }] } } } };
   // 'other'는 순위에서 빠지고(메일과 같은 규칙) 비중 분모에는 남는다. 이름은 한글 + 코드 (12/13).
   assert.deepEqual(ldaTop(reading), [
-    { sensor: "PS1_std", label: "시스템 압력 (PS1_std)", share: 60, toward: true },
-    { sensor: "TS1_mean", label: "오일 온도 (TS1_mean)", share: 20, toward: false },
+    { sensor: "PS1_std", label: "압력 1 (PS1_std)", share: 60, toward: true },
+    { sensor: "TS1_mean", label: "온도 1 (TS1_mean)", share: 20, toward: false },
     { sensor: "FS1_mean", label: "유량 (FS1_mean)", share: 10, toward: true }]);
   assert.deepEqual(ldaTop({ reference: { version: "v" } }), []);
   assert.deepEqual(ldaTop(undefined), []);

@@ -17,7 +17,7 @@ const coreSensors = [
   { id: "SE_mean", label: "효율 계수", group: [68.26, 59.39, 57.12], drops: [13.0, 16.3], effect: "0.734" },
 ] as const;
 const auxiliary = [
-  { id: "PS1_mean", label: "시스템 압력" },
+  { id: "PS1_mean", label: "압력 1" },
   { id: "EPS1_mean", label: "모터 전력" },
   { id: "TS1_mean", label: "유온 (TS1)" },
 ] as const;

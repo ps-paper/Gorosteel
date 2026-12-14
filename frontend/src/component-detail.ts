@@ -118,13 +118,13 @@ export function ldaTop(reading: { reference?: { explanation?: { lda: { contribut
 
 /** 센서 코드 → 정비원이 읽는 이름. 대시보드 센서 이름(monitoring.ts)과 같게, 백엔드 model_feed.SENSOR_NAMES와 같은 표 (12/13). */
 const sensorNames: Record<string, string> = {
-  PS1: "시스템 압력", PS2: "라인 압력", PS3: "압력 3", PS4: "압력 4", PS5: "압력 5", PS6: "압력 6",
+  PS1: "압력 1", PS2: "압력 2", PS3: "압력 3", PS4: "압력 4", PS5: "압력 5", PS6: "압력 6",
   EPS1: "모터 전력", FS1: "유량", FS2: "유량 2",
-  TS1: "오일 온도", TS2: "온도 2", TS3: "온도 3", TS4: "온도 4",
+  TS1: "온도 1", TS2: "온도 2", TS3: "온도 3", TS4: "온도 4",
   VS1: "진동", CE: "냉각 효율", CP: "냉각 동력", SE: "효율 계수",
 };
 
-/** 'TS4' → '온도 4 (TS4)', 'PS1_std' → '시스템 압력 (PS1_std)', 'other' → '기타 센서'. */
+/** 'TS4' → '온도 4 (TS4)', 'PS1_std' → '압력 1 (PS1_std)', 'other' → '기타 센서'. */
 export function sensorLabel(sensor: string) {
   if (sensor === "other") return "기타 센서";
   const name = sensorNames[sensor.split("_")[0]];

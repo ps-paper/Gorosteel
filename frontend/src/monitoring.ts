@@ -62,10 +62,10 @@ export const equipment = [
 ] as const;
 
 export const sensors = {
-  PS1: { name: "시스템 압력", unit: "bar", decimals: 1 },
-  PS2: { name: "라인 압력", unit: "bar", decimals: 1 },
+  PS1: { name: "압력 1", unit: "bar", decimals: 1 },
+  PS2: { name: "압력 2", unit: "bar", decimals: 1 },
   FS1: { name: "유량", unit: "L/min", decimals: 2 },
-  TS1: { name: "오일 온도", unit: "°C", decimals: 2 },
+  TS1: { name: "온도 1", unit: "°C", decimals: 2 },
   VS1: { name: "진동", unit: "mm/s", decimals: 2 },
   CE: { name: "냉각 효율", unit: "%", decimals: 1 },
 } as const;

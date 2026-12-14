@@ -76,8 +76,8 @@ export const training = {
     primary: "PS2",
     secondary: "FS1",
     deltas: { PS1: 5, PS2: 16, FS1: -1.3, TS1: 1, VS1: 0.18, CE: -2 },
-    mechanism: "가상 전환 성능 저하로 라인 압력과 유량 조합이 달라집니다.",
-    checks: ["PS2 라인 압력 변화 확인", "FS1 유량과 경보 시점 대조", "밸브 전환부 위치 확인"],
+    mechanism: "가상 전환 성능 저하로 압력과 유량 조합이 달라집니다.",
+    checks: ["PS2 압력 변화 확인", "FS1 유량과 경보 시점 대조", "밸브 전환부 위치 확인"],
     recovery: 0.75,
   },
   charge: {
@@ -87,7 +87,7 @@ export const training = {
     primary: "PS1",
     secondary: "VS1",
     deltas: { PS1: -18, PS2: -10, FS1: -0.7, TS1: 0.4, VS1: 0.26, CE: -1 },
-    mechanism: "가상 충전 압력 저하로 시스템 압력이 떨어지고 압력 변동과 진동이 커집니다.",
+    mechanism: "가상 충전 압력 저하로 압력이 떨어지고 압력 변동과 진동이 커집니다.",
     checks: [
       "PS1 압력 및 사이클 간 변동 확인",
       "VS1 진동과 경보 시점 대조",
