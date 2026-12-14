@@ -4,10 +4,11 @@
 API 문서: http://localhost:8000/docs
 """
 import logging
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, Response
@@ -113,11 +114,20 @@ if FRONTEND_DIST is not None and (FRONTEND_DIST / "index.html").is_file():
     _dist = FRONTEND_DIST.resolve()
 
     @app.get("/{path:path}", include_in_schema=False)
-    def frontend(path: str):
+    def frontend(path: str, request: Request):
         # 실제 파일이 있으면 그 파일을, 없으면 index.html을 준다. _dist 밖 경로(../ 등)는 내보내지 않는다.
         if path == "api" or path.startswith("api/"):
             raise HTTPException(status_code=404, detail="Not Found")
         file = (_dist / path).resolve()
         if path and file.is_file() and _dist in file.parents:
-            return FileResponse(file)
+            # 빌드 산출물(assets/)은 브라우저가 1시간 재사용. 다시 받는 요청이 서버로 오지 않게 한다.
+            headers = {"Cache-Control": "public, max-age=3600"} if path.startswith("assets/") else {}
+            # 배포 이미지 빌드 때 미리 만든 .gz가 있으면 그대로 보낸다(deploy/Dockerfile).
+            # 무료 서버 CPU(0.1개)로 요청마다 압축하면 60명 동시 접속 시 3D 모델(7.9 MB) 때문에 첫 화면이 약 5분 걸렸다(12/14 측정).
+            gz = file.with_name(file.name + ".gz")
+            if "gzip" in request.headers.get("accept-encoding", "") and gz.is_file():
+                media_type = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                headers.update({"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+                return FileResponse(gz, media_type=media_type, headers=headers)
+            return FileResponse(file, headers=headers)
         return FileResponse(_dist / "index.html")  # 화면 내부 주소(새로고침 포함)는 index.html로
