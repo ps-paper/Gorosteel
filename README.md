@@ -238,7 +238,7 @@ docker compose --profile monitoring down            # 끄기 (지표 15일 보�
 - 보기: `docker compose logs -f backend` · 오류만: `docker compose logs backend | grep -E "WARNING|ERROR"`
 - 응답 헤더 `X-Process-Time-Ms`에 서버 처리 시간이 들어갑니다. 응답 시간 측정(목표 2초 이내): `python backend/scripts/measure_response.py --base http://127.0.0.1:8000`
 
-자세한 운영 절차는 [시스템 운영 가이드 v1.2](문서/04_설계/고로쇠_시스템운영가이드_v1.2.pdf)에 있습니다.
+자세한 운영 절차는 [시스템 운영 가이드 v1.3](문서/04_설계/고로쇠_시스템운영가이드_v1.3.pdf)에 있습니다.
 
 ---
 
@@ -492,7 +492,7 @@ y = df["pump_leak"]   # 분석할 부품 하나를 고름
 
 - **범위·일정**: WBS(Google Sheets)로 작업을 나누고 1~3일마다 작업 분배 회의로 조정했습니다. 회의 기록은 `문서/05_회의`에 있습니다.
 - **결정 기록**: 중요한 선택은 D1~D18 번호로 남겼습니다(6절).
-- **코드 반영**: 모든 변경은 `develop`으로 보내는 PR(#1~#111)로 합쳤고, PR마다 리뷰어를 지정했습니다. 규칙이 숫자로 정해진 기능은 시험을 먼저 썼습니다(TDD).
+- **코드 반영**: 모든 변경은 `develop`으로 보내는 PR(#1~#119)로 합쳤고, PR마다 리뷰어를 지정했습니다. 규칙이 숫자로 정해진 기능은 시험을 먼저 썼습니다(TDD).
 - **자동 시험**: PR마다 CI가 Python 3.10에서 자동 시험 186개, 타입 검사, 빌드를 돌립니다(5절).
 - **재현성**: 라이브러리 버전과 난수 시드를 고정하고, 모델 파일은 해시로 검증합니다(7절).
 
@@ -507,7 +507,7 @@ y = df["pump_leak"]   # 분석할 부품 하나를 고름
 | 백엔드 안내 | [backend/README.md](backend/README.md) |
 | 프론트엔드 안내 | [frontend/README.md](frontend/README.md) |
 | 재학습 파이프라인 | [ml/pipeline/README.md](ml/pipeline/README.md) |
-| 시스템 운영 가이드 | [문서/04_설계/고로쇠_시스템운영가이드_v1.2.pdf](문서/04_설계/고로쇠_시스템운영가이드_v1.2.pdf) |
+| 시스템 운영 가이드 | [문서/04_설계/고로쇠_시스템운영가이드_v1.3.pdf](문서/04_설계/고로쇠_시스템운영가이드_v1.3.pdf) |
 | 변경 기록 | [CHANGELOG.md](CHANGELOG.md) |
 
 참고 자료:
