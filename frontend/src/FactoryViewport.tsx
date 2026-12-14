@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import * as T from "three";
 import { addFactoryLighting, createFactoryEnvironment, factorySceneColor, pumpCameraDirection, useFactoryTone } from "./factory-scene-lighting";
 import { createCastingBay } from "./casting-bay";
@@ -513,6 +514,7 @@ export function FactoryViewport({
   const label = useRef<HTMLButtonElement>(null);
   const pinRefs = useRef<Partial<Record<ComponentId, HTMLButtonElement | null>>>({});
   const resetCamera = useRef<(exploded?: boolean, opening?: boolean) => void>(() => {});
+  const zoomCamera = useRef<(direction: number) => void>(() => {});
   const moveToInspection = useRef<(id: keyof typeof inspectionPoints) => void>(() => {});
   const [step, setStep] = useState<"factory" | "rig" | "component" | "subpart">(
     embedded && selectedId ? "rig" : "factory",
@@ -960,6 +962,19 @@ export function FactoryViewport({
       };
     }
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // 모바일 확대·축소 버튼: 휠·핀치와 같은 방식으로 카메라를 바라보는 점 쪽으로 당기거나 민다(거리 제한 안에서).
+    zoomCamera.current = (direction: number) => {
+      if (current.current.foundryView === "walk" && current.current.step === "rig") return;
+      cameraMove = undefined;
+      const offset = camera.position.clone().sub(controls.target);
+      const distance = T.MathUtils.clamp(
+        offset.length() * (direction > 0 ? 1 / 1.25 : 1.25),
+        controls.minDistance,
+        controls.maxDistance,
+      );
+      camera.position.copy(controls.target).add(offset.setLength(distance));
+      controls.update();
+    };
     let initialReset = true;
     resetCamera.current = (exploded = false, opening = false) => {
       if (current.current.foundryView === "walk" && current.current.step === "rig") {
@@ -1832,6 +1847,7 @@ export function FactoryViewport({
       controls.removeEventListener("start", stopCameraMove);
       controls.dispose();
       resetCamera.current = () => {};
+      zoomCamera.current = () => {};
       node.removeEventListener("pointerdown", onPointerDown);
       node.removeEventListener("pointerup", onPointerUp);
       node.removeEventListener("pointermove", onPointerMove);
@@ -1993,6 +2009,11 @@ export function FactoryViewport({
         </div>
         {!embedded && step !== "subpart" && <span>{(["normal", "observe", "caution", "risk"] as const).map(level =>
           `${statusText[level]} ${focusedRig.components.filter(item => item.severity === level).length}개`).join(" · ")}</span>}
+        {/* 대시보드 3D 상세 창 닫기: 설비 전체 보기로 돌아간다(모바일에서 창이 화면을 가릴 때 빠져나오는 길). */}
+        {embedded && step !== "rig" && <button type="button" className="factory-inspector-close"
+          aria-label="상세 창 닫기" title="닫기" onClick={showExteriorView}>
+          <Icon name="close" size={16} />
+        </button>}
       </div>
       {!embedded && focusedPart && <button className="text-link" onClick={() => onPartDetail(focusedPart.id)}>
         {focusedPart.name} 진단 상세 <Icon name="right" size={15} />
@@ -2371,6 +2392,18 @@ export function FactoryViewport({
           <div className="embedded-component-details">
             {inspector}
           </div>
+        )}
+        {/* 모바일 확대·축소 버튼: 오버레이 패널보다 위에 그려야 해서 body에 붙인다. CSS에서 터치 화면·좁은 화면에서만 보인다. */}
+        {renderMode !== "unavailable" && createPortal(
+          <div className="embedded-zoom-actions" role="group" aria-label="3D 확대·축소">
+            <button type="button" aria-label="확대" title="확대" onClick={() => zoomCamera.current(1)}>
+              <Icon name="zoomIn" size={20} />
+            </button>
+            <button type="button" aria-label="축소" title="축소" onClick={() => zoomCamera.current(-1)}>
+              <Icon name="zoomOut" size={20} />
+            </button>
+          </div>,
+          document.body,
         )}
       </section>
     );

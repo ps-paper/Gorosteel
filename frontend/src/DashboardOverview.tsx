@@ -225,6 +225,12 @@ export function DashboardOverview({
       if (!(event.target instanceof Element) || !event.target.closest(".embedded-stage-actions button, .factory-component-view-actions button")) return;
       hide(); showLater(1300 + 1500);
     };
+    // 모바일 확대·축소 버튼(body에 붙어 있어 backdrop 밖)도 누르는 동안 패널을 숨겨 3D가 보이게 한다.
+    const onZoomClick = (event: MouseEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest(".embedded-zoom-actions button")) return;
+      hide(); showLater(2500);
+    };
+    document.addEventListener("click", onZoomClick);
     const onMove = () => { if (dragging) hide(); };
     const onUp = () => { if (!dragging) return; dragging = false; showLater(); };
     node.addEventListener("click", onToolClick);
@@ -240,6 +246,7 @@ export function DashboardOverview({
     return () => {
       window.clearTimeout(panelTimer.current);
       node.removeEventListener("click", onToolClick);
+      document.removeEventListener("click", onZoomClick);
       node.removeEventListener("pointerdown", onDown);
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
