@@ -27,7 +27,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch; /* 두 칸 높이를 맞춰 화면을 채운다(12/14) */
 }
 @media (max-width: 1280px) {
   .report-columns { grid-template-columns: minmax(0, 1fr); }
