@@ -3,9 +3,17 @@ import type { ComponentId, RigId, SensorId } from "./monitoring";
 import { getRigCycle, totalCycles } from "./uci-mapping";
 import type { ReplayCycle } from "./uci-mapping";
 
+/*
+ * 리그 화면 재생 엔진 (rig-playback.ts가 사용).
+ * - mode "uci": UCI 원본 사이클을 순서대로 재생하고, 라벨로 정한 부품 상태를 그대로 보인다.
+ * - mode "training": 초기 교육용 가상 시나리오. 정상 기준값에 고장 유형별 변화량(deltas)을 진행도만큼 더해 센서값을 만든다.
+ * 경보·점검·정비 기록(log)과 단계 판정(limits)은 두 모드가 같이 쓴다. 대시보드의 정비 운전은 maintenance-simulation.ts가 따로 맡는다.
+ */
 export const sensorIds = Object.keys(sensors) as SensorId[];
 export type Readings = Record<SensorId, number>;
 export type Level = "normal" | "sign" | "observe" | "caution" | "risk";
+// 단계 판정 기준(교육용 모드): 최근 window 사이클 이동평균으로 만든 '동시 변화 점수'가
+// caution 이상이 escalate 사이클 이어지면 주의, risk 이상이면 위험, clear 미만이 recover 사이클 이어지면 정상 복귀.
 export const limits = {
   window: 3,
   caution: 0.28,
@@ -28,6 +36,7 @@ type Scenario = {
   checks: string[];
   recovery: number;
 };
+/** 교육용 고장 시나리오 4가지: 부품, 시작 사이클(onset), 대표 센서 2개, 센서별 최대 변화량, 정비 후 회복률. */
 export const training = {
   leak: {
     name: "펌프 내부 누설",
@@ -67,8 +76,8 @@ export const training = {
     primary: "PS2",
     secondary: "FS1",
     deltas: { PS1: 5, PS2: 16, FS1: -1.3, TS1: 1, VS1: 0.18, CE: -2 },
-    mechanism: "가상 전환 성능 저하로 라인 압력과 유량 조합이 달라집니다.",
-    checks: ["PS2 라인 압력 변화 확인", "FS1 유량과 경보 시점 대조", "밸브 전환부 위치 확인"],
+    mechanism: "가상 전환 성능 저하로 압력과 유량 조합이 달라집니다.",
+    checks: ["PS2 압력 변화 확인", "FS1 유량과 경보 시점 대조", "밸브 전환부 위치 확인"],
     recovery: 0.75,
   },
   charge: {
@@ -78,7 +87,7 @@ export const training = {
     primary: "PS1",
     secondary: "VS1",
     deltas: { PS1: -18, PS2: -10, FS1: -0.7, TS1: 0.4, VS1: 0.26, CE: -1 },
-    mechanism: "가상 충전 압력 저하로 시스템 압력이 떨어지고 압력 변동과 진동이 커집니다.",
+    mechanism: "가상 충전 압력 저하로 압력이 떨어지고 압력 변동과 진동이 커집니다.",
     checks: [
       "PS1 압력 및 사이클 간 변동 확인",
       "VS1 진동과 경보 시점 대조",
@@ -95,16 +104,19 @@ export type Config = {
   load: "standard" | "high";
 };
 
+/** 한 사이클 안의 센서 시계열을 센서별 평균 한 값으로 줄인다. */
 export function averageSeries(series: Record<SensorId, number[]>): Readings {
   return Object.fromEntries(
     sensorIds.map((id) => [id, series[id].reduce((sum, n) => sum + n, 0) / series[id].length]),
   ) as Readings;
 }
 
+// 정상 기준값: 4부품이 모두 정상인 UCI 사이클(냉각 100·밸브 100·누설 0·축압 130)의 평균.
 const normalBaseline = averageSeries(
   cycles.find((c) => c.labels.join() === "100,100,0,130")!.series,
 );
 
+/** 교육용 모드에서 '고부하'를 고르면 압력·온도·유량 기준을 조금 올린다. */
 export function baseline(config: Config): Readings {
   if (config.mode === "training" && config.load === "high") {
     return {
@@ -197,6 +209,7 @@ export type Run = {
   action?: Response;
 };
 
+/** 빈 재생 세션(아직 사이클 없음). */
 export function createRun(config: Config, id = ""): Run {
   return {
     id,
@@ -213,6 +226,8 @@ export function createRun(config: Config, id = ""): Run {
   };
 }
 
+/** 이벤트 기록 한 줄 추가. 자동 이벤트(시작·단계 변화 등)는 같은 사이클·부품에 한 번만 남긴다.
+ * 지난 사이클을 둘러보는 중(browsing)에는 기록하지 않는다. */
 export function log(
   run: Run,
   kind: EventKind,
@@ -269,6 +284,7 @@ export function visibleEvents(run: Run) {
   return run.events.filter(event => event.cycle <= cycle).sort((a, b) => a.cycle - b.cycle);
 }
 
+/** 교육용 센서값 생성: 기준값 + 작은 흔들림 + 진행도 × 변화량. 정비 후에는 진행도가 회복률만큼 줄어든다. */
 function generated(run: Run, cycle: number, reference: Readings) {
   const scenario = training[run.config.scenario];
   const previous = run.frames.at(-1);
@@ -289,6 +305,7 @@ function generated(run: Run, cycle: number, reference: Readings) {
   return { values, progress };
 }
 
+/** 재생 종료와 결과 문구(정상 복귀·이상 지속 등). */
 export function endRun(run: Run): Run {
   if (run.status === "idle" || run.status === "ended") return run;
   const last = run.frames.at(-1);
@@ -304,6 +321,7 @@ export function endRun(run: Run): Run {
   return log({ ...run, status: "ended" }, "end", "세션 종료", result);
 }
 
+/** UCI 모드 한 사이클: 원본 값을 그대로 쓰고, 라벨로 가장 급한 부품을 고른다. */
 function tickMeasured(run: Run, cycle: number): Run {
   const source = getRigCycle(run.config.rig, cycle);
   if (!source) return endRun(run);
@@ -318,6 +336,8 @@ function tickMeasured(run: Run, cycle: number): Run {
   return cycle === totalCycles(run.config.rig) ? endRun(next) : next;
 }
 
+/** 한 사이클 진행. 교육용 모드는 대표 센서 2개의 이동평균이 변화량 대비 얼마나 왔는지(ratio)의 작은 쪽을
+ * 점수로 삼아, 연속 사이클 수 기준으로 단계를 올리거나 내린다. 주의·위험이 되면 경보를 띄운다. */
 export function tick(run: Run): Run {
   if (run.status === "ended" || run.status === "idle") return run;
   const cycle = run.frames.length + 1;
@@ -402,6 +422,7 @@ export function tick(run: Run): Run {
   return cycle === duration ? endRun(next) : next;
 }
 
+// 작업자 흐름: 경보 확인 → 점검 시작 → 점검 기록(체크 5개 + 소견) → 대응 선택(관찰·진단·정비·보류).
 export function acknowledge(run: Run): Run {
   if (run.browsing || !run.alert || run.alert.acknowledged || run.status === "ended") return run;
   return log(

@@ -1,4 +1,7 @@
 """Export held-out sensor predictions for the simulator model feed."""
+# 화면 결과 파일(ml/models/uci-lda-health.json)을 만든다.
+# 각 사이클은 그 사이클이 든 블록을 학습에서 뺀 모델로 예측한다(시간 순서 블록 5-fold, D3·D16).
+# 사이클마다 LDA 등급·확률, 건강 지수, 판단 근거(센서별 기여도)를 담는다.
 
 import argparse
 import json
@@ -26,6 +29,7 @@ GRADES = {
 
 
 def summarize_contributions(values, baseline, total):
+    """센서별 기여도 중 크기 상위 4개만 남기고 나머지는 'other'로 합친다(화면·메일의 판단 근거 표)."""
     ranked = sorted(zip(SENSORS, values), key=lambda item: abs(item[1]), reverse=True)
     top = ranked[:4]
     top.append(("other", sum(value for _, value in ranked[4:])))
@@ -37,6 +41,11 @@ def summarize_contributions(values, baseline, total):
 
 
 def explain_health(model, features, sensor_columns, feature_sensors):
+    """건강 지수 예측을 센서별 몫으로 나눈다. 기준값 + 센서 몫의 합 = 예측값이 되도록 계산한다.
+
+    RF: 트리마다 루트에서 잎까지 내려가며 노드 값이 바뀐 만큼을 그 분기 특징의 센서에 더한다(Saabas 방식).
+    Ridge: 표준화한 특징 × 계수를 센서별로 더한다.
+    """
     if isinstance(model, RandomForestRegressor):
         values = features.to_numpy(dtype=np.float32)
         contributions = np.zeros((len(features), len(SENSORS)))
@@ -60,6 +69,7 @@ def explain_health(model, features, sensor_columns, feature_sensors):
 
 
 def export(output: Path):
+    """블록 5-fold로 2,205 사이클 전체를 예측해 결과 파일로 쓴다. 기여도 합이 예측과 맞는지 assert로 확인한다."""
     _, features, labels = load()
     if features.shape != (2205, 415) or not np.isfinite(features.to_numpy()).all():
         raise ValueError("Expected 415 finite v2 features for each of the 2,205 UCI cycles")
@@ -93,6 +103,7 @@ def export(output: Path):
                 lda = classifier[-1]
                 order = np.argsort(scores, axis=1)
                 best, second = order[:, -1], order[:, -2]
+                # LDA 판단 근거: 1순위 등급과 2순위 등급의 판별 점수 차이를 특징별로 나눈 값 (합 = 점수 차이).
                 contributions = scaled * (lda.coef_[best] - lda.coef_[second])
                 lda_baseline = lda.intercept_[best] - lda.intercept_[second]
                 margin = scores[np.arange(len(held_out)), best] - scores[np.arange(len(held_out)), second]

@@ -34,7 +34,8 @@ test("maintenance API uses CRUD endpoints, whole payloads, notes and no-content 
   const note = { alertId: "one", result: "checked" };
   await api.addNote(run.id, note);
   await api.remove(run.id);
-  const serialized = JSON.parse(JSON.stringify(run));
+  // 저장 기록에는 화면 점검 순서가 함께 실린다 (12/12 방법 A, 경보가 없으면 모델 순위 → 부품 순서).
+  const serialized = JSON.parse(JSON.stringify({ ...run, screenOrder: ["cooler", "valve", "pump", "accumulator"] }));
   assert.deepEqual(calls, [
     ["/api/maintenance-runs", "POST", serialized],
     ["/api/maintenance-runs", "GET", undefined],

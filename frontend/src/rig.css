@@ -236,6 +236,7 @@
   border-radius: 50%;
 }
 .embedded-part-pin {
+  --pin-background-alpha: 44%;
   position: absolute;
   z-index: 4;
   transform: translate(-50%, -100%);
@@ -245,16 +246,26 @@
   padding: 4px 8px;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgb(255 255 255 / var(--pin-background-alpha));
   color: #0a112f;
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(10, 17, 47, 0.28);
+  box-shadow: 0 2px 6px rgb(10 17 47 / 18%);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 .embedded-part-pin:hover {
   transform: translate(-50%, -100%) scale(1.04);
+}
+/* 호버 기반 이름표: 기본은 숨기고, 설비 위에 마우스를 올린 동안만 페이드 인 */
+.embedded-part-pin {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.embedded-part-pin[data-hover="true"] {
+  opacity: 1;
+  transform: translate(-50%, calc(-100% - 4px));
 }
 .embedded-part-pin i {
   width: 7px;
@@ -262,25 +273,48 @@
   border-radius: 50%;
   flex: none;
 }
+.embedded-part-pin.normal {
+  background: color-mix(in srgb, var(--green-soft) var(--pin-background-alpha), transparent);
+  color: var(--green);
+}
 .embedded-part-pin.caution {
   border-color: #d97706;
-  background: #fffbeb;
+  background: rgb(255 251 235 / var(--pin-background-alpha));
   color: #78350f;
 }
 .embedded-part-pin.risk {
   border-color: #bd3f45;
-  background: #fff3f3;
+  background: rgb(255 243 243 / var(--pin-background-alpha));
   color: #a42e36;
 }
 .embedded-part-pin.observe {
   border-color: #3981f7;
-  background: #f0f6ff;
+  background: rgb(240 246 255 / var(--pin-background-alpha));
   color: #1d4ed8;
 }
 .embedded-part-pin[data-selected="true"] {
   border-width: 1.5px;
   box-shadow: 0 0 0 2px rgba(57, 129, 247, 0.36), 0 6px 16px rgba(10, 17, 47, 0.34);
   transform: translate(-50%, -100%) scale(1.05);
+}
+.embedded-part-pin::after {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 1px;
+  height: var(--pin-leader, 0);
+  transform: rotate(var(--pin-angle, 0rad));
+  transform-origin: top center;
+  background: rgb(226 235 239 / 78%);
+  content: "";
+  pointer-events: none;
+}
+.casting-bay-caption {
+  padding: 4px 7px;
+  border-radius: 6px;
+  background: rgb(12 25 36 / 78%);
+  color: #e3ebef;
+  font-size: 10px;
 }
 .factory-heading {
   display: flex;
@@ -499,6 +533,13 @@
   background: #263238;
   font-size: 12px;
   cursor: pointer;
+}
+select.factory-camera-reset {
+  color-scheme: dark;
+}
+select.factory-camera-reset option {
+  background-color: #1e293b;
+  color: #f3f6f8;
 }
 .factory-camera-reset:disabled {
   opacity: 0.48;
@@ -1597,6 +1638,17 @@
   grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
+.alert-valve-playback {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  color: var(--ink);
+  background: #f9fbfd;
+  font-size: 12px;
+}
+.alert-valve-playback p { margin: 0; }
 
 .pump-parts,
 .pump-analysis {
@@ -1803,4 +1855,115 @@
   padding: 4px 7px;
   color: #26394f;
   background: #fff;
+}
+.factory-component-view-actions {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 9px;
+  background: rgb(15 23 42 / 82%);
+}
+.factory-component-view-actions .factory-camera-reset {
+  border-color: transparent;
+  background: transparent;
+}
+.factory-component-view-actions .factory-camera-reset:hover { background: rgb(255 255 255 / 14%); }
+.factory-component-view-actions .factory-camera-reset[aria-pressed="true"] {
+  border-color: #60a5fa;
+  background: var(--blue-text);
+}
+.factory-camera-actions[data-component-tools="true"] { right: auto; left: 12px; }
+.casting-circuit-legend {
+  position: absolute;
+  z-index: 3;
+  top: 56px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  max-width: calc(100% - 24px);
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: #17222aeb;
+  color: #eef3f5;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.casting-circuit-legend span:not(:first-child)::before {
+  display: inline-block;
+  width: 10px;
+  margin-right: 4px;
+  border-top: 2px solid currentColor;
+  vertical-align: middle;
+  content: "";
+}
+
+.casting-circuit-legend span:nth-child(2) { color: #f2a24a; }
+.casting-circuit-legend span:nth-child(3) { color: #56a9fa; }
+.casting-circuit-legend span:nth-child(4) { color: #d2d9e1; }
+.casting-circuit-legend span:nth-child(4)::before { border-top-style: dashed; }
+
+.factory-stage-wrap[data-expanded="true"] {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #30363a;
+}
+
+.factory-stage-wrap[data-expanded="true"] > .factory-stage {
+  width: 100%;
+  height: 100%;
+  min-height: 100%;
+}
+
+@media (max-width: 560px) {
+  .embedded-stage-actions {
+    flex-wrap: wrap;
+    max-width: calc(100vw - 54px);
+  }
+}
+
+.casting-circuit-legend[data-layout="true"] span::before { display: none; }
+.casting-circuit-legend[data-layout="true"]:has(span:nth-child(3)) span:nth-child(1) { color: #9de0b4; }
+.casting-circuit-legend[data-layout="true"]:has(span:nth-child(3)) span:nth-child(2) { color: #f0c57e; }
+.casting-circuit-legend[data-layout="true"]:has(span:nth-child(3)) span:nth-child(3) { color: #f3a088; }
+
+/* 슬래브 절단 공정 모니터링 패널 (공정 카메라 시점에서만 표시, 시뮬레이션 값) */
+.casting-process-panel {
+  position: absolute;
+  z-index: 3;
+  top: 56px;
+  right: 12px;
+  width: min(268px, calc(100% - 24px));
+  padding: 7px 10px 8px;
+  border-radius: 5px;
+  background: #17222aeb;
+  color: #eef3f5;
+  font-size: 11px;
+}
+.casting-process-panel summary { cursor: pointer; font-weight: 700; font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.casting-process-panel summary .provenance-tag { font-weight: 600; }
+.casting-process-panel dl { display: grid; gap: 3px; margin: 7px 0 4px; }
+.casting-process-panel dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.casting-process-panel dt { color: #a9b6bf; }
+.casting-process-panel dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; display: flex; align-items: center; gap: 5px; }
+.casting-process-panel dd[data-state="CUTTING"],
+.casting-process-panel dd[data-state="TORCH_PREHEATING"] { color: #ffb066; font-weight: 700; }
+.casting-process-panel dd[data-state="POSITION_DETECTION"] { color: #ffd25e; font-weight: 700; }
+.casting-process-panel progress { width: 70px; height: 5px; accent-color: #ff9b45; }
+.casting-process-panel p { margin: 0; color: #a9b6bf; font-size: 10px; line-height: 1.4; }
+@media (max-width: 720px) {
+  .casting-process-panel { top: auto; bottom: 44px; right: 8px; width: min(250px, calc(100% - 16px)); }
+  .casting-process-panel:not([open]) { width: auto; }
 }

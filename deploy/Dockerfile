@@ -13,6 +13,9 @@ COPY ["가설검증/results/", "/workspace/가설검증/results/"]
 ENV VITE_API_BASE_URL=/api \
     VITE_SIMULATION_MODEL_ARTIFACT_URL=/api/rigs/HYD-01/model-feed
 RUN npm run build
+# 큰 정적 파일은 미리 gzip해 둔다(원본도 유지). 서버가 요청마다 압축하지 않고 .gz를 그대로 보낸다(backend/app/main.py).
+RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.glb' -o -name '*.hdr' -o -name '*.svg' -o -name '*.json' \) \
+      -size +1k -exec gzip -9 -k {} +
 
 # 2단계: API + 화면 파일
 FROM python:3.10-slim

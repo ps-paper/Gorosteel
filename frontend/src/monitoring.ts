@@ -62,10 +62,10 @@ export const equipment = [
 ] as const;
 
 export const sensors = {
-  PS1: { name: "시스템 압력", unit: "bar", decimals: 1 },
-  PS2: { name: "라인 압력", unit: "bar", decimals: 1 },
+  PS1: { name: "압력 1", unit: "bar", decimals: 1 },
+  PS2: { name: "압력 2", unit: "bar", decimals: 1 },
   FS1: { name: "유량", unit: "L/min", decimals: 2 },
-  TS1: { name: "오일 온도", unit: "°C", decimals: 2 },
+  TS1: { name: "온도 1", unit: "°C", decimals: 2 },
   VS1: { name: "진동", unit: "mm/s", decimals: 2 },
   CE: { name: "냉각 효율", unit: "%", decimals: 1 },
 } as const;
@@ -122,6 +122,20 @@ export function getComponents(values: number[]) {
 }
 
 export type ComponentState = ReturnType<typeof getComponents>[number];
+
+const pumpLeakLabel: Record<number, string> = { 0: "누설 없음", 1: "경미한 누설", 2: "심한 누설" };
+/**
+ * 구성품 대표 지표를 화면에 보이는 형태로 바꾼다.
+ * 펌프 누설 등급은 숫자(0·1·2 단계)만으로는 좋은지 나쁜지 알기 어려워서(사용자 피드백) 뜻을 앞에 쓰고 등급은 "0/2단계"로 보조 표기한다.
+ */
+export function metricDisplay(item: { id: string; value: number | string; unit: string }) {
+  if (item.id === "pump") {
+    const level = Number(item.value);
+    const label = pumpLeakLabel[level];
+    if (label) return { value: label, unit: `${level}/2단계` };
+  }
+  return { value: String(item.value), unit: item.unit };
+}
 
 export function prioritize(components: ComponentState[]) {
   return [...components].sort(

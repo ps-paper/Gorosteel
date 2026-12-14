@@ -7,8 +7,19 @@ import type { InspectionReport } from "./inspection-report";
 import { defaultStockScenario, emptyStockScenario, partInScenario, sparePart, spareParts, type PartOrder, type PartRequirement, type SparePart, type StockScenario } from "./spare-parts";
 import { detailSpecs } from "./component-detail";
 
+/*
+ * 정비 시뮬레이션 엔진 (대시보드의 가상 운전 한 건).
+ * 한 사이클 = 가상 1일(D13, 하루 1회 측정 가정), 한 운전은 90일. 사이클마다 고장 계획(episodes)이 정한 4부품 상태 조합에 맞는 UCI 원본 사이클을 하나 골라
+ * 모델 판정을 붙이고(관측), 주의·위험이면 경보를 만든다. 경보는 정비 판단(정기점검까지 버틸 수 있나)과
+ * 점검 순위를 함께 갖는다. 14 사이클(14일)마다 정기점검이 자동으로 돌아 부품을 정비하거나 부품 대기로 둔다.
+ * 모든 함수는 운전 기록을 바꾸지 않고 새 기록을 돌려준다(화면은 React 상태로 교체). 시간 흐름은 use-maintenance.ts가 맡는다.
+ *
+ * 상태: RUNNING 운전 중 · PAUSED 일시정지 · MAINTENANCE_REQUIRED 정비 필요(멈춤) · MAINTENANCE_VERIFYING 복구 확인 중
+ *      · AUTO_INSPECTING 정기점검 중 · INSPECTION_FAILED 정기점검 표본 실패 · COMPLETED 완료 · STOPPED 사용자 종료
+ */
 export type RunStatus = "IDLE" | "RUNNING" | "PAUSED" | "MAINTENANCE_REQUIRED" | "MAINTENANCE_VERIFYING" | "AUTO_INSPECTING" | "INSPECTION_FAILED" | "COMPLETED" | "STOPPED";
 type AlertLevel = "caution" | "risk";
+/** 관측 한 사이클: source = 사용한 UCI 원본 사이클 번호, models = 그 사이클의 4부품 모델 판정. */
 export type Observation = { cycle: number; source: number; models: ModelFrame };
 export type MaintenanceAlert = {
   id: string; part: ComponentId; episode?: string; level: AlertLevel; cycle: number; at: number;
@@ -16,7 +27,7 @@ export type MaintenanceAlert = {
   scheduled?: boolean; deadline?: number; margin?: number; decision?: string;
   safetyMarginMinutes?: number; safetyMarginReason?: string; decisionRulLowerMinutes?: number;
   deferred?: boolean;
-  // Regular inspection found the part but the spare parts were not on hand: ordered, waiting for arrival.
+  // 정기점검에서 정비할 부품을 찾았지만 예비품이 없어 발주하고 입고를 기다리는 중.
   waitingParts?: { partIds: string[]; arrivalCycle: number };
   origin?: "model" | "experiment" | "regular";
   initialRank?: number; initialReasons?: string[];
@@ -28,7 +39,7 @@ export type AutomaticInspection = {
   cycle: number; startedAt: number; before: Observation; after?: Observation;
   attemptedSource?: number; attempts?: number; completedAt?: number; processingMs?: number;
   restored: ComponentId[]; checked: ComponentId[]; ranks: { part: ComponentId; rank: number; reasons: string[] }[];
-  // Observe-stage parts left as they are, and parts left waiting for spare parts.
+  // 관찰 단계라 그대로 둔 부품, 예비품을 기다리는 부품.
   kept?: ComponentId[]; waiting?: ComponentId[];
 };
 type PartUse = { cycle: number; part: ComponentId; partId: string; qty: number };
@@ -40,6 +51,7 @@ type Deferral = {
   cautionCycles: number; riskAt?: Observation; repairedAt?: number;
   recovery?: { kind: "manual" | "automatic"; at: number; frame: Observation };
 };
+/** 가상 운전 한 건의 전체 기록(서버·브라우저에 그대로 저장된다). */
 export type MaintenanceRun = {
   id: string; seed: number; startedAt: number; status: RunStatus; episodes: Episode[];
   datasetVersion: string; modelVersion?: string; policyVersion?: string; baselineVersion?: string;
@@ -56,15 +68,18 @@ export type MaintenanceRun = {
   operatorNotes?: { alertId: string; at: number; result: string }[];
   pureMs: number; runningSince?: number; waitingSince?: number; waitingMs: number; modelLookupMs: number;
   signal?: { cycle: number; urgent: boolean; routine?: boolean };
-  // Decision D14: first cycle each part's model judgment left normal, used for history-based RUL.
+  // 결정 D14: 부품마다 모델 판정이 정상을 벗어난 첫 사이클. 이력 기반 RUL 계산에 쓴다.
   abnormalSince?: Partial<Record<ComponentId, number>>;
-  // Spare parts used and ordered by regular inspections (manual ones live in inspectionReports), and waits for parts.
+  // 정기점검이 쓴·발주한 예비품(수동 정비분은 inspectionReports에 있음)과 부품 대기 기록.
   regularPartUses?: PartUse[]; regularOrders?: PartOrder[]; partWaits?: PartWait[];
+  // 정비 대기 묶음을 마지막 입고 사이클까지 빠른 진행 중(maintenance-batch.ts). stoppedAt: 새 즉시점검 알림으로 멈춘 사이클.
+  batchRepair?: { target: number; capped: boolean; at: number; stoppedAt?: number; from: number };
 };
 export type ModelLookup = (source: number) => ModelFrame | undefined;
 const noModel: ModelLookup = () => undefined;
 const terminal = (run: MaintenanceRun) => run.status === "COMPLETED" || run.status === "STOPPED";
 const cycleOf = (run: MaintenanceRun) => run.observations.length;
+// 순수 운전 시간(ms): 일시정지·정비 대기 시간은 빼고 RUNNING이었던 시간만 더한다(성능 측정용).
 function runtimeAt(run: MaintenanceRun, at: number) {
   return run.pureMs + (run.status === "RUNNING" && run.runningSince !== undefined
     ? Math.max(0, at - run.runningSince) : 0);
@@ -78,9 +93,9 @@ function recordRuntime(previous: MaintenanceRun, next: MaintenanceRun, at: numbe
 const isAlert = (status: Severity | undefined): status is AlertLevel => status === "caution" || status === "risk";
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
-/** Decision D14: RUL counts down from the cycle the model first left normal instead of staying fixed per stage.
- * point = P-F mean - elapsed cycles, lower = point - detection delay. Only parts with a validated P-F interval
- * (rulPfCycles from the ML artifact: pump, valve) get it; a held judgment gets none. */
+/** 결정 D14: RUL을 단계별 고정값이 아니라, 모델이 정상을 벗어난 사이클부터 줄어드는 값으로 계산한다.
+ * 점 추정 = P-F 평균 - 지난 사이클, 하한 = 점 추정 - 탐지 지연. P-F 간격이 검증된 부품(ML 산출물의 rulPfCycles:
+ * 펌프·밸브)만 계산하고, 판정 보류(D12)면 계산하지 않는다. */
 export function historyRul(reading: ModelReading | undefined, elapsed: number | undefined): ModelReading | undefined {
   const pf = reading?.rulPfCycles;
   if (!reading || pf === undefined || !reading.predicted || reading.held) return reading;
@@ -95,7 +110,7 @@ export function historyRul(reading: ModelReading | undefined, elapsed: number | 
     ...(reading.predicted === "normal" ? {} : { rulCycles: tenths(point), rulMinutes: Math.round(point * minutes) }) };
 }
 
-/** Track when each part left normal and attach history-based RUL to a new frame. */
+/** 부품마다 정상을 벗어난 사이클을 추적하고, 새 관측에 이력 기반 RUL을 붙인다. */
 function trackAbnormal(since: MaintenanceRun["abnormalSince"], models: ModelFrame, cycle: number) {
   const next = { ...since };
   const frame: ModelFrame = {};
@@ -109,6 +124,7 @@ function trackAbnormal(since: MaintenanceRun["abnormalSince"], models: ModelFram
 }
 const units = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
 
+/** 새 운전 시작. seed로 고장 계획을 만들고, seed가 짝수면 예비품 기본 재고·홀수면 재고 0으로 시작한다(D10 비교). */
 export function createMaintenanceRun(id: string, seed: number, at: number, modelVersion?: string,
   episodes = buildMaintenancePlan(seed)): MaintenanceRun {
   return { id, seed, startedAt: at, status: "RUNNING", episodes, modelVersion, datasetVersion: maintenanceConfig.datasetVersion,
@@ -121,6 +137,7 @@ export function createMaintenanceRun(id: string, seed: number, at: number, model
     pureMs: 0, runningSince: at, waitingMs: 0, modelLookupMs: 0 };
 }
 
+/** 지금 화면에 보일 관측: 이번 사이클에 정기점검·정비 복구가 있었으면 정비 후 표본을 우선한다. */
 export function currentObservation(run: MaintenanceRun) {
   const cycle = cycleOf(run);
   if (run.automaticInspection?.after?.cycle === cycle) return run.automaticInspection.after;
@@ -131,11 +148,13 @@ export function currentObservation(run: MaintenanceRun) {
   return run.observations.at(-1);
 }
 
+/** 실험 라벨로 본 실제 상태(모델이 아닌 '정답'). 정기점검·복구 확인의 물리 상태 판단에 쓴다. */
 function experimentState(observation: Observation | undefined, index: number) {
   const label = sourceRow(observation?.source)?.labels[index];
   return label === undefined ? undefined : maintenanceExperimentStatus(equipment[index], label);
 }
 
+/** 화면이 믿는 상태: 모델 판정 파일이 연결돼 있으면 모델 판정, 없으면 실험 라벨. */
 export function observedStatus(run: MaintenanceRun, observation: Observation | undefined, index: number) {
   return run.modelVersion ? observation?.models[equipment[index].id]?.predicted : experimentState(observation, index);
 }
@@ -144,9 +163,11 @@ export function activeMaintenanceAlerts(run: MaintenanceRun | undefined) {
   return !run || terminal(run) ? [] : run.alerts.filter(event => event.resolvedAt === undefined);
 }
 
+/** 지금 정비가 필요한 경보: 위험이거나, 정기점검 연계(scheduled)·보류(deferred)가 아닌 주의. */
 export const requiresMaintenance = (alert: MaintenanceAlert) =>
   alert.resolvedAt === undefined && (alert.level === "risk" || (!alert.scheduled && !alert.deferred));
 
+/** 작업자 정비 보류 가능 조건: 아직 주의 단계이고, 필수 정지 조건이 없고, 보류해도 이후 고장 계획이 이어질 수 있을 때. */
 export function canDeferMaintenance(run: MaintenanceRun, alert: MaintenanceAlert) {
   const frame = currentObservation(run);
   const index = equipment.findIndex(item => item.id === alert.part);
@@ -167,7 +188,7 @@ export function deferMaintenance(run: MaintenanceRun, id: string, at: number): M
     deferrals: [...(run.deferrals ?? []), { runId: run.id, alertId: id, part: alert.part, episode: alert.episode,
       detectedCycle: alert.cycle, before, at, status: "caution", decision: alert.decision, cautionCycles: 0 }],
     events: [...run.events, { kind: "deferred", part: alert.part, cycle: before.cycle, at,
-      message: `${equipment.find(item => item.id === alert.part)!.name} 작업자 점검 보류` }],
+      message: `${equipment.find(item => item.id === alert.part)!.name} 작업자 정비 보류` }],
   };
   return resumeAfterInspection(next, at);
 }
@@ -177,8 +198,14 @@ export function maintenanceStatus(run: MaintenanceRun, index: number) {
   return incident?.level ?? observedStatus(run, currentObservation(run), index);
 }
 
-export const scheduledInspectionLabel = "점검 보류 · 정기점검 연계";
+export const scheduledInspectionLabel = "정비 보류 · 정기점검 연계";
 
+/**
+ * 정비 판단(D13, 안전 여유 C안): 주의 경보를 다음 정기점검까지 미뤄도 되는지.
+ * 조치 시한 = 위험 진입 RUL 하한 - 안전 여유. 안전 여유는 1일 단위로, 건강지수가 P-F 중간값보다 낮거나 근거가 부족하면 2배.
+ * 조치 시한이 정기점검까지 남은 시간보다 길면 '정비 보류 · 정기점검 연계', 아니면 즉시 예방점검.
+ * 위험 단계·필수 정지·검증된 RUL 하한이 없음·상세 진단이 F 경계 이하이면 미루지 않는다.
+ */
 export function maintenanceDecision(reading: ModelReading | undefined, remaining: number, level: AlertLevel, part?: ComponentId) {
   const blocked = { scheduled: false, deadline: undefined, margin: undefined, safetyMarginMinutes: undefined, safetyMarginReason: undefined,
     decisionRulLowerMinutes: undefined };
@@ -207,6 +234,11 @@ export function maintenanceDecision(reading: ModelReading | undefined, remaining
     : margin <= 0 ? "정기점검까지 보수적 정비 여유 부족" : "검증된 운전 유지 허용 조건 부족" };
 }
 
+/**
+ * 점검 순위(D14). 긴급도 그룹 순서: 위험 → 즉시 점검 주의 → 정기점검 연계 → 작업자 보류.
+ * 같은 그룹 안에서는 위험 점수(FR-04, 부품 중요도 포함) → 조치 시한 → 이상 지속 기간 → 발생 시점 순으로 비교하고,
+ * 화면에 보일 순위 이유(reasons)와 바로 앞 순위와의 비교 문장(comparison)을 만든다.
+ */
 export function rankMaintenance(run: MaintenanceRun) {
   const active = activeMaintenanceAlerts(run);
   const frame = currentObservation(run);
@@ -216,7 +248,7 @@ export function rankMaintenance(run: MaintenanceRun) {
     active.filter(e => e.level === "caution" && requiresMaintenance(e)),
     active.filter(e => e.scheduled && !e.deferred && e.level !== "risk"), active.filter(e => e.deferred && e.level !== "risk")]) {
     const comparable = peers.every(event => event.deadline !== undefined);
-    // Decision (12/7): within an urgency group, order by the FR-04 risk score, which already includes part importance.
+    // 결정(12/7): 같은 긴급도 그룹 안에서는 FR-04 위험 점수(부품 중요도 포함)로 먼저 줄 세운다.
     const scored = peers.every(event => riskScore(event) !== undefined);
     const importance = (event: MaintenanceAlert) => maintenanceConfig.economicImportance[event.part];
     const criteria = [
@@ -246,7 +278,7 @@ export function rankMaintenance(run: MaintenanceRun) {
         : `${name(peer.part)}와 비교 기준이 같아 공동 순위입니다.`
         : otherGroup ? `${name(otherGroup.part)}와의 순위에는 정비 대응 상태가 반영되었습니다.` : undefined;
       result.push({ event, rank, comparison, reasons: [
-        event.waitingParts ? (event.level === "risk" ? "긴급점검 · 부품 대기" : "부품 대기") : event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 점검 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
+        event.waitingParts ? (event.level === "risk" ? "긴급점검 · 부품 대기" : "부품 대기") : event.level === "risk" ? "긴급점검" : event.deferred ? "작업자 정비 보류" : event.scheduled ? scheduledInspectionLabel : "즉시 예방점검",
         scored ? `위험 점수 ${units(riskScore(event)!)}점 (부품 중요도 ${importance(event)} 반영)` : "",
         comparable ? `보수적 조치 시한 ${units(event.deadline! / 1_440)}일` : "그룹 내 조치 시한 비교 근거 부족",
         scored ? "" : `동일 긴급도·시한 비교 조건에서 임시 경제적 중요도 ${importance(event)}점`,
@@ -257,6 +289,7 @@ export function rankMaintenance(run: MaintenanceRun) {
   return result;
 }
 
+/** 점검·정비가 끝나 다시 운전할 수 있게 한다(사용자가 일시정지해 두었으면 일시정지 유지). 대기 시간도 여기서 더한다. */
 function resumeAfterInspection(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.issue) return run;
   if (run.status === "RUNNING" || run.status === "PAUSED") return run;
@@ -269,6 +302,24 @@ function resumeAfterInspection(run: MaintenanceRun, at: number): MaintenanceRun 
         ? "점검 알림 유지 · 운전 재개 가능" : "운전 재개 가능" }] };
 }
 
+/**
+ * 화면 점검 순서 (12/12 방법 A): 대시보드 점검 순위(rankMaintenance, 경보가 있는 부품)를 먼저 두고,
+ * 경보가 없는 부품은 모델 피드 순위(FR-04 rank) 순으로 뒤에 붙인다. 2주 리포트와 부품 상세의 'N위'가 이 순서를 쓴다.
+ * 리포트를 만들 때 운전 기록에 실어 보내므로(screenOrder) 리포트 1순위 = 화면 1순위가 된다.
+ */
+export function screenOrder(run: MaintenanceRun): ComponentId[] {
+  const alerted = [...new Set(rankMaintenance(run).map(({ event }) => event.part))];
+  const models = currentObservation(run)?.models ?? {};
+  const rank = (id: ComponentId) => models[id]?.rank ?? Number.MAX_SAFE_INTEGER;
+  const rest = equipment.map(item => item.id).filter(id => !alerted.includes(id))
+    .sort((a, b) => rank(a) - rank(b) || equipment.findIndex(item => item.id === a) - equipment.findIndex(item => item.id === b));
+  return [...alerted, ...rest];
+}
+
+/** 서버에 보내는 운전 기록: 화면 점검 순서를 함께 싣는다 (저장·리포트 미리보기·발송·자동 발송이 같은 순서를 쓰도록). */
+export const withScreenOrder = (run: MaintenanceRun) => ({ ...run, screenOrder: screenOrder(run) });
+
+/** 정기점검이 표본을 못 찾아 실패했을 때 다시 시도. */
 export function retryAutomaticInspection(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.status !== "INSPECTION_FAILED" || !run.automaticInspection) return run;
   return { ...run, status: "AUTO_INSPECTING", issue: undefined,
@@ -277,9 +328,9 @@ export function retryAutomaticInspection(run: MaintenanceRun, at: number): Maint
 
 const severityRank = { normal: 0, observe: 1, caution: 2, risk: 3 } as const;
 
-/** Whether the model accepts a repaired part. Normal is accepted; "observe" raises no alert anywhere in the engine, so
- * it is accepted with a note; a held judgment (D12: accumulator while the cooler is predicted at risk) gives no
- * verdict, so the physical repair stands. Without this, faults left in other parts could block a repair forever. */
+/** 정비한 부품을 모델이 받아들이는가. 정상은 통과, '관찰'은 엔진 어디서도 경보를 내지 않으므로 메모와 함께 통과,
+ * 판정 보류(D12: 냉각기 위험 예측 중 축압기)는 판정이 없으므로 실제 정비를 인정한다.
+ * 이렇게 하지 않으면 다른 부품에 남은 고장 때문에 정비 확인이 끝나지 않을 수 있다. */
 function repairAccepted(reading: ModelReading | undefined, diagnosis: Severity | undefined) {
   if (reading?.safetyStop) return { accepted: false };
   if (reading?.held) return { accepted: true, note: "모델 판정 보류(D12) · 실험 상태 기준 복구" };
@@ -288,14 +339,27 @@ function repairAccepted(reading: ModelReading | undefined, diagnosis: Severity |
   return { accepted: false };
 }
 
-/** Spare parts the D10 rule needs for this component at this severity (spare-parts-virtual.json). */
+/** D10 규칙상 이 부품·단계에 필요한 예비품 (spare-parts-virtual.json). */
 export function requiredParts(part: ComponentId, level: AlertLevel): PartRequirement[] {
   return (spareParts.rules as { component: string; severity: string; candidates?: PartRequirement[] }[])
     .find(rule => rule.component === part && rule.severity === level)?.candidates ?? [];
 }
 
-/** One spare part's stock in a run: scenario stock - parts used (manual reports and regular inspections)
- * + arrived orders. Pending orders are returned as inbound. */
+/** 현장 점검에서 '이상'으로 확인된 부품만(사용자 결정): 대체 부품이 이상이면 대체 부품, 아니면 이상인 기본 부품.
+ * '정상'·'확인 불가' 항목의 부품은 쓰지도 발주하지도 않는다. 리포트가 없으면 규칙 부품 전체. */
+export function abnormalParts(run: MaintenanceRun, alert: Pick<MaintenanceAlert, "id" | "part" | "level">): PartRequirement[] {
+  const rule = (spareParts.rules as { component: string; severity: string; candidates?: PartRequirement[]; alternatives?: PartRequirement[] }[])
+    .find(entry => entry.component === alert.part && entry.severity === alert.level);
+  const candidates = (rule?.candidates ?? []).map(({ partId, qty }) => ({ partId, qty }));
+  const report = run.inspectionReports?.find(item => item.alertId === alert.id);
+  if (!report) return candidates;
+  const abnormal = (id: string) => report.draft.checks?.[id]?.result === "abnormal";
+  const alternatives = (rule?.alternatives ?? []).filter(item => abnormal(item.partId)).map(({ partId, qty }) => ({ partId, qty }));
+  return alternatives.length ? alternatives : candidates.filter(item => abnormal(item.partId));
+}
+
+/** 운전 안에서 본 예비품 한 품목의 재고: 시나리오 재고 - 사용량(수동 리포트 + 정기점검) + 입고된 발주.
+ * 아직 입고 전인 발주는 입고 예정(inbound)으로 돌려준다. */
 export function partStock(run: MaintenanceRun, partId: string, scenario: StockScenario = run.inspectionStockScenario ?? defaultStockScenario,
   cycle = cycleOf(run)) {
   const input = sparePart(partId) as SparePart | undefined;
@@ -317,13 +381,13 @@ export function partStock(run: MaintenanceRun, partId: string, scenario: StockSc
     usable: stocked.stock.available - stocked.stock.reserved, pending };
 }
 
-/** Close the wait records whose alert has been resolved (repaired manually or at a regular inspection). */
+/** 경보가 해소된(수동 또는 정기점검에서 정비된) 부품 대기 기록을 닫는다. */
 function closeWaits(waits: PartWait[] | undefined, alerts: MaintenanceAlert[], cycle: number) {
   return (waits ?? []).map(entry => entry.resolvedAt === undefined &&
     alerts.find(alert => alert.id === entry.alertId)?.resolvedAt !== undefined ? { ...entry, resolvedAt: cycle } : entry);
 }
 
-/** Parts-waiting summary for the run: waits, days waited, waits that reached risk and days spent at risk waiting. */
+/** 운전 전체의 부품 대기 요약: 대기 건수·대기 일수, 대기 중 위험에 들어간 건수와 그 일수. */
 export function partsWaitSummary(run: MaintenanceRun) {
   const now = cycleOf(run);
   const waits = run.partWaits ?? [];
@@ -333,7 +397,7 @@ export function partsWaitSummary(run: MaintenanceRun) {
     riskDays: waits.reduce((total, entry) => total + (entry.riskAt === undefined ? 0 : Math.max(0, end(entry) - entry.riskAt)), 0) };
 }
 
-/** Parts waits still open right now (ordered, not yet arrived), for the live screen. */
+/** 지금 열려 있는 부품 대기(발주했고 아직 입고 전) — 실시간 화면용. */
 export function partsWaitingNow(run: MaintenanceRun) {
   const cycle = cycleOf(run);
   return run.alerts.flatMap(alert => alert.resolvedAt === undefined && alert.waitingParts
@@ -344,12 +408,11 @@ export function partsWaitingNow(run: MaintenanceRun) {
 const waitingText = (level: AlertLevel, arrivalCycle: number, cycle: number) =>
   `${level === "risk" ? "위험 · " : ""}부품 대기 · ${Math.max(0, arrivalCycle - cycle)}일 후 입고 예정`;
 
-/** What a regular inspection does to each part (12/8 decisions ① and ②).
- * The physical (experiment) state decides the work, as an inspector would see it:
- * - caution/risk: repair with the rule's spare parts if they are on hand; otherwise order them and leave the part
- *   waiting (it keeps degrading and its D14 RUL clock keeps running);
- * - observe: left as it is (watch only) unless an alert or model judgment asks for work, which needs no parts;
- * - normal: nothing to repair; any alert or model judgment on it is cleared as a false alarm. */
+/** 정기점검이 부품마다 할 일 (12/8 결정 ①·②).
+ * 점검원이 보는 것처럼 실제(실험) 상태가 작업을 정한다:
+ * - 주의·위험: 규칙의 예비품이 있으면 정비, 없으면 발주하고 부품 대기로 둔다(그동안 열화와 D14 RUL 시계는 계속 간다);
+ * - 관찰: 경보나 모델 판정이 작업을 요구하지 않으면 그대로 둔다(지켜보기만, 부품 불필요);
+ * - 정상: 정비할 것 없음. 걸려 있던 경보·모델 판정은 오경보로 정리한다. */
 function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: number, at: number) {
   const labels = sourceRow(before.source)?.labels.slice(0, equipment.length);
   const restored: ComponentId[] = [], kept: ComponentId[] = [];
@@ -367,7 +430,11 @@ function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: 
       else if (physical !== "normal" || flagged || (diagnosis !== undefined && diagnosis !== "normal")) restored.push(item.id);
       continue;
     }
-    const needs = requiredParts(item.id, physical).map(need => ({ need, stock: partStock(run, need.partId, undefined, cycle) }));
+    // 알림이 있는 설비는 리포트 현장 점검의 이상 부품만 쓴다(알림 없는 설비는 실제 상태 규칙).
+    const open = run.alerts.find(alert => alert.part === item.id && alert.resolvedAt === undefined);
+    const rule = open ? abnormalParts(run, { ...open, level: severityRank[physical] > severityRank[open.level] ? physical : open.level })
+      : requiredParts(item.id, physical);
+    const needs = rule.map(need => ({ need, stock: partStock(run, need.partId, undefined, cycle) }));
     const short = needs.filter(({ need, stock }) => stock && stock.usable - (reserved.get(need.partId) ?? 0) < need.qty);
     if (!short.length) {
       restored.push(item.id);
@@ -382,7 +449,7 @@ function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: 
     for (const { need, stock } of short) {
       const pending = [...stock!.pending, ...orders.filter(order => order.partId === need.partId)];
       const left = stock!.usable - (reserved.get(need.partId) ?? 0);
-      // Same replenishment as a manual order: what this repair needs plus one spare, minus what is already coming.
+      // 수동 발주와 같은 보충 규칙: 이번 정비 필요량 + 예비 1 - 가용 재고 - 이미 오는 중인 수량.
       const qty = Math.max(0, need.qty + 1 - left - pending.reduce((total, order) => total + order.qty, 0));
       if (qty > 0) {
         const part = stock!.part;
@@ -396,8 +463,8 @@ function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: 
     waiting.push({ part: item.id, level: physical, partIds: short.map(({ need }) => need.partId), arrivalCycle });
   }
   const target = (fix: readonly ComponentId[]) => labels?.map((label, index) => fix.includes(equipment[index].id) ? normalLabels[index] : label);
-  // Every planned stage combination is validated up front (buildMaintenancePlan), so these fallbacks should not
-  // trigger; they keep a run from getting stuck if a combination were missing.
+  // 계획된 상태 조합은 미리 모두 검증하므로(buildMaintenancePlan) 아래 대안은 쓰이지 않아야 한다.
+  // 혹시 조합이 빠졌을 때 운전이 멈춰 버리지 않도록 정비 범위를 넓혀 가며 표본을 찾는다.
   const choices = [restored, [...restored, ...kept], equipment.map(item => item.id)];
   const fix = choices.find(choice => { const candidate = target(choice); return !!candidate && hasStableCondition(candidate); }) ?? choices[2];
   const fallback = fix !== restored;
@@ -405,10 +472,15 @@ function regularInspectionPlan(run: MaintenanceRun, before: Observation, cycle: 
     restored: equipment.filter(item => fix.includes(item.id) && (restored.includes(item.id) || kept.includes(item.id) || waiting.some(entry => entry.part === item.id))).map(item => item.id),
     kept: kept.filter(part => !fix.includes(part)),
     waiting: waiting.filter(entry => !fix.includes(entry.part)),
-    // Restoring everything (last fallback) repairs the waiting parts too, so nothing is ordered for them.
+    // 마지막 대안(전체 복구)은 부품 대기분까지 정비하므로 발주하지 않는다.
     uses, orders: fallback && fix === choices[2] ? [] : orders };
 }
 
+/**
+ * 정기점검 실행. regularInspectionPlan대로 정비한 상태 조합의 UCI 표본을 고르고(최대 8번 시도),
+ * 정비한 경보는 해소, 부품이 없는 부품은 '부품 대기' 경보로 남기며 사용·발주 내역을 기록한다.
+ * 점검에서 처음 위험이 확인되면 위험 경보처럼 자동 일시정지한다. 다음 정기점검은 14일 뒤.
+ */
 export function completeAutomaticInspection(run: MaintenanceRun, at: number, lookup = noModel,
   selectNormal = selectStableRow): MaintenanceRun {
   const inspection = run.automaticInspection;
@@ -425,9 +497,9 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
     if (!row || row.labels[4] !== 0 || !plan.labels!.every((value, index) => row.labels[index] === value)) return undefined;
     const tracked = trackAbnormal(since, run.modelVersion ? lookup(row.id) ?? {} : {}, inspection.cycle);
     const after: Observation = { cycle: inspection.cycle, source: row.id, models: tracked.frame };
-    // Every part needs a judgment (a failed model lookup blocks the run as before) and repaired parts must be normal
-    // in the experiment. Whether the model also calls them normal can depend on the faults left in place (sensor
-    // cross-talk), so it is preferred, not required: otherwise the inspection could retry forever.
+    // 모든 부품에 판정이 있어야 하고(모델 조회 실패는 이전처럼 운전을 멈춘다), 정비한 부품은 실험 상태가 정상이어야 한다.
+    // 모델도 정상으로 보는지는 남아 있는 다른 고장(센서 간 간섭)에 따라 달라질 수 있어 '선호'만 한다.
+    // 필수로 두면 정기점검이 끝없이 재시도할 수 있다.
     const judged = equipment.map((item, index) => observedStatus(run, after, index) !== undefined &&
       (!plan.restored.includes(item.id) || experimentState(after, index) === "normal"));
     const unconfirmed = plan.restored.filter(part => {
@@ -467,7 +539,7 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
     return { ...alert, level, scheduled: false, deferred: false, acknowledged: false, escalatedAt: at,
       waitingParts: { partIds: wait.partIds, arrivalCycle: wait.arrivalCycle }, decision: waitingText(level, wait.arrivalCycle, cycle) };
   });
-  // A part found at inspection without any alert (the model missed it) still gets one, so the wait is visible.
+  // 경보 없이 점검에서 처음 발견된 부품(모델이 놓친 경우)도 경보를 만들어 부품 대기가 화면에 보이게 한다.
   for (const wait of waiting) {
     if (alerts.some(alert => alert.part === wait.part && alert.resolvedAt === undefined)) continue;
     const episode = activeEpisode(run.episodes, wait.part, cycle);
@@ -491,7 +563,7 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
     ? `정기점검 완료 · ${summary}` : "정기점검 완료 · 전체 구성품 정상 · 추가 가상 정비 없음" },
     ...waiting.map(wait => ({ kind: "parts-wait" as const, part: wait.part, cycle, at,
       message: `${name(wait.part)} 부품 대기 · ${wait.partIds.map(partName).join(", ")} 재고 없음 → 발주 등록, ${Math.max(0, wait.arrivalCycle - cycle)}일 후 입고 예정` }))];
-  // The inspection found a part at risk that no alert had at risk yet: raise it like any other risk entry.
+  // 점검에서 처음 위험이 확인된 부품: 다른 위험 진입과 똑같이 위험 경보를 올린다.
   const escalated = waiting.filter(wait => wait.level === "risk" &&
     !run.alerts.some(alert => alert.part === wait.part && alert.resolvedAt === undefined && alert.level === "risk"));
   for (const wait of escalated)
@@ -514,6 +586,7 @@ export function completeAutomaticInspection(run: MaintenanceRun, at: number, loo
     events };
 }
 
+/** 운전 끝내기: 마지막 사이클 도달은 '완료', 사용자가 끈 것은 '종료'(이전 상태를 기억해 다시 열 수 있다). */
 export function finishMaintenanceRun(run: MaintenanceRun, at: number, stopped: boolean): MaintenanceRun {
   if (terminal(run)) return run;
   return { ...run, status: stopped ? "STOPPED" : "COMPLETED", stoppedFrom: stopped ? run.status : undefined,
@@ -523,6 +596,7 @@ export function finishMaintenanceRun(run: MaintenanceRun, at: number, stopped: b
     events: [...run.events, { kind: "end", cycle: cycleOf(run), at, message: stopped ? "사용자가 운전을 종료했습니다." : "운전 완료" }] };
 }
 
+/** 사용자가 종료한 운전을 다시 연다(종료 직전 상태로, 단 실행 중이었으면 일시정지로). */
 export function reopenMaintenanceRun(run: MaintenanceRun, at: number): MaintenanceRun {
   if (run.status !== "STOPPED") return run;
   const pendingInspection = run.automaticInspection && !run.automaticInspection.after;
@@ -535,6 +609,7 @@ export function reopenMaintenanceRun(run: MaintenanceRun, at: number): Maintenan
     waitingSince: status === "PAUSED" ? undefined : at, signal: undefined };
 }
 
+/** 같은 seed·고장 계획으로 0 사이클부터 다시(일시정지 상태). */
 export function rewindMaintenanceRun(run: MaintenanceRun, at: number): MaintenanceRun {
   const fresh = createMaintenanceRun(run.id, run.seed, at, run.modelVersion, run.episodes);
   return { ...fresh, startedAt: run.startedAt, status: "PAUSED", manualPause: true, runningSince: undefined,
@@ -544,6 +619,7 @@ export function rewindMaintenanceRun(run: MaintenanceRun, at: number): Maintenan
     timing: run.timing ?? fresh.timing, nextInspection: run.timing?.inspectionCycle ?? fresh.nextInspection };
 }
 
+/** 일시정지·재개. 정비·점검 중이면 상태는 그대로 두고 '끝나면 재개' 여부만 기억한다. */
 export function setMaintenancePaused(run: MaintenanceRun, paused: boolean, at: number): MaintenanceRun {
   if (run.status === "MAINTENANCE_REQUIRED" && !run.issue) {
     return resumeAfterInspection({ ...run, manualPause: paused, riskPaused: paused && run.riskPaused }, at);
@@ -557,12 +633,21 @@ export function setMaintenancePaused(run: MaintenanceRun, paused: boolean, at: n
       message: paused ? "사용자 일시정지" : waiting ? "점검 완료 후 자동 재개 예약" : run.riskPaused ? "시뮬레이터 재생 재개" : "운전 재개" }] };
 }
 
+/** 위험 경보가 뜨면 시뮬레이터를 자동으로 멈춘다(작업자가 놓치지 않도록). */
 function markRiskPause(run: MaintenanceRun, at: number) {
   run.manualPause = true;
   run.riskPaused = true;
   run.events.push({ kind: "replay-pause", cycle: cycleOf(run), at, message: "위험 경보 · 시뮬레이터 자동 일시정지" });
 }
 
+/**
+ * 한 사이클 진행(엔진의 중심).
+ * 1) 고장 계획이 정한 상태 조합의 UCI 표본을 고르고 모델 판정·이력 RUL을 붙인다.
+ * 2) 발주 부품이 입고된 경보를 '정비 가능'으로 바꾼다.
+ * 3) 부품마다 판정이 주의·위험이면 경보를 새로 만들거나 단계를 올리고, 정비 판단(maintenanceDecision)을 다시 한다.
+ * 4) 위험이 새로 뜨면 자동 일시정지, 정기점검 사이클이면 AUTO_INSPECTING으로 넘긴다.
+ * observations는 여러 사이클을 한 번에 돌릴 때 배열 복사를 줄이려고 밖에서 넘겨받는다.
+ */
 function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step: boolean, observations: Observation[]): MaintenanceRun {
   if (run.status !== "RUNNING" && !(step && run.status === "PAUSED")) return run;
   const cycle = cycleOf(run) + 1;
@@ -581,7 +666,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
   let partWaits = run.partWaits;
   let warning = false;
   let urgent = false;
-  // Ordered spare parts arrive: the part can now be repaired manually or at the next regular inspection.
+  // 발주한 예비품 입고: 이제 수동 정비나 다음 정기점검에서 정비할 수 있다.
   for (const [i, alert] of alerts.entries()) {
     if (alert.resolvedAt !== undefined || !alert.waitingParts || cycle < alert.waitingParts.arrivalCycle) continue;
     alerts[i] = { ...alert, waitingParts: undefined, acknowledged: false, escalatedAt: at };
@@ -665,6 +750,7 @@ function advanceCycle(run: MaintenanceRun, at: number, lookup: ModelLookup, step
   return next;
 }
 
+/** 여러 사이클 진행(배속 재생). accelerated면 새 알림이 생기는 즉시 멈춰 화면이 그 사이클을 보여 주게 한다. */
 export function advanceMaintenanceBatch(run: MaintenanceRun, count: number, at: number, lookup = noModel, accelerated = false): MaintenanceRun {
   if (run.status !== "RUNNING" || count < 1) return run;
   const initial = run;
@@ -676,15 +762,18 @@ export function advanceMaintenanceBatch(run: MaintenanceRun, count: number, at: 
   return recordRuntime(initial, run, at);
 }
 
+/** 한 사이클 진행. step이면 일시정지 상태에서도 한 칸 넘긴다(한 사이클씩 보기). */
 export function advanceMaintenance(run: MaintenanceRun, at: number, lookup = noModel, step = false): MaintenanceRun {
   return recordRuntime(run, advanceCycle(run, at, lookup, step, [...run.observations]), at);
 }
 
+/** '정비 완료 및 복구 확인'을 누를 수 있는가: 해소 전이고, 부품 대기 중이 아니며, 운전이 정비 가능한 상태. */
 export function canRequestRepair(run: MaintenanceRun, alert: MaintenanceAlert) {
   return alert.resolvedAt === undefined && (requiresMaintenance(alert) || !!alert.deferred) && !alert.waitingParts &&
     ["MAINTENANCE_REQUIRED", "RUNNING", "PAUSED"].includes(run.status);
 }
 
+/** 정비 요청: 운전을 멈추고 복구 확인 단계(MAINTENANCE_VERIFYING)로 넘긴다. 실제 확인은 verifyRepair. */
 export function requestRepair(run: MaintenanceRun, id: string, at = Date.now()): MaintenanceRun {
   const alert = activeMaintenanceAlerts(run).find(event => event.id === id);
   if (!alert || !canRequestRepair(run, alert)) return run;
@@ -692,6 +781,11 @@ export function requestRepair(run: MaintenanceRun, id: string, at = Date.now()):
     pureMs: runtimeAt(run, at), runningSince: undefined, waitingSince: run.waitingSince ?? at };
 }
 
+/**
+ * 복구 확인: 정비한 부품만 정상 라벨로 바꾼 상태 조합의 UCI 표본을 골라 모델이 정상으로 보는지 확인한다.
+ * 확인되면 경보 해소, 다른 부품도 정비 후 판정으로 다시 평가한다(새 위험이면 자동 일시정지).
+ * 실패하면 '정비 필요'로 남기고, 그 사이 위험으로 올라갔으면 경보를 승격한다.
+ */
 export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel): MaintenanceRun {
   if (run.status !== "MAINTENANCE_VERIFYING") return run;
   const event = activeMaintenanceAlerts(run).find(candidate => candidate.id === run.verifying);
@@ -704,8 +798,8 @@ export function verifyRepair(run: MaintenanceRun, at: number, lookup = noModel):
   labels[index] = normalLabels[index];
   const repairedSince = { ...run.abnormalSince };
   delete repairedSince[event.part];
-  // Faults left in other parts can sway the model's judgment of the repaired part (sensor cross-talk), so a few rows
-  // of the repaired condition are tried and the one the model confirms as normal is preferred.
+  // 다른 부품에 남은 고장이 정비한 부품의 모델 판정을 흔들 수 있어(센서 간 간섭), 같은 상태 조합의 표본을
+  // 몇 개(최대 8개) 시도해 모델이 정상으로 확인하는 표본을 우선한다.
   const attempt = (k: number) => {
     const row = selectStableRow(labels, run.seed ^ Math.imul(101 + cycle + run.repairs.length + 131 * k, 0x45d9f3b), original, false);
     const tracked = row ? trackAbnormal(repairedSince, run.modelVersion ? lookup(row.id) ?? {} : {}, cycle) : undefined;

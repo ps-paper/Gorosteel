@@ -1,0 +1,60 @@
+# 경보 규칙 (D18). Prometheus 화면 → Alerts 에서 상태(정상·대기·발생)를 본다.
+# 메일·메신저로 보내려면 Alertmanager를 붙인다(현장 단계 과제, 운영 가이드 v1.2 7절).
+groups:
+  - name: gorosteel-service
+    rules:
+      - alert: 백엔드_응답없음
+        expr: up{job="gorosteel-backend"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "백엔드가 1분 넘게 응답하지 않습니다"
+          action: "docker compose ps 로 backend 상태 확인, docker compose logs backend"
+      - alert: 응답시간_2초_초과
+        expr: histogram_quantile(0.95, sum by (le) (rate(gorosteel_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "API 응답 시간 상위 5%가 2초를 넘습니다 (요구사항 NFR-01)"
+          action: "느린 주소를 대시보드 '주소별 응답 시간'에서 확인"
+      - alert: 서버_오류_발생
+        expr: sum(rate(gorosteel_http_requests_total{status=~"5.."}[5m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "5분 넘게 서버 오류(5xx)가 계속 납니다"
+          action: "docker compose logs backend 에서 ERROR 줄 확인"
+
+  - name: gorosteel-model
+    rules:
+      - alert: 모델_결과파일_없음
+        expr: gorosteel_model_feed_available == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "모델 결과 파일을 읽지 못해 화면 판정이 멈췄습니다"
+          action: "ml/models 폴더와 재학습 파이프라인 deploy 단계 확인"
+      - alert: 인계모델_버전_불일치
+        expr: gorosteel_handoff_matches_feed == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "화면 결과 파일과 인계 모델의 버전이 다릅니다"
+          action: "python -m ml.pipeline.handoff --verify 실행, 배포 기록(manifest) 확인"
+      - alert: 입력_드리프트
+        expr: max(abs(gorosteel_feature_drift_zscore)) > 3
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "최근 14일 센서 평균이 학습 데이터에서 3 표준편차 넘게 벗어났습니다"
+          action: "어느 센서인지 대시보드 '입력 드리프트'에서 확인 → 센서 점검 또는 재학습 검토 (Airflow gorosteel_retrain)"
+
+  - name: gorosteel-equipment
+    rules:
+      - alert: 부품_위험
+        expr: gorosteel_component_state == 3
+        for: 0m
+        labels: {severity: info}
+        annotations:
+          summary: "{{ $labels.component }} 부품이 위험 단계입니다"
+          action: "화면 부품 상세의 점검 체크리스트와 예비품 확인"

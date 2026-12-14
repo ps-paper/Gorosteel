@@ -73,6 +73,26 @@ test("equipment reveals its existing housing without fading the internal meshes"
   }
 });
 
+test("section, transparency and exploded poses share the original component assembly", () => {
+  const rig = createRig(new T.Scene());
+  for (const id of ["cooler", "accumulator", "pump"]) {
+    const model = rig.components[id];
+    const shell = model.casing.children.find(child => child.isMesh);
+    const pose = model.parts[0].position.clone();
+    rig.setInspectionView(id, "section");
+    assert.equal((id === "pump" ? model.casing.getObjectByName("pump-front-cover") : model.cut).visible, id !== "pump");
+    rig.setInspectionView(id, "transparent");
+    assert.ok(shell.material.opacity < 1);
+    assert.ok(model.parts[1].visible);
+    rig.setInspectionView(id, "exploded", 1);
+    assert.equal(shell.material.opacity, 1);
+    if (id !== "pump") assert.notDeepEqual(model.parts[0].position.toArray(), pose.toArray());
+    rig.setInspectionView(id, "exterior");
+    assert.deepEqual(model.parts[0].position.toArray(), pose.toArray());
+    assert.ok(model.casing.visible && model.parts.every(detail => !detail.visible));
+  }
+});
+
 test("animated leakage surfaces clear the metal over sampled gear positions", () => {
   const { root, parts, rotate } = createPumpAssembly(new T.Scene());
   root.position.set(0, 0, 0);
@@ -165,7 +185,8 @@ test("grade zero draws no leak, caution draws a short narrow pulse, and risk sus
     assert.equal(residue.material.uniforms.passes.value, 1);
     liquid.update(16, "sequence", 2, -0.9, 0.82);
     assert.deepEqual(visibleMeshes().map(mesh => mesh.position.z), [0]);
-    assert.deepEqual(visibleMeshes(true).map(mesh => mesh.position.z), [-0.9, -0.9, 0.82]);
+    // 기어 이끝 유막은 분해 시에도 기어에 고정(0), 하우징 절단면 유막만 하우징과 이동(-0.9), 측판 유막은 측판과 이동(0.82)
+    assert.deepEqual(visibleMeshes(true).map(mesh => mesh.position.z), [0, -0.9, 0.82]);
     liquid.update(16, "sequence", 2);
     assert.ok(visibleMeshes(true).every(mesh => mesh.position.z === 0));
     liquid.update(24.2, "sequence", 2);

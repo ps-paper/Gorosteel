@@ -6,11 +6,18 @@ import { createMaintenanceSync } from "./maintenance-sync";
 import type { SaveState } from "./maintenance-sync";
 import type { MaintenanceRun } from "./maintenance-simulation";
 
+/*
+ * 서버 쪽 운전 기록 훅.
+ * - 10초마다 /api/health로 연결 상태를 본다(local = 서버 미설정, online/offline/error).
+ * - 기록 목록·선택한 기록 상세를 불러오고, 현재 운전 저장(maintenance-sync)과 삭제를 맡는다.
+ * - 현재 운전이 없을 때 대시보드에 보일 '가장 최근 기록'(latestRun)도 여기서 찾는다.
+ */
 const api = maintenanceApiEnabled ? createMaintenanceApi(apiBase) : undefined;
 type Connection = "local" | "connecting" | "online" | "offline" | "error";
 const connectionFor = (error: unknown): Connection =>
   error instanceof ApiError && (error.kind === "network" || error.kind === "timeout") ? "offline" : "error";
 
+// removed: 이 화면에서 지운 기록(목록을 다시 받아도 숨김), owned: 이 화면이 만든 기록(목록에 늦게 떠도 상세를 연다).
 export function useRemoteMaintenance(selected: string, previewHistory: boolean, canPreview: (run: MaintenanceRun) => boolean) {
   const [connection, setConnection] = useState<Connection>(api ? "connecting" : "local");
   const [saving, setSaving] = useState<SaveState>("idle");
@@ -48,6 +55,7 @@ export function useRemoteMaintenance(selected: string, previewHistory: boolean, 
         if (!controller.signal.aborted) setConnection(connectionFor(error));
       } finally { polling = false; }
     }
+    // 연결 상태 점검: 처음 한 번, 이후 10초마다(앞선 점검이 끝나지 않았으면 건너뜀).
     void check();
     const timer = setInterval(check, 10000);
     return () => { clearInterval(timer); controller.abort(); };
@@ -72,6 +80,7 @@ export function useRemoteMaintenance(selected: string, previewHistory: boolean, 
     const controller = new AbortController();
     setHistoryLoading(true);
     setLatestRun(undefined);
+    // 최신 기록부터 하나씩 열어, 대시보드에 보일 수 있는(관측이 있는) 첫 기록을 고른다.
     async function loadLatest() {
       const newestFirst = [...summaries].sort((a, b) => b.startedAt - a.startedAt);
       for (const summary of newestFirst) {

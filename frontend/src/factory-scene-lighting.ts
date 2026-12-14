@@ -18,14 +18,14 @@ export function createFactoryEnvironment(renderer: T.WebGLRenderer) {
   return target;
 }
 
-export function addFactoryLighting(scene: T.Scene) {
+export function addFactoryLighting(scene: T.Scene, foundry = false) {
   scene.background = new T.Color(factorySceneColor);
   scene.environmentIntensity = 0.72;
-  scene.add(new T.HemisphereLight(0xe7e5df, 0x474c4e, 1.35));
-  const keyLight = new T.DirectionalLight(0xfff6e8, 2.05);
+  scene.add(new T.HemisphereLight(0xe7e5df, 0x474c4e, foundry ? .99 : 1.35));
+  const keyLight = new T.DirectionalLight(0xfff6e8, foundry ? 2.23 : 2.05);
   keyLight.position.set(-9, 17, 12);
   scene.add(keyLight);
-  const fillLight = new T.DirectionalLight(0xb7c6ca, 0.88);
+  const fillLight = new T.DirectionalLight(0xb7c6ca, foundry ? .68 : .88);
   fillLight.position.set(10, 9, -8);
   scene.add(fillLight);
   return keyLight;

@@ -24,6 +24,9 @@ import { useMaintenance } from "./use-maintenance";
 import type { MaintenanceController } from "./use-maintenance";
 import { activeMaintenanceAlerts, currentObservation, requiresMaintenance } from "./maintenance-simulation";
 import "./rig.css";
+import { InspectionReportPage } from "./InspectionReportPage";
+import { useNormalFeed } from "./normal-feed";
+import type { NormalFeed } from "./normal-feed";
 import "./simulation.css";
 
 import { useRigPlayback } from "./rig-playback";
@@ -42,6 +45,13 @@ import type {
   RigId,
 } from "./monitoring";
 
+/*
+ * 앱 뼈대: 왼쪽 메뉴(navigation)와 화면 경로(router).
+ * 대시보드(/) · 센서 시계열(/sensors) · 알림 센터(/alerts, ?inspection=으로 점검 리포트) · 2주 리포트·예비품(/report)
+ * · 3D 리그(/rig/...) · 부품 상세(/equipment/:id). 모든 화면은 Workspace 안에서 정비 컨트롤러(useMaintenance) 하나를 나눠 쓴다.
+ */
+
+// 3D 경보 분석 화면은 무거워서 필요할 때만 불러온다.
 const AlertRigAnalysis = lazy(() => import("./AlertRigAnalysis"));
 
 const navigation = [
@@ -64,7 +74,14 @@ const navigation = [
     name: "알림 센터",
     path: "/alerts",
     icon: "alerts",
-    description: "현재 운전의 점검 요청과 완료 이력을 확인합니다.",
+    description: "현재 운전에서 처리할 점검 요청을 확인합니다.",
+  },
+  {
+    id: "report",
+    name: "2주 리포트 · 예비품",
+    path: "/report",
+    icon: "shieldCheck",
+    description: "정기점검 전에 보내는 메일 리포트와 예비품 재고·발주 판단을 확인합니다.",
   },
 ] as const;
 
@@ -149,11 +166,11 @@ function FloatingNav({
       <button
         type="button"
         className="nav-orb-button"
+        title="메뉴 열기"
         aria-label={`메뉴 열기${alerts > 0 ? `, 활성 경보 ${alerts}건` : ""}`}
         aria-expanded={open}
         aria-controls={drawerId}
         aria-haspopup="true"
-        title="메뉴 열기"
         onMouseEnter={openMenu}
         onMouseLeave={scheduleClose}
         onFocus={openMenu}
@@ -191,7 +208,8 @@ function FloatingNav({
         <nav className="side-navigation" aria-label="카테고리 메뉴">
           {[
             { label: "운전 관리", items: navigation.slice(0, 1) },
-            { label: "이상 진단·정비", items: navigation.slice(1) },
+            { label: "이상 진단·정비", items: navigation.slice(1, 3) },
+            { label: "예방정비", items: navigation.slice(3) },
           ].map(({ label, items }) => (
             <div className="nav-group" key={label}>
               <p className="nav-label">{label}</p>
@@ -296,6 +314,8 @@ function Modal({
 type PageContext = {
   maintenance: MaintenanceController;
   selectedRig?: RigData;
+  /** 가상 운전 기록이 없을 때 재생하는 정상 운전 피드(UCI 정상 Cycle) */
+  normalFeed?: NormalFeed;
   trendComponent: ComponentId;
   setTrendComponent: (component: ComponentId) => void;
   openComponentDetail: (id: ComponentId) => void;
@@ -305,7 +325,7 @@ type PageContext = {
 };
 
 function RigOverview() {
-  const { selectedRig, goToRig, goTo, maintenance, trendComponent, setTrendComponent, openComponentDetail } = useOutletContext<PageContext>();
+  const { selectedRig, normalFeed, goToRig, goTo, maintenance, trendComponent, setTrendComponent, openComponentDetail } = useOutletContext<PageContext>();
   const { rigId: routeRigId } = useParams();
   if (routeRigId && routeRigId !== rigId) return <Navigate to="/rig" replace />;
   if (!selectedRig) return <OperatingWait />;
@@ -317,9 +337,11 @@ function RigOverview() {
     <FactorySuspense onEquipment={() => goTo("overview")}>
       <LazyFactoryViewport
         rig={selectedRig}
+        inspectionRun={run}
         pumpReference={pumpReference}
         retrospective={!!run && !run.referenceVersion}
-        running={maintenance.current?.status === "RUNNING"}
+        running={maintenance.current?.status === "RUNNING" || Boolean(normalFeed)}
+        productionRun={maintenance.current}
         onSelect={goToRig}
         selectedId={routeRigId ? rigId : undefined}
         onOverview={() => goTo("rig")}
@@ -350,8 +372,8 @@ function RigAlertPage() {
 }
 
 function DashboardHome() {
-  const { selectedRig, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
-  return <DashboardOverview rig={selectedRig} maintenance={maintenance}
+  const { selectedRig, normalFeed, goTo, trendComponent, setTrendComponent, openComponentDetail, maintenance } = useOutletContext<PageContext>();
+  return <DashboardOverview rig={selectedRig} normalFeed={normalFeed} maintenance={maintenance}
     trendComponent={trendComponent} onPartSelect={setTrendComponent}
     onTrendComponent={component => { setTrendComponent(component); goTo("sensors"); }}
     onDetail={openComponentDetail} />;
@@ -402,11 +424,17 @@ function SourcePage() {
   </div>;
 }
 
+function ReportPage() {
+  const { maintenance } = useOutletContext<PageContext>();
+  return <InspectionReportPage run={maintenance.current ?? maintenance.dashboardRun} />;
+}
+
 function AlertsPage() {
   const { maintenance } = useOutletContext<PageContext>();
   return <MaintenanceAlerts controller={maintenance} />;
 }
 
+/** 공통 화면 틀: 머리글(백엔드 연결 상태·재생 제어), 메뉴, 현재 경로의 화면. */
 function Workspace() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -418,7 +446,7 @@ function Workspace() {
   };
   const reportPageMeta = {
     name: "예방정비 점검 리포트",
-    description: "진단 근거 → 현장점검 → 정비 조치·비용 → 완료·복구 확인 순서로 점검을 기록합니다.",
+    description: "경보 근거부터 현장점검, 정비 조치·비용, 복구 확인까지 한 화면에서 진행합니다.",
   };
   const reportOpen = section === "alerts" && new URLSearchParams(location.search).has("inspection");
   const page = reportOpen ? reportPageMeta : navigation.find(({ id }) => id === section) ??
@@ -431,7 +459,12 @@ function Workspace() {
   const backendOnline = maintenance.remote.connection === "online";
   const backendStatus = backendOnline ? "백엔드 연결됨" : "백엔드 미연결";
   const displayedRun = showRecordedRun ? maintenance.dashboardRun : maintenance.current;
-  const selectedRig = useMemo(() => monitoringRig(displayedRun), [displayedRun]);
+  const runRig = useMemo(() => monitoringRig(displayedRun), [displayedRun]);
+  // 사이클을 실행하지 않는 동안(현재 운전에 관측 Cycle이 없고, 저장 기록을 직접 고르지 않음)에는
+  // 지난 기록이나 '대기' 대신 정상 운전 피드로 설비와 센서를 계속 보여 준다.
+  const liveRunRig = useMemo(() => monitoringRig(maintenance.current), [maintenance.current]);
+  const normalFeed = useNormalFeed(!liveRunRig && !maintenance.selected);
+  const selectedRig = normalFeed ? normalFeed.rig : runRig;
   const [trendComponent, setTrendComponent] = useState<ComponentId>("cooler");
   const [infoOpen, setInfoOpen] = useState(false);
   const rigRoute = section === "rigDetail";
@@ -549,7 +582,7 @@ function Workspace() {
         <Outlet
           context={
             {
-              maintenance, selectedRig,
+              maintenance, selectedRig, normalFeed,
               trendComponent, setTrendComponent, openComponentDetail, pathFor, goTo, goToRig,
             } satisfies PageContext
           }
@@ -557,7 +590,7 @@ function Workspace() {
 
         <footer className="workspace-footer">
           <span>
-            Gorosteel <i /> 설비 상태 모니터링
+            Gorosteel <i /> 설비 상태 모니터링 <i /> UCI 실험 장치 데이터 기반, 실제 설비 검증 전
           </span>
           <a href={sourceUrl} target="_blank" rel="noreferrer">
             UCI 데이터셋 원본 <Icon name="external" size={14} />
@@ -587,6 +620,7 @@ function Workspace() {
   );
 }
 
+// 경로 표. 예전 주소(?source=simulation, /simulation, /equipment)는 대시보드로 돌려보낸다.
 const router = createBrowserRouter([
   {
     loader: ({ request }) => {
@@ -604,6 +638,7 @@ const router = createBrowserRouter([
       { path: "source", id: "source", Component: SourcePage },
       { path: "sensors", id: "sensors", Component: SensorPage },
       { path: "alerts", id: "alerts", Component: AlertsPage },
+      { path: "report", id: "report", Component: ReportPage },
       { path: "simulation", id: "simulationRedirect", loader: () => redirect("/") },
     ],
   },

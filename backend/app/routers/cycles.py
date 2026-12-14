@@ -1,35 +1,28 @@
-"""사이클별 진단 조회 API. 프런트 연동에 사용할 예시를 제공한다."""
+"""FR-01·02~06: 사이클 목록과 한 사이클 진단. 화면 피드(/api/rigs/HYD-01/model-feed)와 같은 계산을 사이클 하나만 돌려준다."""
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, HTTPException, Query
 
-from app.schemas.diagnosis import ComponentDiagnosis, CycleDiagnosis
+from app.services.model_feed import UCI_CYCLE_COUNT, ModelFeedUnavailable, diagnose_cycle, list_cycles
 
 router = APIRouter(prefix="/cycles", tags=["cycles"])
 
-# 화면의 1500번은 전처리된 UCI CSV의 cycle=1499에 해당한다.
-SAMPLE_DIAGNOSIS = CycleDiagnosis(
-    rig_id="HYD-01",
-    cycle=1500,
-    source="uci_label",
-    components=[
-        ComponentDiagnosis(key="cooler", value=100, severity="normal"),
-        ComponentDiagnosis(key="valve", value=100, severity="normal"),
-        ComponentDiagnosis(key="pump", value=0, severity="normal"),
-        ComponentDiagnosis(key="accumulator", value=90, severity="risk"),
-    ],
-    inspection_priority=["accumulator"],
-)
+
+@router.get("", summary="진단할 수 있는 사이클 목록 (안정 구간 필터)")
+def cycles(stable_only: bool = False, offset: Annotated[int, Query(ge=0)] = 0,
+           limit: Annotated[int, Query(ge=1, le=UCI_CYCLE_COUNT)] = 100) -> dict:
+    try:
+        items = list_cycles(stable_only)
+    except ModelFeedUnavailable as error:
+        raise HTTPException(status_code=503, detail="UCI 사이클 파일을 읽지 못했습니다") from error
+    return {"total": len(items), "offset": offset, "items": items[offset:offset + limit]}
 
 
-@router.get(
-    "/{cycle}/diagnosis",
-    response_model=CycleDiagnosis,
-    summary="1500번 사이클 진단 예시 조회",
-    responses={404: {"description": "해당 사이클의 진단 기록 없음"}},
-)
-def get_diagnosis(cycle: Annotated[int, Path(ge=1)]) -> CycleDiagnosis:
-    if cycle != SAMPLE_DIAGNOSIS.cycle:
-        raise HTTPException(status_code=404, detail="Cycle not found")
-
-    return SAMPLE_DIAGNOSIS
+@router.get("/{cycle}/diagnosis", summary="한 사이클의 네 부품 진단 (등급·확률·건강 지수·위험 점수·순위·판단 근거 상위 5)")
+def diagnosis(cycle: int) -> dict:
+    if not 0 <= cycle < UCI_CYCLE_COUNT:
+        raise HTTPException(status_code=404, detail=f"사이클 {cycle}은(는) 없습니다 (0~{UCI_CYCLE_COUNT - 1})")
+    try:
+        return diagnose_cycle(cycle)
+    except ModelFeedUnavailable as error:
+        raise HTTPException(status_code=503, detail="모델 결과 파일이 없어 진단할 수 없습니다 (ml/models 확인)") from error

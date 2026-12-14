@@ -43,6 +43,7 @@ REFERENCE_CYCLES = (1, 100, 221, 441, 442, 600, 882, 883, 1100, 1323, 1324, 1500
 
 
 def _sha256(path: Path) -> str:
+    """파일 해시(1 MB씩 읽음). manifest에 적어 두고 받는 쪽이 같은 파일인지 확인한다."""
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
@@ -51,6 +52,7 @@ def _sha256(path: Path) -> str:
 
 
 def _libraries() -> dict:
+    """모델을 만든 Python·라이브러리 버전. 버전이 다르면 joblib 모델을 읽어도 결과가 달라질 수 있어 함께 기록한다."""
     import joblib
     import pandas
     import sklearn
@@ -60,6 +62,7 @@ def _libraries() -> dict:
 
 
 def _git_commit() -> str | None:
+    """인계물을 만든 코드 커밋(짧은 해시). git이 없는 환경(도커 등)이면 None."""
     try:
         return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True,
                               check=True).stdout.strip()
@@ -68,6 +71,7 @@ def _git_commit() -> str | None:
 
 
 def _data():
+    """학습 데이터: D8 특징 415개 × 2,205 사이클, 라벨, 건강 지수 정답. 모양이나 값이 틀리면 바로 멈춘다."""
     sys.path.insert(0, str(SOA))
     from features import health_index, load  # noqa: PLC0415 - D8 단일 특징 출처
 
@@ -78,6 +82,7 @@ def _data():
 
 
 def _models():
+    """채택 모델(D7) 생성 함수. 분류 = 표준화 + LDA, 회귀 = 밸브·펌프 RF(300그루, seed 0), 냉각기·축압기 표준화 + Ridge."""
     from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.linear_model import Ridge
@@ -96,6 +101,7 @@ def _models():
 
 
 def _reference(classifiers: dict, regressors: dict, X) -> list[dict]:
+    """기준 사이클 16개의 예측(등급·최대 확률·건강 지수). 받는 쪽이 같은 값이 나오는지 비교하는 정답표다."""
     rows = X.iloc[[cycle - 1 for cycle in REFERENCE_CYCLES]]
     result = [{"sourceCycle": cycle} for cycle in REFERENCE_CYCLES]
     for part in PARTS:
@@ -122,6 +128,7 @@ def _screen_scores() -> dict:
 
 
 def build() -> dict:
+    """전체 데이터로 인계 모델 8개(분류 4 + 회귀 4)를 학습해 저장하고, 해시·버전·기준 예측을 manifest에 적는다."""
     import joblib
     from sklearn.metrics import f1_score, mean_absolute_error
 

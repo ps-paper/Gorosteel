@@ -9,8 +9,8 @@ export const pumpSpeed = speed;
 const sceneSeconds = 12;
 export const leakProfiles = [
   { width: 0, tail: 0, opacity: 0, continuity: 0, spacing: 0.105, deposit: 0, depositLimit: 0, color: "#57e8ff" },
-  { width: 0.14, tail: 0.33, opacity: 1, continuity: 0.43, spacing: 0.061, deposit: 0.9, depositLimit: 0.44, color: "#ffcf48" },
-  { width: 0.49, tail: 2.3, opacity: 1, continuity: 1, spacing: 0.042, deposit: 3.4, depositLimit: 1, color: "#ff525a" },
+  { width: 0.14, tail: 0.33, opacity: 1, continuity: 0.43, spacing: 0.061 / 3, deposit: 0.9, depositLimit: 0.44, color: "#ffcf48" },
+  { width: 0.49, tail: 2.3, opacity: 1, continuity: 1, spacing: 0.042 / 3, deposit: 3.4, depositLimit: 1, color: "#ff525a" },
 ] as const;
 export type LeakPlayback = LeakMode | "sequence";
 
@@ -163,9 +163,12 @@ function filmMaterial() {
         float phase = oilUV.y * mix(29.0, 19.0, sideFilm) - clock * 8.4;
         float swell = 0.5 + 0.5 * sin(phase + 0.65 * sin(oilUV.x * 7.0 + oilUV.y * 12.0));
         float lag = front - oilUV.y;
-        float leadingEdge = smoothstep(0.005, 0.085, lag);
-        float trailingEdge = 1.0 - smoothstep(tail * 0.70, tail, lag);
-        float recedingFilm = 0.14 * (1.0 - smoothstep(tail, tail + 0.11, lag));
+        // 역류 파동 반복: 한 장면에 한 번이던 역류가 약 3배 자주 지나가도록 선두 뒤로 파동을 주기적으로 반복한다.
+        float wavePeriod = max(0.45, tail + 0.12);
+        float waveLag = lag < 0.0 ? lag : mod(lag, wavePeriod);
+        float leadingEdge = smoothstep(0.005, 0.085, waveLag);
+        float trailingEdge = 1.0 - smoothstep(tail * 0.70, tail, waveLag);
+        float recedingFilm = 0.14 * (1.0 - smoothstep(tail, tail + 0.11, waveLag));
         float coverage = leadingEdge * max(trailingEdge, recedingFilm);
         float breaks = smoothstep(0.16, 0.57, swell);
         coverage *= mix(breaks, 0.82 + 0.18 * swell, continuity);
@@ -173,7 +176,7 @@ function filmMaterial() {
         float particleIndex = floor(particlePhase);
         float across = 0.5 + width * 0.46 * sin(particleIndex * 2.4);
         float acrossRadius = mix(0.035, 0.13, sideFilm) + width * 0.12;
-        vec2 offset = vec2((oilUV.x - across) / acrossRadius, (fract(particlePhase) - 0.5) * spacing / 0.015);
+        vec2 offset = vec2((oilUV.x - across) / acrossRadius, (fract(particlePhase) - 0.5) * spacing / min(0.015, spacing * 0.42));
         float particle = 1.0 - smoothstep(0.74, 1.0, length(offset));
         float ribbon = 1.0 - smoothstep(0.10 + width * 0.22, 0.15 + width * 0.40, abs(oilUV.x - 0.5));
         float ends = smoothstep(0.0, 0.028, oilUV.y) * (1.0 - smoothstep(0.985, 1.0, oilUV.y));
@@ -268,7 +271,9 @@ export function createPumpLiquid() {
     }
     wetWall.visible = wetLip.visible = showDeposit("tip", wetHousing);
     wetPlate.visible = showDeposit("side", wetWearPlate);
-    wetWall.position.z = wetLip.position.z = housingOffset;
+    // 기어 이끝을 감싸는 유막은 분해 보기에서도 기어에 붙어 있게 하고, 하우징 절단면 유막만 하우징과 함께 이동한다.
+    wetWall.position.z = 0;
+    wetLip.position.z = housingOffset;
     wetPlate.position.z = plateOffset;
   }
 
