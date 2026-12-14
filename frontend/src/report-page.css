@@ -189,3 +189,49 @@
 .dashboard-spare-card .dashboard-spare-lines li > span:first-child { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
 .dashboard-spare-card .dashboard-spare-meta { margin: 0 0 8px; color: var(--secondary); font-size: 12px; }
 .dashboard-spare-card .dashboard-spare-link { display: inline-flex; gap: 4px; align-items: center; margin-top: 10px; font-size: 12.5px; }
+
+/* 모바일·좁은 화면(12/14): 칸이 표 폭(560px)에 맞춰 늘어나 페이지가 화면보다 넓어지고 오른쪽이 비던 문제.
+   칸은 화면 폭을 넘지 않고, 표는 화면 폭에 맞춰 글을 줄바꿈한다. */
+.report-page > *,
+.report-columns > * { min-width: 0; }
+.report-page .ops-panel-heading > div:only-child,
+.report-page .ops-panel-heading > div:first-child { flex: 1 1 auto; min-width: 0; }
+.report-page .ops-panel-heading p,
+.report-page td,
+.report-page th { overflow-wrap: anywhere; word-break: keep-all; }
+@media (max-width: 720px) {
+  .report-page .ops-panel { padding: 14px 12px; }
+  .report-page .ops-panel-heading { flex-wrap: wrap; }
+  .report-page .ops-table { min-width: 0; width: 100%; table-layout: auto; }
+  .report-page .ops-table th,
+  .report-page .ops-table td { padding: 7px 5px; font-size: 12px; white-space: normal; }
+  .report-page .ops-table td small { font-size: 10.5px; }
+}
+
+/* 모바일: 메일 미리보기의 점검 순서 표(7칸)는 한 줄에 다 넣으면 글자가 세로로 찌그러지므로 부품마다 카드로 보여 준다. */
+@media (max-width: 720px) {
+  .report-mail table[aria-label="점검 순서"] thead { display: none; }
+  .report-mail table[aria-label="점검 순서"],
+  .report-mail table[aria-label="점검 순서"] tbody { display: block; width: 100%; }
+  .report-mail table[aria-label="점검 순서"] tr {
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px 8px;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .report-mail table[aria-label="점검 순서"] tr > * { padding: 0; border: 0; font-size: 12.5px; }
+  .report-mail table[aria-label="점검 순서"] tr > :nth-child(n + 4) { grid-column: 1 / -1; padding-left: 30px; color: var(--secondary); }
+  .report-mail table[aria-label="점검 순서"] tr > :nth-child(4)::before { content: "건강 지수 "; color: var(--muted); }
+  .report-mail table[aria-label="점검 순서"] tr > :nth-child(5)::before { content: "남은 수명 "; color: var(--muted); }
+  .report-mail table[aria-label="점검 순서"] tr > :nth-child(6)::before { content: "표시 "; color: var(--muted); }
+  .report-mail table[aria-label="점검 순서"] tr > :nth-child(7)::before { content: "판단 근거 "; color: var(--muted); }
+}
+@media (max-width: 720px) {
+  /* 짧은 값(보유·입고·납기, 방식·결과)과 표 제목은 두 줄로 쪼개지지 않게 */
+  .report-page .ops-table th,
+  .spare-stock-table td:nth-child(n + 2):nth-child(-n + 4),
+  .report-page table[aria-label="리포트 발송 이력"] td:nth-child(3),
+  .report-page table[aria-label="리포트 발송 이력"] td:nth-child(5) { white-space: nowrap; }
+}
